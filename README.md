@@ -51,10 +51,20 @@ sem dependência:
 | CPU parado | 0%: o timer desliga e o processo só acorda pra decidir a próxima ação |
 | CPU animando | timer de 10 fps; 30 fps só enquanto ele ou a bola está no ar ou na mão |
 
-## Requisitos
+## Baixar pronto
+
+Pegue o `claude-pet.exe` da [última release](https://github.com/Codigo-Capixaba/pixel-pet/releases/latest)
+e rode. Não precisa instalar nada: é um arquivo só, Windows 10 ou 11 de 64 bits.
+
+O exe não é assinado, então na primeira vez o Windows pode mostrar "O Windows protegeu o
+computador": clique em **Mais informações → Executar assim mesmo**. Quem preferir pode compilar
+do código, como abaixo; a release é gerada pelo GitHub Actions a partir da tag
+(`.github/workflows/release.yml`).
+
+## Requisitos pra compilar
 
 - Windows 10 ou 11, 64 bits.
-- Pra compilar: [Zig](https://ziglang.org/) (usado só como compilador C).
+- [Zig](https://ziglang.org/) (usado só como compilador C).
 
 ## Compilar e rodar
 
