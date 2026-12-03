@@ -814,7 +814,12 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 if (!g_wbola) return 0;
                 /* clique sem arrastar dá um toquinho pra cima */
                 if (!arrastou) { vx = (rnd() & 1) ? 4.0f : -4.0f; vy = -14; }
-                if (arrastou || m == WM_LBUTTONUP) bola_soltar(&g_bola, &g_telas, vx, vy);
+                if (arrastou || m == WM_LBUTTONUP) {
+                    bola_soltar(&g_bola, &g_telas, vx, vy);
+                    g_dormiu_manual = 0;
+                    pet_chamar_pra_bola(&g_pet, rnd);
+                    render();
+                }
                 render_bola();
             } else {
                 if (arrastou) pet_soltar(&g_pet, &g_telas, vx, vy);

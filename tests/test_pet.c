@@ -591,6 +591,30 @@ static void test_bola_na_mao_ou_sumiu_para_de_correr(void) {
     CHECK(p.est == E_PARADO);
 }
 
+static void test_mexer_na_bola_chama_pra_brincar(void) {
+    Pet p = novo(300, 976);
+    rnd_fixo(9);
+    pet_chamar_pra_bola(&p, rnd_seq);
+    CHECK(p.est == E_PARADO); /* bola desligada: nada */
+    p.bola = 1;
+    Estado de[] = { E_PARADO, E_ANDANDO, E_SENTADO, E_DORMINDO, E_OUVINDO, E_PENSANDO };
+    for (int i = 0; i < (int)(sizeof de / sizeof de[0]); i++) {
+        p.est = de[i];
+        pet_chamar_pra_bola(&p, rnd_seq);
+        CHECK(p.est == E_CORRENDO);
+    }
+    /* já brincando: recomeça a contagem de chutes */
+    p.chutes = 5;
+    pet_chamar_pra_bola(&p, rnd_seq);
+    CHECK(p.est == E_CORRENDO && p.chutes == 0);
+    Estado nao[] = { E_TRABALHANDO, E_PEGO, E_CAINDO, E_ESCALANDO };
+    for (int i = 0; i < (int)(sizeof nao / sizeof nao[0]); i++) {
+        p.est = nao[i];
+        pet_chamar_pra_bola(&p, rnd_seq);
+        CHECK(p.est == nao[i]);
+    }
+}
+
 static void test_claude_interrompe_a_bola(void) {
     Pet p = novo(300, 976);
     p.bola = 1;
@@ -726,6 +750,7 @@ int main(void) {
     test_cansa_depois_de_alguns_chutes();
     test_desiste_se_bola_em_outro_nivel();
     test_bola_na_mao_ou_sumiu_para_de_correr();
+    test_mexer_na_bola_chama_pra_brincar();
     test_claude_interrompe_a_bola();
     test_timer();
     test_clique();

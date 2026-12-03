@@ -77,6 +77,8 @@ void bola_pegar(Bola *b);
 void bola_soltar(Bola *b, const Telas *t, float vx, float vy);
 int  bola_precisa_timer(const Bola *b);
 /* no timer rápido, depois de pet_tick e bola_tick: corre atrás e chuta */
+/* você mexeu na bola: larga o que está fazendo (menos o trabalho) e vai brincar */
+void pet_chamar_pra_bola(Pet *p, unsigned (*rnd)(void));
 void pet_com_bola(Pet *p, Bola *b, const Telas *t, unsigned (*rnd)(void));
 
 #endif

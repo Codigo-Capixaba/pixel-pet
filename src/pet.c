@@ -151,14 +151,20 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
     }
 }
 
+static void brincar(Pet *p, unsigned (*rnd)(void)) {
+    p->chutes = 0;
+    p->limite = 3 + (int)(rnd() % 5);
+    mudar(p, E_CORRENDO, TEMPO_CORRIDA);
+}
+
+void pet_chamar_pra_bola(Pet *p, unsigned (*rnd)(void)) {
+    if (!p->bola || p->est == E_TRABALHANDO || p->est == E_PEGO || p->est == E_CAINDO || p->est == E_ESCALANDO) return;
+    brincar(p, rnd);
+}
+
 void pet_decidir(Pet *p, unsigned (*rnd)(void)) {
     if (p->est != E_PARADO && p->est != E_SENTADO) return;
-    if (p->bola && rnd() % 10 < CHANCE_BOLA) {
-        p->chutes = 0;
-        p->limite = 3 + (int)(rnd() % 5);
-        mudar(p, E_CORRENDO, TEMPO_CORRIDA);
-        return;
-    }
+    if (p->bola && rnd() % 10 < CHANCE_BOLA) { brincar(p, rnd); return; }
     unsigned r = rnd() % 10;
     if (r < 5) {
         p->dir = (rnd() & 1) ? 1 : -1;
