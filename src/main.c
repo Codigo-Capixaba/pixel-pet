@@ -17,7 +17,8 @@
 #endif
 
 enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3 };
-enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_FECHAR };
+enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
+       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_FECHAR };
 #define WM_BANDEJA      (WM_APP + 1)
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
@@ -29,6 +30,7 @@ static HWND g_wnd, g_wbola;
 static Pet g_pet;
 static Bola g_bola;
 static int g_usar_bola, g_usar_plat = 1, g_quadros;
+static int g_usar_andar = 1, g_usar_escalar = 1, g_usar_dancar = 1, g_dormir_sozinho = 1;
 static HWND g_wplat[MAX_PLAT];
 static Telas g_telas;
 static Ret g_janelas[MAX_JANELAS];
@@ -125,6 +127,10 @@ static void ler_config(void) {
     g_reagir_musica = GetPrivateProfileIntW(L"pet", L"musica", 1, g_ini) != 0;
     g_usar_bola = GetPrivateProfileIntW(L"pet", L"bola", 0, g_ini) != 0;
     g_usar_plat = GetPrivateProfileIntW(L"pet", L"plataformas", 1, g_ini) != 0;
+    g_usar_andar = GetPrivateProfileIntW(L"pet", L"andar", 1, g_ini) != 0;
+    g_usar_escalar = GetPrivateProfileIntW(L"pet", L"escalar", 1, g_ini) != 0;
+    g_usar_dancar = GetPrivateProfileIntW(L"pet", L"dancar", 1, g_ini) != 0;
+    g_dormir_sozinho = GetPrivateProfileIntW(L"pet", L"dormir_sozinho", 1, g_ini) != 0;
 }
 
 static void salvar_config(void) {
@@ -135,6 +141,10 @@ static void salvar_config(void) {
     WritePrivateProfileStringW(L"pet", L"musica", g_reagir_musica ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"bola", g_usar_bola ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"plataformas", g_usar_plat ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"andar", g_usar_andar ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"escalar", g_usar_escalar ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"dancar", g_usar_dancar ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"dormir_sozinho", g_dormir_sozinho ? L"1" : L"0", g_ini);
 }
 
 /* ---------- modo hook: claude-pet.exe --hook start|stop (stdin = JSON do Claude Code) ---------- */
@@ -444,6 +454,17 @@ static void render(void) {
         }
     }
 
+    if (p->est == E_DORMINDO) {
+        /* dois Z subindo e indo pro lado, defasados, como as notinhas */
+        int s = (g_esc + 1) / 2;
+        for (int k = 0; k < 2; k++) {
+            int fase = (g_fase_z + k * 10) % 20;
+            int zx = g_ml + g_pet.w * 3 / 4 + fase * s / 2;
+            int zy = g_mt + 2 * g_esc - fase * g_esc * 3 / 4;
+            desenhar_sprite(SPR_LETRA_Z, Z_T, Z_T, zx, zy, s, 0);
+        }
+    }
+
     if (p->est == E_PENSANDO) {
         int s = g_esc;
         int ex = g_ml + g_pet.w / 2 - EST_T * s / 2, ey = g_mt - EST_T * s - s;
@@ -576,7 +597,8 @@ static void criar_superficie(void) {
 /* ---------- timers ---------- */
 
 static void agendar_lento(void) {
-    SetTimer(g_wnd, ID_LENTO, g_pet.est == E_DORMINDO ? 1000 : 3000 + rnd() % 5000, NULL);
+    /* dormindo, 5 fps só pros Z subirem; o resto do sono roda 1x por segundo */
+    SetTimer(g_wnd, ID_LENTO, g_pet.est == E_DORMINDO ? 200 : 3000 + rnd() % 5000, NULL);
 }
 
 /* 30 fps só com o bicho (ou a bola) na mão ou no ar; o resto se vira com 10 fps. */
@@ -709,10 +731,11 @@ static void tick_lento(void) {
     int ocioso = GetTickCount() - li.dwTime > OCIOSO_MS;
 
     if (g_pet.est == E_DORMINDO) {
-        g_fase_z++;
-        if (!ocioso && !g_dormiu_manual) pet_acordar(&g_pet);
-        if (!g_rapido) checar_chao();
-    } else if (ocioso && !g_claude_ativo && !g_musica_ativa) {
+        if (++g_fase_z % 5 == 0) {
+            if (!ocioso && !g_dormiu_manual) pet_acordar(&g_pet);
+            if (!g_rapido) checar_chao();
+        }
+    } else if (ocioso && g_dormir_sozinho && !g_claude_ativo && !g_musica_ativa) {
         pet_dormir(&g_pet);
     } else {
         if (!g_rapido) checar_chao();
@@ -823,8 +846,41 @@ static void chamar_aqui(void) {
     ligar_rapido();
 }
 
+/* Menu escuro/claro igual ao Windows: API não documentada do uxtheme (ordinais estáveis desde o
+   Windows 10 1903, a mesma do Explorer). Sem ela o menu fica claro, como sempre foi. */
+typedef void (WINAPI *FnVoid)(void);
+static FnVoid g_tema_atualizar, g_tema_limpar_menus;
+
+static void seguir_tema_do_windows(void) {
+    HMODULE ux = LoadLibraryExW(L"uxtheme.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!ux) return;
+    typedef int (WINAPI *FnModo)(int);
+    typedef BOOL (WINAPI *FnJanela)(HWND, BOOL);
+    FnModo modo = (FnModo)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(135));     /* SetPreferredAppMode */
+    FnJanela janela = (FnJanela)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(133)); /* AllowDarkModeForWindow */
+    g_tema_atualizar = (FnVoid)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(104));   /* RefreshImmersiveColorPolicyState */
+    g_tema_limpar_menus = (FnVoid)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(136)); /* FlushMenuThemes */
+    if (modo) modo(1); /* AllowDark: segue o tema do sistema */
+    if (janela) janela(g_wnd, TRUE);
+    if (g_tema_atualizar) g_tema_atualizar();
+    if (g_tema_limpar_menus) g_tema_limpar_menus();
+}
+
+static void tema_mudou(void) {
+    if (g_tema_atualizar) g_tema_atualizar();
+    if (g_tema_limpar_menus) g_tema_limpar_menus();
+}
+
+static void aplicar_acoes(void) {
+    g_pet.andar = g_usar_andar;
+    g_pet.escalar = g_usar_escalar;
+    g_pet.dancar = g_usar_dancar;
+    g_pet.plataformas = g_usar_plat;
+    salvar_config();
+}
+
 static void abrir_menu(void) {
-    HMENU m = CreatePopupMenu(), tam = CreatePopupMenu();
+    HMENU m = CreatePopupMenu(), tam = CreatePopupMenu(), acoes = CreatePopupMenu();
     int dormindo = g_pet.est == E_DORMINDO;
     AppendMenuW(m, MF_STRING, IDM_DORMIR, dormindo ? L"Acordar" : L"Dormir");
     AppendMenuW(m, MF_STRING, IDM_CHAMAR, L"Chamar aqui");
@@ -832,10 +888,16 @@ static void abrir_menu(void) {
     AppendMenuW(tam, MF_STRING | (g_tamanho == 4 ? MF_CHECKED : 0), IDM_TAM_M, L"M\x00e9" L"dio");
     AppendMenuW(tam, MF_STRING | (g_tamanho == 5 ? MF_CHECKED : 0), IDM_TAM_G, L"Grande");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)tam, L"Tamanho");
-    AppendMenuW(m, MF_STRING | (g_reagir_claude ? MF_CHECKED : 0), IDM_CLAUDE, L"Reagir ao Claude Code");
-    AppendMenuW(m, MF_STRING | (g_reagir_musica ? MF_CHECKED : 0), IDM_MUSICA, L"Reagir a m\x00fasica");
-    AppendMenuW(m, MF_STRING | (g_usar_bola ? MF_CHECKED : 0), IDM_BOLA, L"Bola");
-    AppendMenuW(m, MF_STRING | (g_usar_plat ? MF_CHECKED : 0), IDM_PLAT, L"Plataformas");
+    AppendMenuW(acoes, MF_STRING | (g_usar_andar ? MF_CHECKED : 0), IDM_ANDAR, L"Andar");
+    AppendMenuW(acoes, MF_STRING | (g_usar_escalar ? MF_CHECKED : 0), IDM_ESCALAR, L"Escalar a borda");
+    AppendMenuW(acoes, MF_STRING | (g_usar_plat ? MF_CHECKED : 0), IDM_PLAT, L"Plataformas");
+    AppendMenuW(acoes, MF_STRING | (g_usar_bola ? MF_CHECKED : 0), IDM_BOLA, L"Bola");
+    AppendMenuW(acoes, MF_STRING | (g_usar_dancar ? MF_CHECKED : 0), IDM_DANCAR, L"Dan\x00e7" L"ar com m\x00fasica");
+    AppendMenuW(acoes, MF_STRING | (g_dormir_sozinho ? MF_CHECKED : 0), IDM_DORMIR_SOZINHO, L"Dormir sozinho (5 min sem uso)");
+    AppendMenuW(acoes, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(acoes, MF_STRING | (g_reagir_claude ? MF_CHECKED : 0), IDM_CLAUDE, L"Reagir ao Claude Code");
+    AppendMenuW(acoes, MF_STRING | (g_reagir_musica ? MF_CHECKED : 0), IDM_MUSICA, L"Reagir a m\x00fasica");
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)acoes, L"A\x00e7\x00f5" L"es autom\x00e1ticas");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, IDM_FECHAR, L"Fechar");
 
@@ -881,6 +943,10 @@ static void abrir_menu(void) {
         if (!g_usar_plat) escada_encerrar(&g_pet);
         render();
         break;
+    case IDM_ANDAR: g_usar_andar = !g_usar_andar; aplicar_acoes(); break;
+    case IDM_ESCALAR: g_usar_escalar = !g_usar_escalar; aplicar_acoes(); break;
+    case IDM_DANCAR: g_usar_dancar = !g_usar_dancar; aplicar_acoes(); break;
+    case IDM_DORMIR_SOZINHO: g_dormir_sozinho = !g_dormir_sozinho; aplicar_acoes(); break;
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
     }
 }
@@ -980,6 +1046,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE:
+        if (h == g_wnd && m == WM_SETTINGCHANGE && l && lstrcmpW((LPCWSTR)l, L"ImmersiveColorSet") == 0) tema_mudou();
         if (h == g_wnd && (m == WM_DISPLAYCHANGE || w == SPI_SETWORKAREA)) {
             atualizar_telas();
             pet_soltar(&g_pet, &g_telas, 0, 0);
@@ -1031,12 +1098,13 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     g_msg_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
 
     pet_init(&g_pet, SPR_W, SPR_H, 0, 0);
-    g_pet.plataformas = g_usar_plat;
+    aplicar_acoes();
     criar_superficie();
     atualizar_janelas();
     chamar_aqui(); /* entra caindo do topo, na tela do mouse */
     render();
     ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
+    seguir_tema_do_windows();
     adicionar_bandeja();
     g_claude_ativo = -1;
     aplicar_sinal_claude();

@@ -156,9 +156,9 @@ static const char *const SPR_SENTADO[][SPR_H] = {
 static const char *const SPR_DORMINDO[][SPR_H] = {
     {
         "....................",
-        ".........D.....ZZZ..",
-        "........DOD.....Z...",
-        ".........D.....ZZZ..",
+        ".........D..........",
+        "........DOD.........",
+        ".........D..........",
         ".....DDDDDDDDDD.....",
         "....DOOOOOOOOOOD....",
         "...DOOOOOOOOOOOOD...",
@@ -173,9 +173,9 @@ static const char *const SPR_DORMINDO[][SPR_H] = {
         "..DOOD........DOOD..",
     },
     {
-        ".................ZZZ",
-        ".........D........Z.",
-        "........DOD......ZZZ",
+        "....................",
+        ".........D..........",
+        "........DOD.........",
         ".........D..........",
         ".....DDDDDDDDDD.....",
         "....DOOOOOOOOOOD....",
@@ -758,9 +758,9 @@ static const char *const SPR_SENTADO_FONE[][SPR_H] = {
 static const char *const SPR_DORMINDO_FONE[][SPR_H] = {
     {
         "....................",
-        ".........D.....ZZZ..",
-        "........DOD.....Z...",
-        "....PPPPPDPPPPPZZZ..",
+        ".........D..........",
+        "........DOD.........",
+        "....PPPPPDPPPPP.....",
         "...PPDDDDDDDDDDPP...",
         "..PPDOOOOOOOOOODPP..",
         ".PPpOOOOOOOOOOOOpPP.",
@@ -775,9 +775,9 @@ static const char *const SPR_DORMINDO_FONE[][SPR_H] = {
         "..DOOD........DOOD..",
     },
     {
-        ".................ZZZ",
-        ".........D........Z.",
-        "........DOD......ZZZ",
+        "....................",
+        ".........D..........",
+        "........DOD.........",
         "....PPPPPDPPPPPP....",
         "...PPDDDDDDDDDDPP...",
         "..PPDOOOOOOOOOODPP..",
@@ -1029,6 +1029,10 @@ static const char *const SPR_ESTRELA[][EST_T] = {
     { "O..O..O", ".O.O.O.", "..O.O..", "OOO.OOO", "..O.O..", ".O.O.O.", "O..O..O" },
     { "O..O..O", ".OOOOO.", ".OOYOO.", "OOYYYOO", ".OOYOO.", ".OOOOO.", "O..O..O" }
 };
+
+/* letra do sono, subindo como as notinhas da música */
+#define Z_T 5
+static const char *const SPR_LETRA_Z[Z_T] = { "ZZZZZ", "...Z.", "..Z..", ".Z...", "ZZZZZ" };
 
 /* tábua das plataformas: 40x4, topo é a superfície */
 #define PLAT_SW 40

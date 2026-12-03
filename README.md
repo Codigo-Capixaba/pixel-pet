@@ -16,7 +16,7 @@ Todas as poses, com e sem fone, a bola e a plataforma: [docs/variantes.png](docs
 ## O que ele faz
 
 - **Passeia sozinho:** em 8 de cada 10 decisões faz alguma coisa (anda, brinca, sobe plataformas,
-  dança); no resto para ou senta. Cochila quando o PC fica 5 min sem uso.
+  dança); no resto para ou senta. Cochila quando o PC fica 5 min sem uso, soltando letrinhas Z.
 - **Usa as janelas como chão:** anda e pousa na borda de cima das janelas visíveis; se a janela
   embaixo dele some ou se move, ele cai até a próxima superfície. Janela maximizada não conta.
 - **Clique:** sorteia uma animação: pensando (estrelinha girando e balão "Cerebrando…"), pulinho
@@ -84,13 +84,14 @@ Clique com o botão direito no bicho ou no ícone dele na bandeja do sistema:
 - **Dormir / Acordar**
 - **Chamar aqui:** traz o pet pra tela onde está o mouse
 - **Tamanho:** pequeno, médio ou grande
-- **Reagir ao Claude Code** (liga/desliga)
-- **Reagir a música** (liga/desliga)
-- **Bola** (mostra/esconde)
-- **Plataformas** (liga/desliga; vem ligado)
+- **Ações automáticas:** liga/desliga cada coisa que ele faz sozinho: andar, escalar a borda,
+  plataformas, bola, dançar com música, dormir sozinho, reagir ao Claude Code e reagir a música.
+  O sorteio só escolhe entre as ligadas; desligando tudo, ele fica parado ou sentado.
 - **Fechar**
 
 As escolhas ficam em `%LOCALAPPDATA%\claude-pet\config.ini`.
+
+O menu segue o tema do Windows (escuro ou claro) e troca junto quando você muda o tema.
 
 ## Integração com o Claude Code
 

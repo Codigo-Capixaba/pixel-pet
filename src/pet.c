@@ -204,7 +204,7 @@ static int escada_passo(Pet *p, unsigned (*rnd)(void)) {
 }
 
 void pet_init(Pet *p, int w, int h, float x, float y) {
-    *p = (Pet){ .x = x, .y = y, .w = w, .h = h, .dir = 1, .est = E_PARADO };
+    *p = (Pet){ .x = x, .y = y, .w = w, .h = h, .dir = 1, .est = E_PARADO, .andar = 1, .escalar = 1, .dancar = 1 };
 }
 
 static void soltar_da_parede(Pet *p) {
@@ -264,7 +264,7 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
     case E_ANDANDO:
         if (cabe(t, p->x + p->dir * VEL_ANDAR, p->w, (int)p->y + p->h - 1)) p->x += p->dir * VEL_ANDAR;
         /* parede (sem tela ao lado, ou chão de lá mais alto): às vezes escala, senão vira */
-        else if (rnd() % 100 < CHANCE_ESCALAR) { mudar(p, E_ESCALANDO, 60 + (int)(rnd() % 200)); break; }
+        else if (p->escalar && rnd() % 100 < CHANCE_ESCALAR) { mudar(p, E_ESCALANDO, 60 + (int)(rnd() % 200)); break; }
         else p->dir = -p->dir;
         if (p->tempo_estado >= p->duracao) voltar_ao_normal(p);
         break;
@@ -297,30 +297,30 @@ void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
     unsigned r = rnd() % 10;
     if (r == 8) { mudar(p, E_SENTADO, 0); return; }
     if (r == 9) { mudar(p, E_PARADO, 0); return; }
-    /* 80% ativo: pesos bola 2, andar 2, plataformas 1, dançar 1, só entre as disponíveis */
-    int plat = p->plataformas && !p->trabalhando;
-    unsigned soma = (p->bola ? 2u : 0u) + 2u + (plat ? 1u : 0u) + (p->musica ? 1u : 0u);
+    /* 80% ativo: pesos bola 2, andar 2, plataformas 1, dançar 1, só entre as ligadas e possíveis */
+    enum { BOLA, ANDAR, PLAT, DANCAR, N_ACOES };
+    unsigned peso[N_ACOES] = {
+        [BOLA] = p->bola ? 2 : 0,
+        [ANDAR] = p->andar ? 2 : 0,
+        [PLAT] = p->plataformas && !p->trabalhando ? 1 : 0,
+        [DANCAR] = p->musica && p->dancar ? 1 : 0,
+    };
+    unsigned soma = 0;
+    for (int i = 0; i < N_ACOES; i++) soma += peso[i];
+    if (!soma) { mudar(p, E_PARADO, 0); return; }
     unsigned s = rnd() % soma;
-    if (p->bola) {
-        if (s < 2) { brincar(p, rnd); return; }
-        s -= 2;
-    }
-    if (s >= 2 && plat) {
-        if (s == 2) {
-            if (escada_gerar(&p->escada, p, t, rnd)) {
-                p->escada.ativa = 1;
-                p->escada.pulou = 0;
-                mudar(p, E_POUSO, 3); /* agacha antes do primeiro pulo */
-                return;
-            }
-            s = 0; /* não coube: anda */
-        } else {
-            s -= 1;
+    int acao = 0;
+    while (s >= peso[acao]) s -= peso[acao++];
+    if (acao == BOLA) { brincar(p, rnd); return; }
+    if (acao == DANCAR) { mudar(p, E_OUVINDO, DANCA_MIN + (int)(rnd() % DANCA_VAR)); return; }
+    if (acao == PLAT) {
+        if (escada_gerar(&p->escada, p, t, rnd)) {
+            p->escada.ativa = 1;
+            p->escada.pulou = 0;
+            mudar(p, E_POUSO, 3); /* agacha antes do primeiro pulo */
+            return;
         }
-    }
-    if (s >= 2 && p->musica) {
-        mudar(p, E_OUVINDO, DANCA_MIN + (int)(rnd() % DANCA_VAR));
-        return;
+        if (!p->andar) { mudar(p, E_PARADO, 0); return; } /* não coube: anda, se puder */
     }
     p->dir = (rnd() & 1) ? 1 : -1;
     mudar(p, E_ANDANDO, 20 + (int)(rnd() % 60));
@@ -384,7 +384,7 @@ void pet_set_trabalhando(Pet *p, int ativo) {
 void pet_set_musica(Pet *p, int ativo) {
     p->musica = ativo != 0;
     if (ativo) {
-        if (!p->trabalhando && !p->escada.ativa && ocioso(p)) mudar(p, E_OUVINDO, DANCA_MIN + DANCA_VAR / 2); /* comemora o começo */
+        if (p->dancar && !p->trabalhando && !p->escada.ativa && ocioso(p)) mudar(p, E_OUVINDO, DANCA_MIN + DANCA_VAR / 2); /* comemora o começo */
     } else if (p->est == E_OUVINDO) {
         mudar(p, E_PARADO, 0);
     }

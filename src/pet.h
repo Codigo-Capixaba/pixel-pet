@@ -33,6 +33,7 @@ typedef struct {
     int trabalhando, musica;
     int bola, chutes, limite; /* bola ligada no menu; chutes até cansar */
     int plataformas; /* ligadas no menu */
+    int andar, escalar, dancar; /* ações ligadas no menu (pet_init liga) */
     int sono_pendente; /* mandaram dormir lá no alto: dorme ao pousar */
     Escada escada;
 } Pet;

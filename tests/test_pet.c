@@ -924,6 +924,62 @@ static void test_escalar_80(void) {
     }
 }
 
+/* ---------- ações desligadas no menu ---------- */
+
+static void test_acoes_ligadas_por_padrao(void) {
+    Pet p = novo(900, 976);
+    CHECK(p.andar && p.escalar && p.dancar);
+}
+
+static void test_sem_andar_fica_parado(void) {
+    for (unsigned v = 0; v <= 7; v++)
+        for (unsigned w = 0; w < 4; w++) {
+            Pet p = novo(900, 976);
+            p.andar = 0;
+            rnd_vals(v, w, 0);
+            pet_decidir(&p, &UMA, rnd_seq);
+            CHECK(p.est == E_PARADO);
+        }
+    /* sem andar, só plataformas ligada: sempre plataformas */
+    Pet p = novo(900, 976);
+    p.andar = 0;
+    p.plataformas = 1;
+    rnd_vals(0, 0, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.escada.ativa);
+    /* plataformas sem espaço e andar desligado: fica parado */
+    p = novo(900, 300 - 64);
+    p.andar = 0;
+    p.plataformas = 1;
+    rnd_vals(0, 0, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO && !p.escada.ativa);
+}
+
+static void test_sem_escalar_vira_na_borda(void) {
+    Pet p = novo(AREA.r - 81, 1040 - 64);
+    p.escalar = 0;
+    p.est = E_ANDANDO;
+    p.duracao = 100;
+    p.dir = 1;
+    rnd_fixo(0);
+    for (int i = 0; i < 10 && p.dir == 1; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est != E_ESCALANDO && p.dir == -1);
+}
+
+static void test_sem_dancar(void) {
+    Pet p = novo(900, 976);
+    p.dancar = 0;
+    pet_set_musica(&p, 1);
+    CHECK(p.est != E_OUVINDO && pet_com_fone(&p));
+    for (unsigned w = 0; w < 3; w++) {
+        p.est = E_PARADO;
+        rnd_vals(0, w, 0);
+        pet_decidir(&p, &UMA, rnd_seq);
+        CHECK(p.est == E_ANDANDO);
+    }
+}
+
 static void test_timer(void) {
     Pet p = novo(500, 976);
     CHECK(pet_precisa_timer(&p) == 0);
@@ -1070,6 +1126,10 @@ int main(void) {
     test_escada_segura_o_timer();
     test_bola_nao_tira_da_escada();
     test_escalar_80();
+    test_acoes_ligadas_por_padrao();
+    test_sem_andar_fica_parado();
+    test_sem_escalar_vira_na_borda();
+    test_sem_dancar();
     test_timer();
     test_clique();
     test_trabalhando();
