@@ -293,6 +293,7 @@ static void render(void) {
             oy = -(int)(g_esc * 7 * (1 - u * u));
         } else q = SPR_PULO[2];
         break;
+    case E_ESCALANDO:   q = SPR_ESCALANDO[(t / 3) % 2]; esp = 0; break;
     case E_PENSANDO:    q = SPR_PARADO[0]; break;
     default:            q = SPR_PARADO[0]; break;
     }

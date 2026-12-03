@@ -143,6 +143,7 @@ static void test_andar_borda(void) {
     pet_decidir(&p, rnd_seq);
     CHECK(p.est == E_ANDANDO);
     p.dir = 1;
+    rnd_fixo(99); /* sorteio de não escalar */
     int inverteu = 0;
     for (int i = 0; i < 200 && p.est == E_ANDANDO; i++) {
         pet_tick(&p, 1040, &UMA, rnd_seq);
@@ -181,6 +182,7 @@ static void test_andar_ate_tela_mais_alta_vira_parede(void) {
     pet_decidir(&p, rnd_seq);
     p.dir = 1;
     p.duracao = 1000;
+    rnd_fixo(99);
     int inverteu = 0;
     for (int i = 0; i < 100; i++) {
         passo(&p, &AB);
@@ -246,6 +248,62 @@ static void test_soltar_no_vao_puxa_pra_tela(void) {
     pet_pegar(&p);
     pet_soltar(&p, &AB, 0, 0);
     CHECK(p.x == 1900 && p.y == 300);
+}
+
+/* ---------- escalar parede ---------- */
+
+static Pet andando_ate_a_parede(void) {
+    Pet p = novo(AREA.r - 90, 1040 - 64);
+    rnd_fixo(0);
+    pet_decidir(&p, rnd_seq);
+    p.dir = 1;
+    p.duracao = 1000;
+    for (int i = 0; i < 50 && p.est == E_ANDANDO; i++) passo(&p, &UMA);
+    return p;
+}
+
+static void test_escala_parede(void) {
+    Pet p = andando_ate_a_parede();
+    CHECK(p.est == E_ESCALANDO);
+    CHECK(pet_precisa_timer(&p) == 1);
+    float x0 = p.x, y0 = p.y;
+    for (int i = 0; i < 10; i++) passo(&p, &UMA);
+    CHECK(p.est == E_ESCALANDO);
+    CHECK(p.y < y0);
+    CHECK(p.x == x0);
+}
+
+static void test_escalar_para_no_topo(void) {
+    Pet p = andando_ate_a_parede();
+    p.duracao = 100000;
+    for (int i = 0; i < 2000; i++) {
+        passo(&p, &UMA);
+        CHECK(p.y >= AREA.t);
+    }
+    CHECK(p.est == E_ESCALANDO);
+    CHECK((int)p.y == AREA.t);
+}
+
+static void test_escalar_cansa_e_cai_pra_longe(void) {
+    Pet p = andando_ate_a_parede();
+    int n = 0;
+    while (p.est == E_ESCALANDO && n++ < 5000) passo(&p, &UMA);
+    CHECK(p.est == E_CAINDO);
+    CHECK(p.vx < 0); /* parede à direita: empurra pra esquerda */
+    for (int i = 0; i < 300 && p.est == E_CAINDO; i++) passo(&p, &UMA);
+    CHECK((int)p.y + p.h == 1040);
+}
+
+static void test_clique_escalando_solta(void) {
+    Pet p = andando_ate_a_parede();
+    pet_clique(&p, rnd_seq);
+    CHECK(p.est == E_CAINDO);
+}
+
+static void test_nao_dorme_na_parede(void) {
+    Pet p = andando_ate_a_parede();
+    pet_dormir(&p);
+    CHECK(p.est == E_ESCALANDO);
 }
 
 static void test_timer(void) {
@@ -348,6 +406,11 @@ int main(void) {
     test_arremesso_pra_outra_tela();
     test_arremesso_nao_entra_no_vao();
     test_soltar_no_vao_puxa_pra_tela();
+    test_escala_parede();
+    test_escalar_para_no_topo();
+    test_escalar_cansa_e_cai_pra_longe();
+    test_clique_escalando_solta();
+    test_nao_dorme_na_parede();
     test_timer();
     test_clique();
     test_trabalhando();

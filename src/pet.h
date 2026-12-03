@@ -9,7 +9,7 @@ typedef struct { Ret r[MAX_TELAS]; int n; } Telas;
 
 typedef enum {
     E_PARADO, E_ANDANDO, E_SENTADO, E_DORMINDO, E_PEGO, E_CAINDO, E_POUSO,
-    E_PENSANDO, E_PULO, E_ACENO, E_TRABALHANDO
+    E_PENSANDO, E_PULO, E_ACENO, E_TRABALHANDO, E_ESCALANDO
 } Estado;
 
 /* x,y = canto superior esquerdo do corpo na tela; w,h = tamanho do corpo já escalado. */
@@ -26,6 +26,9 @@ typedef struct {
 #define VEL_ANDAR   2.0f
 #define QUIQUE      0.6f  /* fração do vx que sobra ao bater na borda */
 #define ATRITO_AR   0.99f
+#define VEL_ESCALAR 4.0f
+#define CHANCE_ESCALAR 40  /* % de vezes que encara a parede em vez de virar */
+#define EMPURRAO_PAREDE 4.0f
 
 int  tela_em(const Telas *t, int x, int y); /* índice da tela que contém o ponto, ou -1 */
 

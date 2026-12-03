@@ -64,12 +64,27 @@ void pet_init(Pet *p, int w, int h, float x, float y) {
     *p = (Pet){ .x = x, .y = y, .w = w, .h = h, .dir = 1, .est = E_PARADO };
 }
 
+static void soltar_da_parede(Pet *p) {
+    p->vx = -p->dir * EMPURRAO_PAREDE;
+    p->vy = 0;
+    mudar(p, E_CAINDO, 0);
+}
+
 void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
-    (void)rnd;
     p->ticks++;
     p->tempo_estado++;
 
     if (p->est == E_PEGO) return;
+    if (p->est == E_ESCALANDO) {
+        float ny = p->y - VEL_ESCALAR;
+        if (cabe(t, p->x, p->w, (int)ny)) p->y = ny;
+        else {
+            int k = tela_em(t, (int)p->x + p->w / 2, (int)p->y);
+            if (k >= 0) p->y = (float)t->r[k].t; /* chegou no topo: fica pendurado */
+        }
+        if (p->tempo_estado >= p->duracao) soltar_da_parede(p);
+        return;
+    }
     if (p->est == E_CAINDO) {
         p->vy += GRAVIDADE;
         if (p->vy > VY_MAX) p->vy = VY_MAX;
@@ -101,7 +116,9 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
     switch (p->est) {
     case E_ANDANDO:
         if (cabe(t, p->x + p->dir * VEL_ANDAR, p->w, (int)p->y + p->h - 1)) p->x += p->dir * VEL_ANDAR;
-        else p->dir = -p->dir; /* sem tela ao lado, ou o chão de lá é mais alto */
+        /* parede (sem tela ao lado, ou chão de lá mais alto): às vezes escala, senão vira */
+        else if (rnd() % 100 < CHANCE_ESCALAR) { mudar(p, E_ESCALANDO, 60 + (int)(rnd() % 200)); break; }
+        else p->dir = -p->dir;
         if (p->tempo_estado >= p->duracao) voltar_ao_normal(p);
         break;
     case E_POUSO: case E_PENSANDO: case E_PULO: case E_ACENO:
@@ -127,6 +144,7 @@ void pet_decidir(Pet *p, unsigned (*rnd)(void)) {
 
 void pet_clique(Pet *p, unsigned (*rnd)(void)) {
     if (p->est == E_PEGO || p->est == E_CAINDO) return;
+    if (p->est == E_ESCALANDO) { soltar_da_parede(p); return; }
     switch (rnd() % 3) {
     case 0:  mudar(p, E_PENSANDO, 30); break;
     case 1:  mudar(p, E_PULO, 10); break;
@@ -157,7 +175,7 @@ void pet_soltar(Pet *p, const Telas *t, float vx, float vy) {
 }
 
 void pet_dormir(Pet *p) {
-    if (p->est != E_PEGO && p->est != E_CAINDO) mudar(p, E_DORMINDO, 0);
+    if (p->est != E_PEGO && p->est != E_CAINDO && p->est != E_ESCALANDO) mudar(p, E_DORMINDO, 0);
 }
 
 void pet_acordar(Pet *p) {

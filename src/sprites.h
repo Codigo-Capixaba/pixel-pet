@@ -435,6 +435,44 @@ static const char *const SPR_TRABALHANDO[][SPR_H] = {
         "..DOOD........DOOD..",
     }
 };
+static const char *const SPR_ESCALANDO[][SPR_H] = {
+    {
+        ".........D..........",
+        "..DD....DOD.........",
+        "..DOD....D..........",
+        "...DODDDDDDDDDD.....",
+        "....DOOOOOOOOOOD....",
+        "...DOOOOOOOOOOOOD...",
+        "...DOOOOOOOOOOOOD...",
+        "...DOOOOOOOOOOOOD...",
+        "...DOOOOOOOOOOOOD...",
+        "..DOOOOOOOOOOOOOOD..",
+        ".DOOOOOOOOOOOOOOOOD.",
+        ".DOOOOOOOOOOOOOOOOD.",
+        "..DOOOOOOOOOOOOOOD..",
+        "...DOOOOOOOOOOOOD...",
+        "....DDDDDDDDOODD....",
+        "............DDD.....",
+    },
+    {
+        "..........D.........",
+        ".........DOD....DD..",
+        "..........D....DOD..",
+        ".....DDDDDDDDDDOD...",
+        "....DOOOOOOOOOOD....",
+        "...DOOOOOOOOOOOOD...",
+        "...DOOOOOOOOOOOOD...",
+        "...DOOOOOOOOOOOOD...",
+        "...DOOOOOOOOOOOOD...",
+        "..DOOOOOOOOOOOOOOD..",
+        ".DOOOOOOOOOOOOOOOOD.",
+        ".DOOOOOOOOOOOOOOOOD.",
+        "..DOOOOOOOOOOOOOOD..",
+        "...DOOOOOOOOOOOOD...",
+        "....DDOODDDDDDDD....",
+        ".....DDD............",
+    }
+};
 static const char *const SPR_ESTRELA[][EST_T] = {
     { ".......", ".......", ".......", "...O...", ".......", ".......", "......." },
     { ".......", "...O...", "...O...", ".OOYOO.", "...O...", "...O...", "......." },
