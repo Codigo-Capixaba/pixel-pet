@@ -6,6 +6,7 @@
 #include <shellapi.h>
 #include <dwmapi.h>
 #include <mmdeviceapi.h>
+#include <tlhelp32.h>
 #include <stdlib.h>
 #include <string.h>
 #include "pet.h"
@@ -146,6 +147,47 @@ static int extrair_session_id(const char *json, WCHAR *out, int max) {
     return n > 0;
 }
 
+/* sobe a árvore de processos até o claude.exe dono do hook; 0 se não achar (ex.: instalação via node) */
+static DWORD pid_do_claude(void) {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    DWORD alvo = GetCurrentProcessId(), achado = 0;
+    for (int nivel = 0; nivel < 8 && alvo && !achado; nivel++) {
+        PROCESSENTRY32W pe = { .dwSize = sizeof pe };
+        DWORD pai = 0;
+        for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) {
+            if (pe.th32ProcessID != alvo) continue;
+            if (nivel > 0 && lstrcmpiW(pe.szExeFile, L"claude.exe") == 0) achado = alvo;
+            pai = pe.th32ParentProcessID;
+            break;
+        }
+        alvo = pai;
+    }
+    CloseHandle(snap);
+    return achado;
+}
+
+static int processo_vivo(DWORD pid) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return GetLastError() != ERROR_INVALID_PARAMETER; /* acesso negado = existe */
+    DWORD codigo = 0;
+    int vivo = GetExitCodeProcess(h, &codigo) && codigo == STILL_ACTIVE;
+    CloseHandle(h);
+    return vivo;
+}
+
+/* PID gravado pelo hook no arquivo da sessão; 0 em arquivo antigo, vazio ou sem claude.exe */
+static DWORD ler_pid_sessao(const WCHAR *arq) {
+    char txt[16] = { 0 };
+    DWORD lidos = 0;
+    HANDLE f = CreateFileW(arq, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    ReadFile(f, txt, sizeof txt - 1, &lidos, NULL);
+    CloseHandle(f);
+    return (DWORD)strtoul(txt, NULL, 10);
+}
+
 static int modo_hook(const char *acao) {
     static char buf[8192];
     DWORD lidos, total = 0;
@@ -168,11 +210,11 @@ static int modo_hook(const char *acao) {
     montar_caminhos();
     wsprintfW(arq, L"%s\\%s", g_dir_ativo, sid);
     if (start) {
-        HANDLE f = CreateFileW(arq, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        HANDLE f = CreateFileW(arq, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
         if (f != INVALID_HANDLE_VALUE) {
-            FILETIME agora;
-            GetSystemTimeAsFileTime(&agora);
-            SetFileTime(f, NULL, NULL, &agora);
+            char txt[16];
+            DWORD escritos;
+            WriteFile(f, txt, (DWORD)wsprintfA(txt, "%lu", pid_do_claude()), &escritos, NULL);
             CloseHandle(f);
         }
     } else {
@@ -196,7 +238,13 @@ static int contar_sessoes_ativas(void) {
     do {
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
         ULONGLONG t = ((ULONGLONG)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
-        if (agora - t < VALIDADE_SINAL) n++; /* sessão que morreu sem Stop expira sozinha */
+        if (agora - t >= VALIDADE_SINAL) continue; /* sessão que morreu sem Stop expira sozinha */
+        /* chat fechado no meio do turno não roda Stop nem SessionEnd: o claude.exe morto denuncia */
+        WCHAR arq[MAX_PATH];
+        wsprintfW(arq, L"%s\\%s", g_dir_ativo, fd.cFileName);
+        DWORD pid = ler_pid_sessao(arq);
+        if (pid && !processo_vivo(pid)) { DeleteFileW(arq); continue; }
+        n++;
     } while (FindNextFileW(h, &fd));
     FindClose(h);
     return n;
