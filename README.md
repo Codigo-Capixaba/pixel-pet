@@ -7,7 +7,7 @@ notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca
 ![O pet: parado, andando, pensando, no notebook, acenando, pousando, escalando e sendo pego](docs/preview.png)
 ![Com música: o mesmo pet de fone roxo em cada pose, e a dancinha com notinhas](docs/preview-fone.png)
 
-Todas as poses, com e sem fone, e a bola: [docs/variantes.png](docs/variantes.png).
+Todas as poses, com e sem fone, a bola e a plataforma: [docs/variantes.png](docs/variantes.png).
 
 > **Projeto de fã, não oficial.** Inspirado no mascote do Claude Code, mas com personagem e sprites
 > desenhados do zero. Não é afiliado, patrocinado nem endossado pela Anthropic. "Claude" e
@@ -15,14 +15,15 @@ Todas as poses, com e sem fone, e a bola: [docs/variantes.png](docs/variantes.pn
 
 ## O que ele faz
 
-- **Passeia sozinho:** anda, para, senta e cochila quando o PC fica 5 min sem uso.
+- **Passeia sozinho:** em 8 de cada 10 decisões faz alguma coisa (anda, brinca, sobe plataformas,
+  dança); no resto para ou senta. Cochila quando o PC fica 5 min sem uso.
 - **Usa as janelas como chão:** anda e pousa na borda de cima das janelas visíveis; se a janela
   embaixo dele some ou se move, ele cai até a próxima superfície. Janela maximizada não conta.
 - **Clique:** sorteia uma animação: pensando (estrelinha girando e balão "Cerebrando…"), pulinho
   ou aceno.
 - **Arrastar e arremessar:** pega pelo mouse; ao soltar ele voa na direção e na velocidade do
   movimento, quica nas bordas e pousa.
-- **Escala parede:** às vezes, ao chegar na borda da tela, sobe por ela, fica pendurado no topo e
+- **Escala parede:** quase sempre (80%), ao chegar na borda da tela, sobe por ela, fica pendurado no topo e
   depois se solta.
 - **Várias telas:** anda e é arremessado entre monitores; cada tela tem o seu chão.
 - **Claude Code trabalhando:** senta e digita num mini notebook enquanto alguma sessão do Claude
@@ -33,6 +34,9 @@ Todas as poses, com e sem fone, e a bola: [docs/variantes.png](docs/variantes.pn
 - **Bola:** liga pelo menu. Você pega a bola com o mouse e arremessa (ou clica pra dar um toquinho);
   ela quica, rola e para. De vez em quando ele corre atrás e fica chutando, até cansar depois de
   alguns chutes. Se a bola parar em cima de outra janela, ele desiste.
+- **Plataformas:** de vez em quando ele sobe uma escada de 3 a 6 tábuas em zigue-zague, pulando de
+  uma pra outra: cada tábua surge quando ele pousa na anterior, e a de duas etapas atrás some. Lá no alto acena, senta um pouco e tudo
+  some, e ele cai. Clicar numa tábua faz ela sumir (se ele estiver nela, cai). Desliga pelo menu.
 - **Clique passa através:** fora dos pixels do bicho, o clique vai pra janela de trás.
 
 ## Leve de verdade
@@ -42,7 +46,7 @@ sem dependência:
 
 | | |
 |---|---|
-| Executável | ~100 KB, um arquivo só |
+| Executável | ~175 KB, um arquivo só (com o ícone) |
 | Memória privada | ~2 MB |
 | CPU parado | 0%: o timer desliga e o processo só acorda pra decidir a próxima ação |
 | CPU animando | timer de 10 fps; 30 fps só enquanto ele ou a bola está no ar ou na mão |
@@ -73,6 +77,7 @@ Clique com o botão direito no bicho ou no ícone dele na bandeja do sistema:
 - **Reagir ao Claude Code** (liga/desliga)
 - **Reagir a música** (liga/desliga)
 - **Bola** (mostra/esconde)
+- **Plataformas** (liga/desliga; vem ligado)
 - **Fechar**
 
 As escolhas ficam em `%LOCALAPPDATA%\claude-pet\config.ini`.
@@ -94,6 +99,8 @@ polling. Adicione ao seu `~/.claude/settings.json`, trocando o caminho pelo de o
 ```
 
 - O hook roda em ~10 ms e nunca falha a sessão.
+- Se você fechar o chat no meio de um turno, o pet percebe em até ~1 min (o hook grava o PID do
+  `claude.exe` e o pet confere se ele ainda existe).
 - Se você interromper o Claude com Esc, o `Stop` não dispara: o sinal expira sozinho em 15 min
   sem atividade.
 - Se apagar ou mover o executável, remova os hooks; senão cada sessão mostra um erro de hook (não
@@ -106,6 +113,7 @@ polling. Adicione ao seu `~/.claude/settings.json`, trocando o caminho pelo de o
 | `src/pet.c`, `src/pet.h` | Lógica pura, sem Win32: estados, física, escolha de superfície, telas, detector de música |
 | `src/main.c` | Janela layered, render, timers, mouse, bandeja, hooks e leitura do pico de áudio |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
+| `tools/gerar_icone.c` | Gera o `.ico` do exe a partir do sprite, no build |
 | `tests/test_pet.c` | Testes da lógica (`.\build.ps1 test`) |
 
 ## Licença

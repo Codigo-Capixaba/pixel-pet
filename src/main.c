@@ -17,7 +17,7 @@
 #endif
 
 enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3 };
-enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_FECHAR };
+enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_FECHAR };
 #define WM_BANDEJA      (WM_APP + 1)
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
@@ -28,7 +28,8 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
 static HWND g_wnd, g_wbola;
 static Pet g_pet;
 static Bola g_bola;
-static int g_usar_bola, g_quadros;
+static int g_usar_bola, g_usar_plat = 1, g_quadros;
+static HWND g_wplat[MAX_PLAT];
 static Telas g_telas;
 static Ret g_janelas[MAX_JANELAS];
 static int g_njanelas;
@@ -54,6 +55,10 @@ static HDC g_bola_dc;
 static HBITMAP g_bola_dib;
 static HGDIOBJ g_bola_orig;
 static unsigned *g_bola_px;
+static HDC g_plat_dc;
+static HBITMAP g_plat_dib;
+static HGDIOBJ g_plat_orig;
+static unsigned *g_plat_px;
 static UINT g_msg_taskbar;
 static NOTIFYICONDATAW g_nid;
 static WCHAR g_dir_cfg[MAX_PATH], g_ini[MAX_PATH], g_dir_ativo[MAX_PATH];
@@ -119,6 +124,7 @@ static void ler_config(void) {
     g_reagir_claude = GetPrivateProfileIntW(L"pet", L"claude", 1, g_ini) != 0;
     g_reagir_musica = GetPrivateProfileIntW(L"pet", L"musica", 1, g_ini) != 0;
     g_usar_bola = GetPrivateProfileIntW(L"pet", L"bola", 0, g_ini) != 0;
+    g_usar_plat = GetPrivateProfileIntW(L"pet", L"plataformas", 1, g_ini) != 0;
 }
 
 static void salvar_config(void) {
@@ -128,6 +134,7 @@ static void salvar_config(void) {
     WritePrivateProfileStringW(L"pet", L"claude", g_reagir_claude ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"musica", g_reagir_musica ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"bola", g_usar_bola ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"plataformas", g_usar_plat ? L"1" : L"0", g_ini);
 }
 
 /* ---------- modo hook: claude-pet.exe --hook start|stop (stdin = JSON do Claude Code) ---------- */
@@ -272,9 +279,15 @@ static Ret tela_do_ponto(POINT p) {
     return (Ret){ mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom };
 }
 
+static int indice_plataforma(HWND h) {
+    for (int i = 0; i < MAX_PLAT; i++)
+        if (h && g_wplat[i] == h) return i;
+    return -1;
+}
+
 static BOOL CALLBACK enum_janela(HWND h, LPARAM l) {
     (void)l;
-    if (h == g_wnd || h == g_wbola || !IsWindowVisible(h) || IsIconic(h)) return TRUE;
+    if (h == g_wnd || h == g_wbola || indice_plataforma(h) >= 0 || !IsWindowVisible(h) || IsIconic(h)) return TRUE;
     LONG ex = GetWindowLongW(h, GWL_EXSTYLE);
     if (ex & WS_EX_TRANSPARENT) return TRUE;
     if ((ex & WS_EX_TOOLWINDOW) && GetWindowTextLengthW(h) == 0) return TRUE;
@@ -293,13 +306,19 @@ static void atualizar_janelas(void) {
     EnumWindows(enum_janela, 0);
 }
 
+/* plataformas vivas na frente: estão acima de tudo na ordem z */
 static int chao_atual(void) {
-    return superficie_abaixo((int)g_pet.x + g_pet.w / 2, (int)g_pet.y + g_pet.h, g_janelas, g_njanelas, &g_telas);
+    static Ret sup[MAX_PLAT + MAX_JANELAS];
+    int k = escada_vivas(&g_pet.escada, sup);
+    memcpy(sup + k, g_janelas, (size_t)g_njanelas * sizeof *sup);
+    return superficie_abaixo((int)g_pet.x + g_pet.w / 2, (int)g_pet.y + g_pet.h, sup, k + g_njanelas, &g_telas);
 }
 
 static int chao_bola(void) {
     return superficie_abaixo((int)g_bola.x + g_bola.d / 2, (int)g_bola.y + g_bola.d, g_janelas, g_njanelas, &g_telas);
 }
+
+static int no_ar(void) { return g_pet.est == E_CAINDO || g_pet.est == E_SALTO; }
 
 static int bola_ativa(void) {
     return g_wbola && bola_precisa_timer(&g_bola);
@@ -354,7 +373,30 @@ static void desenhar_balao(int x_cabeca, int y_base) {
             if (x + i >= 0 && x + i < g_ww && y + j >= 0 && y + j < g_wh) g_px[(y + j) * g_ww + x + i] |= 0xFF000000u;
 }
 
+static void sincronizar_plataformas(void) {
+    const Escada *e = &g_pet.escada;
+    int w = PLAT_SW * g_esc, hh = PLAT_SH * g_esc;
+    for (int i = 0; i < MAX_PLAT; i++) {
+        int quer = escada_visivel(e, i) && g_plat_px;
+        if (quer && !g_wplat[i]) {
+            g_wplat[i] = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                                         L"claude-pet-plat", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL,
+                                         GetModuleHandleW(NULL), NULL);
+            if (!g_wplat[i]) continue;
+            POINT pos = { e->r[i].l, e->r[i].t }, zero = { 0, 0 };
+            SIZE tam = { w, hh };
+            BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+            UpdateLayeredWindow(g_wplat[i], NULL, &pos, &tam, g_plat_dc, &zero, 0, &bf, ULW_ALPHA);
+            ShowWindow(g_wplat[i], SW_SHOWNOACTIVATE);
+        } else if (!quer && g_wplat[i]) {
+            DestroyWindow(g_wplat[i]);
+            g_wplat[i] = NULL;
+        }
+    }
+}
+
 static void render(void) {
+    sincronizar_plataformas();
     if (!g_px) return;
     memset(g_px, 0, (size_t)g_ww * g_wh * 4);
     const Pet *p = &g_pet;
@@ -370,6 +412,7 @@ static void render(void) {
     case E_DORMINDO:    q = QUADRO(SPR_DORMINDO, g_fase_z & 1); break;
     case E_PEGO:        q = QUADRO(SPR_PEGO, p->ticks / 3); break;
     case E_CAINDO:      q = QUADRO(SPR_CAINDO, 0); break;
+    case E_SALTO:       q = p->vy < 0 ? QUADRO(SPR_PULO, 2) : QUADRO(SPR_CAINDO, 0); break;
     case E_POUSO:       q = QUADRO(SPR_POUSO, 0); break;
     case E_ACENO:       q = QUADRO(SPR_ACENO, t < p->duracao - 2 ? (t / 3) % 2 : 2); break;
     case E_TRABALHANDO: q = QUADRO(SPR_TRABALHANDO, p->ticks / 2); break;
@@ -457,7 +500,39 @@ static void criar_superficie_bola(void) {
     }
 }
 
+/* uma DIB só, desenhada uma vez: todas as plataformas são iguais */
+static void criar_superficie_plat(void) {
+    int w = PLAT_SW * g_esc, h = PLAT_SH * g_esc;
+    if (!g_plat_dc) g_plat_dc = CreateCompatibleDC(NULL);
+    if (g_plat_dib) {
+        SelectObject(g_plat_dc, g_plat_orig);
+        DeleteObject(g_plat_dib);
+        g_plat_dib = NULL;
+        g_plat_px = NULL;
+    }
+    BITMAPINFO bi = { 0 };
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    g_plat_dib = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&g_plat_px, NULL, 0);
+    if (!g_plat_dib) { g_plat_px = NULL; return; }
+    HGDIOBJ antigo = SelectObject(g_plat_dc, g_plat_dib);
+    if (!g_plat_orig) g_plat_orig = antigo;
+    memset(g_plat_px, 0, (size_t)w * h * 4);
+    for (int y = 0; y < PLAT_SH; y++)
+        for (int x = 0; x < PLAT_SW; x++) {
+            if (SPR_PLAT[y][x] == '.') continue;
+            unsigned c = cor(SPR_PLAT[y][x]);
+            for (int j = 0; j < g_esc; j++)
+                for (int i = 0; i < g_esc; i++) g_plat_px[(y * g_esc + j) * w + x * g_esc + i] = c;
+        }
+}
+
 static void criar_superficie(void) {
+    escada_encerrar(&g_pet); /* escala nova: as plataformas teriam outro tamanho */
+    sincronizar_plataformas();
     UINT dpi = GetDpiForWindow(g_wnd);
     if (!dpi) dpi = 96;
     g_esc = MulDiv(g_tamanho, dpi, 96);
@@ -495,6 +570,7 @@ static void criar_superficie(void) {
     g_fonte = CreateFontW(-MulDiv(9, dpi, 72), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                           CLEARTYPE_QUALITY, 0, L"Segoe UI");
     criar_superficie_bola();
+    criar_superficie_plat();
 }
 
 /* ---------- timers ---------- */
@@ -505,7 +581,7 @@ static void agendar_lento(void) {
 
 /* 30 fps só com o bicho (ou a bola) na mão ou no ar; o resto se vira com 10 fps. */
 static int intervalo_desejado(void) {
-    return g_pet.est == E_CAINDO || g_pet.est == E_PEGO || bola_ativa() ? TICK_QUEDA_MS : TICK_MS;
+    return no_ar() || g_pet.est == E_PEGO || bola_ativa() ? TICK_QUEDA_MS : TICK_MS;
 }
 
 static int precisa_timer(void) {
@@ -596,20 +672,20 @@ static void aplicar_sinal_claude(void) {
 
 static void tick_rapido(void) {
     g_quadros++;
-    if (g_pet.est == E_CAINDO || bola_ativa() ? g_quadros % 3 == 0 : g_quadros % 20 == 0) atualizar_janelas();
+    if (no_ar() || bola_ativa() ? g_quadros % 3 == 0 : g_quadros % 20 == 0) atualizar_janelas();
     if (g_wbola && g_bola.est != BOLA_PEGA) {
         int parada = g_bola.est == BOLA_PARADA;
         bola_tick(&g_bola, chao_bola(), &g_telas);
         if (!parada || g_bola.est != BOLA_PARADA) render_bola();
     }
     /* timer a 30 fps só por causa da bola: o pet segue no passo dele, de 10 fps */
-    int passo_pet = g_rapido != TICK_QUEDA_MS || g_pet.est == E_CAINDO || g_pet.est == E_PEGO || g_quadros % 3 == 0;
+    int passo_pet = g_rapido != TICK_QUEDA_MS || no_ar() || g_pet.est == E_PEGO || g_quadros % 3 == 0;
     if (g_pet.est == E_PEGO) {
         g_pet.ticks++;
     } else if (passo_pet) {
         Estado antes = g_pet.est;
         pet_tick(&g_pet, chao_atual(), &g_telas, rnd);
-        if (antes == E_CAINDO && g_pet.est != E_CAINDO) atualizar_janelas();
+        if ((antes == E_CAINDO || antes == E_SALTO) && !no_ar()) atualizar_janelas();
         if (g_wbola) pet_com_bola(&g_pet, &g_bola, &g_telas, rnd);
         if (g_claude_ativo && g_pet.ticks % 600 == 0) { g_claude_ativo = -1; aplicar_sinal_claude(); }
     }
@@ -640,7 +716,7 @@ static void tick_lento(void) {
         pet_dormir(&g_pet);
     } else {
         if (!g_rapido) checar_chao();
-        pet_decidir(&g_pet, rnd);
+        pet_decidir(&g_pet, &g_telas, rnd);
     }
     render();
     agendar_lento();
@@ -759,6 +835,7 @@ static void abrir_menu(void) {
     AppendMenuW(m, MF_STRING | (g_reagir_claude ? MF_CHECKED : 0), IDM_CLAUDE, L"Reagir ao Claude Code");
     AppendMenuW(m, MF_STRING | (g_reagir_musica ? MF_CHECKED : 0), IDM_MUSICA, L"Reagir a m\x00fasica");
     AppendMenuW(m, MF_STRING | (g_usar_bola ? MF_CHECKED : 0), IDM_BOLA, L"Bola");
+    AppendMenuW(m, MF_STRING | (g_usar_plat ? MF_CHECKED : 0), IDM_PLAT, L"Plataformas");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, IDM_FECHAR, L"Fechar");
 
@@ -797,6 +874,13 @@ static void abrir_menu(void) {
         salvar_config();
         mostrar_bola(g_usar_bola);
         break;
+    case IDM_PLAT:
+        g_usar_plat = !g_usar_plat;
+        salvar_config();
+        g_pet.plataformas = g_usar_plat;
+        if (!g_usar_plat) escada_encerrar(&g_pet);
+        render();
+        break;
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
     }
 }
@@ -813,6 +897,12 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_LBUTTONDOWN:
+        if (indice_plataforma(h) >= 0) {
+            pet_plataforma_clicada(&g_pet, indice_plataforma(h));
+            render();
+            ligar_rapido();
+            return 0;
+        }
         SetCapture(h);
         GetCursorPos(&g_mouse.inicio);
         g_mouse.ativo = 1;
@@ -884,7 +974,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_LBUTTONUP) abrir_menu();
         return 0;
     case WM_DPICHANGED:
-        if (h == g_wbola) return 0; /* a bola segue a escala do pet */
+        if (h != g_wnd) return 0; /* bola e plataformas seguem a escala do pet */
         criar_superficie();
         render();
         return 0;
@@ -933,12 +1023,15 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     RegisterClassW(&wc);
     wc.lpszClassName = L"claude-pet-bola";
     RegisterClassW(&wc);
+    wc.lpszClassName = L"claude-pet-plat";
+    RegisterClassW(&wc);
     wc.lpszClassName = L"claude-pet";
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                             wc.lpszClassName, L"Pet do Claude", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
     g_msg_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
 
     pet_init(&g_pet, SPR_W, SPR_H, 0, 0);
+    g_pet.plataformas = g_usar_plat;
     criar_superficie();
     atualizar_janelas();
     chamar_aqui(); /* entra caindo do topo, na tela do mouse */

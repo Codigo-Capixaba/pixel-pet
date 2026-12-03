@@ -6,7 +6,13 @@ mascote do Claude Code. Só diversão: anda pela tela e reage ao mouse. Requisit
 leve possível em RAM e CPU**.
 
 ## Comportamento
-- **Sozinho:** anda pra um lado e pro outro, para, senta; cochila após alguns minutos sem input no PC.
+- **Sozinho:** em 80% das decisões age (anda, brinca com a bola, sobe plataformas, dança) e em 20%
+  para ou senta; cochila após alguns minutos sem input no PC.
+- **Plataformas (evento):** gera 3–6 tábuas em zigue-zague acima dele, cada uma uma janela layered
+  própria (clique só pega na tábua). Só a próxima fica visível: ao pousar na `i`, surge a `i+1`
+  e some a `i-2`. Pula de uma pra outra com arco calculado. No topo acena, senta e tudo some. Pegar, Claude trabalhando, dormir, mudar
+  tamanho/tela ou desligar no menu encerram o evento. Spec:
+  [docs/superpowers/specs/2026-12-03-plataformas-design.md](docs/superpowers/specs/2026-12-03-plataformas-design.md).
 - **Superfícies:** anda no chão (topo da área de trabalho útil = acima da barra de tarefas) e em cima
   da borda superior de janelas visíveis.
 - **Clique:** sorteia uma animação — "pensando" (estrelinha `· ✢ ✳ ✶ ✻ ✽` girando sobre a cabeça,
@@ -39,13 +45,15 @@ leve possível em RAM e CPU**.
 - CPU: timer de ~10 fps só com animação ativa; parado/dormindo o timer para (aguarda evento ou um
   timer lento para decidir a próxima ação). Janelas enumeradas só ao cair ou escolher caminho.
 - Ocultar da barra de tarefas e do Alt+Tab (`WS_EX_TOOLWINDOW`), sempre no topo. Ícone da bandeja
-  (`Shell_NotifyIcon`) gerado do sprite em runtime, sem .ico.
+  (`Shell_NotifyIcon`) gerado do sprite em runtime; o ícone do exe sai do mesmo sprite
+  (`tools/gerar_icone.c` gera o `.ico` no build).
 - Uma instância só (mutex nomeado).
 - Sinal "Claude trabalhando": hooks do Claude Code chamam o próprio exe (`claude-pet.exe --hook
   start|stop`, ~10 ms). `UserPromptSubmit` e `PreToolUse` criam/renovam
   `%LOCALAPPDATA%\claude-pet\ativo\<session_id>`; `Stop` e `SessionEnd` apagam. O pet vigia a pasta
   com `FindFirstChangeNotification` (sem polling) e ignora arquivo parado há mais de 15 min (sessão
-  interrompida com Esc ou que morreu no meio).
+  interrompida com Esc). O arquivo guarda o PID do `claude.exe` dono da sessão: se o processo
+  morreu (chat fechado no meio do turno), o pet apaga o arquivo na hora.
 
 ## Fora de escopo
 Som, vários bichos, integração com notificações (fora o sinal de trabalho do Claude Code),

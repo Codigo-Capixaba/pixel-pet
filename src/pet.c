@@ -77,6 +77,132 @@ static int ocioso(const Pet *p) {
         || p->est == E_CORRENDO || p->est == E_CHUTANDO;
 }
 
+int escada_gerar(Escada *e, const Pet *p, const Telas *t, unsigned (*rnd)(void)) {
+    int w = p->w, h = p->h, pw = 2 * w, ph = h / 4;
+    int pes = (int)p->y + h, cx = (int)p->x + w / 2;
+    int k = tela_em(t, cx, pes - 1);
+    const Ret *m = &t->r[k >= 0 ? k : tela_mais_proxima(t, cx, pes - 1)];
+    int lado = (rnd() & 1) ? 1 : -1, topo = pes;
+    e->n = 0;
+    e->atual = -1;
+    e->ativa = 0;
+    e->revelada = 0;
+    while (e->n < MAX_PLAT) {
+        int subida = 3 * h / 2 + (int)(rnd() % (unsigned)(h + 1));
+        int desloc = w + (int)(rnd() % (unsigned)(2 * w + 1));
+        int novo = topo - subida;
+        /* folga pro ápice do pulo: pés 1 altura acima do alvo, cabeça ainda na tela */
+        if (novo < m->t + 5 * h / 2) break;
+        int l = cx + lado * desloc - pw / 2;
+        if (l < m->l || l + pw > m->r) {
+            lado = -lado;
+            l = cx + lado * desloc - pw / 2;
+        }
+        if (l < m->l) l = m->l;
+        if (l + pw > m->r) l = m->r - pw;
+        e->r[e->n] = (Ret){ l, novo, l + pw, novo + ph };
+        e->viva[e->n++] = 1;
+        cx = l + pw / 2;
+        topo = novo;
+        lado = -lado;
+    }
+    if (e->n < 3) e->n = 0;
+    return e->n;
+}
+
+int escada_visivel(const Escada *e, int i) {
+    return i >= 0 && i < e->n && i <= e->revelada && e->viva[i];
+}
+
+int escada_vivas(const Escada *e, Ret *out) {
+    int k = 0;
+    for (int i = 0; i < e->n; i++)
+        if (escada_visivel(e, i)) out[k++] = e->r[i];
+    return k;
+}
+
+/* mesma ordem do pet_tick: vy += G, teto VY_MAX, y += vy */
+static float proximo_vy(float vy) { vy += GRAVIDADE; return vy > VY_MAX ? VY_MAX : vy; }
+
+void pet_saltar_para(Pet *p, const Ret *alvo) {
+    float subida = (float)((int)p->y + p->h - alvo->t + p->h), vy0 = 0, alto;
+    do {
+        vy0 -= 1;
+        float v = vy0, y = 0;
+        alto = 0;
+        while (v < 0) { v = proximo_vy(v); y += v; if (-y > alto) alto = -y; }
+    } while (alto < subida);
+    float v = vy0, pes = p->y + p->h, atrito = 1;
+    int n = 0;
+    do { v = proximo_vy(v); pes += v; atrito *= ATRITO_AR; n++; } while ((v < 0 || pes < alvo->t) && n < 500);
+    /* o x anda vx, vx·a, vx·a²... por n ticks */
+    float dx = (alvo->l + alvo->r) / 2.0f - (p->x + p->w / 2.0f);
+    p->vx = dx * (1 - ATRITO_AR) / (1 - atrito);
+    p->vy = vy0;
+    mudar(p, E_SALTO, 0);
+}
+
+void escada_encerrar(Pet *p) {
+    Escada *e = &p->escada;
+    for (int i = 0; i < e->n; i++) e->viva[i] = 0;
+    e->ativa = e->pulou = 0;
+}
+
+void pet_plataforma_clicada(Pet *p, int i) {
+    Escada *e = &p->escada;
+    if (i < 0 || i >= e->n) return;
+    e->viva[i] = 0;
+    if (e->ativa && (i == e->atual || i == e->atual + 1)) escada_encerrar(p);
+}
+
+static int no_degrau(const Pet *p, const Ret *r) {
+    int c = (int)p->x + p->w / 2;
+    return (int)p->y + p->h == r->t && c >= r->l && c < r->r;
+}
+
+/* na hora do pouso: confere o degrau, some a de duas atrás e revela a próxima */
+static void escada_pousou(Pet *p) {
+    Escada *e = &p->escada;
+    int prox = e->atual + 1;
+    if (!escada_visivel(e, prox) || !no_degrau(p, &e->r[prox])) {
+        escada_encerrar(p);
+        return;
+    }
+    e->atual = prox;
+    if (prox >= 2) e->viva[prox - 2] = 0;
+    if (prox + 1 < e->n) e->revelada = prox + 1;
+}
+
+/* pet já no chão: avança o evento quando acaba a pose atual. 1 = cuidou do tick */
+static int escada_passo(Pet *p, unsigned (*rnd)(void)) {
+    Escada *e = &p->escada;
+    int topo = e->atual == e->n - 1;
+    if (topo && p->est == E_SENTADO) {
+        /* já sai caindo: sentado sem chão o main desligaria o timer com ele no ar */
+        if (--e->espera <= 0) { escada_encerrar(p); p->vy = 0; mudar(p, E_CAINDO, 0); }
+        return 1;
+    }
+    if (p->tempo_estado < p->duracao) return p->est == E_POUSO || p->est == E_ACENO;
+    if (p->est == E_ACENO && topo) {
+        e->espera = 30 + (int)(rnd() % 21);
+        mudar(p, E_SENTADO, 0);
+        return 1;
+    }
+    if (p->est != E_POUSO) return 0;
+    if (topo) {
+        mudar(p, E_ACENO, 15);
+        return 1;
+    }
+    if (!escada_visivel(e, e->atual + 1)) {
+        escada_encerrar(p);
+        voltar_ao_normal(p);
+        return 1;
+    }
+    pet_saltar_para(p, &e->r[e->atual + 1]);
+    e->pulou = 1;
+    return 1;
+}
+
 void pet_init(Pet *p, int w, int h, float x, float y) {
     *p = (Pet){ .x = x, .y = y, .w = w, .h = h, .dir = 1, .est = E_PARADO };
 }
@@ -102,7 +228,7 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
         if (p->tempo_estado >= p->duracao) soltar_da_parede(p);
         return;
     }
-    if (p->est == E_CAINDO) {
+    if (p->est == E_CAINDO || p->est == E_SALTO) {
         p->vy += GRAVIDADE;
         if (p->vy > VY_MAX) p->vy = VY_MAX;
         if (cabe(t, p->x + p->vx, p->w, (int)p->y + p->h / 2)) p->x += p->vx;
@@ -118,7 +244,9 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
         if (p->vy >= 0 && p->y + p->h >= chao_y) {
             p->y = (float)(chao_y - p->h);
             p->vx = p->vy = 0;
-            mudar(p, E_POUSO, 3);
+            if (p->escada.ativa && p->escada.pulou) escada_pousou(p);
+            if (p->sono_pendente) { p->sono_pendente = 0; mudar(p, E_DORMINDO, 0); }
+            else mudar(p, E_POUSO, p->escada.ativa ? 5 : 3);
         }
         return;
     }
@@ -129,6 +257,8 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
         return;
     }
     p->y = (float)(chao_y - p->h);
+
+    if (p->escada.ativa && escada_passo(p, rnd)) return;
 
     switch (p->est) {
     case E_ANDANDO:
@@ -158,28 +288,46 @@ static void brincar(Pet *p, unsigned (*rnd)(void)) {
 }
 
 void pet_chamar_pra_bola(Pet *p, unsigned (*rnd)(void)) {
-    if (!p->bola || p->est == E_TRABALHANDO || p->est == E_PEGO || p->est == E_CAINDO || p->est == E_ESCALANDO) return;
+    if (!p->bola || p->escada.ativa || p->est == E_TRABALHANDO || p->est == E_PEGO || p->est == E_CAINDO || p->est == E_SALTO || p->est == E_ESCALANDO) return;
     brincar(p, rnd);
 }
 
-void pet_decidir(Pet *p, unsigned (*rnd)(void)) {
-    if (p->est != E_PARADO && p->est != E_SENTADO) return;
-    if (p->bola && rnd() % 10 < CHANCE_BOLA) { brincar(p, rnd); return; }
+void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
+    if ((p->est != E_PARADO && p->est != E_SENTADO) || p->escada.ativa) return;
     unsigned r = rnd() % 10;
-    if (r < 5) {
-        p->dir = (rnd() & 1) ? 1 : -1;
-        mudar(p, E_ANDANDO, 20 + (int)(rnd() % 60));
-    } else if (r < 7) {
-        mudar(p, E_SENTADO, 0);
-    } else if (p->musica) {
-        mudar(p, E_OUVINDO, DANCA_MIN + (int)(rnd() % DANCA_VAR));
-    } else {
-        mudar(p, E_PARADO, 0);
+    if (r == 8) { mudar(p, E_SENTADO, 0); return; }
+    if (r == 9) { mudar(p, E_PARADO, 0); return; }
+    /* 80% ativo: pesos bola 2, andar 2, plataformas 1, dançar 1, só entre as disponíveis */
+    int plat = p->plataformas && !p->trabalhando;
+    unsigned soma = (p->bola ? 2u : 0u) + 2u + (plat ? 1u : 0u) + (p->musica ? 1u : 0u);
+    unsigned s = rnd() % soma;
+    if (p->bola) {
+        if (s < 2) { brincar(p, rnd); return; }
+        s -= 2;
     }
+    if (s >= 2 && plat) {
+        if (s == 2) {
+            if (escada_gerar(&p->escada, p, t, rnd)) {
+                p->escada.ativa = 1;
+                p->escada.pulou = 0;
+                mudar(p, E_POUSO, 3); /* agacha antes do primeiro pulo */
+                return;
+            }
+            s = 0; /* não coube: anda */
+        } else {
+            s -= 1;
+        }
+    }
+    if (s >= 2 && p->musica) {
+        mudar(p, E_OUVINDO, DANCA_MIN + (int)(rnd() % DANCA_VAR));
+        return;
+    }
+    p->dir = (rnd() & 1) ? 1 : -1;
+    mudar(p, E_ANDANDO, 20 + (int)(rnd() % 60));
 }
 
 void pet_clique(Pet *p, unsigned (*rnd)(void)) {
-    if (p->est == E_PEGO || p->est == E_CAINDO) return;
+    if (p->est == E_PEGO || p->est == E_CAINDO || p->est == E_SALTO || p->escada.ativa) return;
     if (p->est == E_ESCALANDO) { soltar_da_parede(p); return; }
     switch (rnd() % 3) {
     case 0:  mudar(p, E_PENSANDO, 30); break;
@@ -189,6 +337,8 @@ void pet_clique(Pet *p, unsigned (*rnd)(void)) {
 }
 
 void pet_pegar(Pet *p) {
+    p->sono_pendente = 0;
+    escada_encerrar(p);
     p->vx = 0;
     p->vy = 0;
     mudar(p, E_PEGO, 0);
@@ -197,6 +347,7 @@ void pet_pegar(Pet *p) {
 static float limitar(float v) { return v > VY_MAX ? VY_MAX : v < -VY_MAX ? -VY_MAX : v; }
 
 void pet_soltar(Pet *p, const Telas *t, float vx, float vy) {
+    escada_encerrar(p);
     encaixar(t, &p->x, &p->y, p->w, p->h);
     p->vx = limitar(vx);
     p->vy = limitar(vy);
@@ -204,16 +355,26 @@ void pet_soltar(Pet *p, const Telas *t, float vx, float vy) {
 }
 
 void pet_dormir(Pet *p) {
-    if (p->est != E_PEGO && p->est != E_CAINDO && p->est != E_ESCALANDO) mudar(p, E_DORMINDO, 0);
+    int na_escada = p->escada.ativa && p->escada.atual >= 0;
+    int pulando = p->escada.ativa && p->est == E_SALTO;
+    escada_encerrar(p);
+    if (na_escada || pulando) {
+        p->sono_pendente = 1;
+        if (!pulando) { p->vy = 0; mudar(p, E_CAINDO, 0); }
+        return;
+    }
+    if (p->est != E_PEGO && p->est != E_CAINDO && p->est != E_SALTO && p->est != E_ESCALANDO) mudar(p, E_DORMINDO, 0);
 }
 
 void pet_acordar(Pet *p) {
+    p->sono_pendente = 0;
     if (p->est == E_DORMINDO) voltar_ao_normal(p);
 }
 
 void pet_set_trabalhando(Pet *p, int ativo) {
     p->trabalhando = ativo != 0;
     if (ativo) {
+        escada_encerrar(p);
         if (ocioso(p) || p->est == E_OUVINDO) mudar(p, E_TRABALHANDO, 0);
     } else if (p->est == E_TRABALHANDO) {
         voltar_ao_normal(p);
@@ -223,7 +384,7 @@ void pet_set_trabalhando(Pet *p, int ativo) {
 void pet_set_musica(Pet *p, int ativo) {
     p->musica = ativo != 0;
     if (ativo) {
-        if (!p->trabalhando && ocioso(p)) mudar(p, E_OUVINDO, DANCA_MIN + DANCA_VAR / 2); /* comemora o começo */
+        if (!p->trabalhando && !p->escada.ativa && ocioso(p)) mudar(p, E_OUVINDO, DANCA_MIN + DANCA_VAR / 2); /* comemora o começo */
     } else if (p->est == E_OUVINDO) {
         mudar(p, E_PARADO, 0);
     }
@@ -241,7 +402,7 @@ int detector_musica(DetectorMusica *d, float pico) {
 }
 
 int pet_precisa_timer(const Pet *p) {
-    if (p->musica) return 1; /* de fone as notinhas estão sempre subindo */
+    if (p->musica || p->escada.ativa) return 1; /* de fone as notinhas estão sempre subindo */
     return !(p->est == E_PARADO || p->est == E_SENTADO || p->est == E_DORMINDO);
 }
 

@@ -1030,6 +1030,16 @@ static const char *const SPR_ESTRELA[][EST_T] = {
     { "O..O..O", ".OOOOO.", ".OOYOO.", "OOYYYOO", ".OOYOO.", ".OOOOO.", "O..O..O" }
 };
 
+/* tábua das plataformas: 40x4, topo é a superfície */
+#define PLAT_SW 40
+#define PLAT_SH 4
+static const char *const SPR_PLAT[PLAT_SH] = {
+    ".DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD.",
+    "DLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLD",
+    "DOOOOOOOODOOOOOOOOOOOOOOOOODOOOOOOOOOOOD",
+    ".DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD.",
+};
+
 #define NQ(a) ((int)(sizeof(a) / sizeof(a[0])))
 
 #endif

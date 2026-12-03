@@ -10,8 +10,19 @@ typedef struct { Ret r[MAX_TELAS]; int n; } Telas;
 typedef enum {
     E_PARADO, E_ANDANDO, E_SENTADO, E_DORMINDO, E_PEGO, E_CAINDO, E_POUSO,
     E_PENSANDO, E_PULO, E_ACENO, E_TRABALHANDO, E_ESCALANDO, E_OUVINDO,
-    E_CORRENDO, E_CHUTANDO
+    E_CORRENDO, E_CHUTANDO, E_SALTO
 } Estado;
+
+/* escada de plataformas do evento de escalar; topo de cada r[i] é a superfície */
+#define MAX_PLAT 6
+typedef struct {
+    Ret r[MAX_PLAT];
+    int viva[MAX_PLAT];
+    int n, atual; /* atual: plataforma onde ele está, -1 = chão */
+    int ativa, espera;
+    int pulou; /* já saiu do chão: cada pouso precisa ser no próximo degrau */
+    int revelada; /* só aparecem até aqui: a próxima surge quando ele pousa */
+} Escada;
 
 /* x,y = canto superior esquerdo do corpo na tela; w,h = tamanho do corpo já escalado. */
 typedef struct {
@@ -21,6 +32,9 @@ typedef struct {
     int ticks, tempo_estado, duracao;
     int trabalhando, musica;
     int bola, chutes, limite; /* bola ligada no menu; chutes até cansar */
+    int plataformas; /* ligadas no menu */
+    int sono_pendente; /* mandaram dormir lá no alto: dorme ao pousar */
+    Escada escada;
 } Pet;
 
 typedef enum { BOLA_PARADA, BOLA_MOVENDO, BOLA_PEGA } EstadoBola;
@@ -40,7 +54,7 @@ typedef struct { int com_som, silencio, ativo; } DetectorMusica;
 #define QUIQUE      0.6f  /* fração do vx que sobra ao bater na borda */
 #define ATRITO_AR   0.99f
 #define VEL_ESCALAR 4.0f
-#define CHANCE_ESCALAR 40  /* % de vezes que encara a parede em vez de virar */
+#define CHANCE_ESCALAR 80  /* % de vezes que encara a parede em vez de virar */
 #define EMPURRAO_PAREDE 4.0f
 #define VEL_CORRER  5.0f
 #define CHANCE_BOLA 6     /* em 10: com bola ligada, quantas decisões viram brincadeira */
@@ -57,9 +71,18 @@ int  tela_em(const Telas *t, int x, int y); /* índice da tela que contém o pon
 /* janelas em ordem z (de cima para baixo), como EnumWindows entrega. Retorna o y do chão. */
 int  superficie_abaixo(int x_centro, int y_pes, const Ret *janelas, int n, const Telas *t);
 
+/* 3 a 6 plataformas em zigue-zague subindo a partir dos pés do pet; 0 se não couberem 3 */
+int  escada_gerar(Escada *e, const Pet *p, const Telas *t, unsigned (*rnd)(void));
+int  escada_visivel(const Escada *e, int i);   /* viva e já revelada */
+int  escada_vivas(const Escada *e, Ret *out); /* copia as visíveis, em ordem; devolve quantas */
+/* pulo balístico que pousa no meio do alvo, com os pés passando 1 altura acima dele */
+void pet_saltar_para(Pet *p, const Ret *alvo);
+
 void pet_init(Pet *p, int w, int h, float x, float y);
 void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void));
-void pet_decidir(Pet *p, unsigned (*rnd)(void)); /* timer lento: próxima ação quando parado */
+void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)); /* timer lento: próxima ação quando parado */
+void escada_encerrar(Pet *p);               /* todas as plataformas somem */
+void pet_plataforma_clicada(Pet *p, int i); /* some a i; se é a dele ou a próxima, acaba o evento */
 void pet_clique(Pet *p, unsigned (*rnd)(void));
 void pet_pegar(Pet *p);
 void pet_soltar(Pet *p, const Telas *t, float vx, float vy); /* velocidade do arremesso, px/tick */

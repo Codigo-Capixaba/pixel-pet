@@ -8,6 +8,8 @@ static int falhas, total;
 static unsigned seq[16], seq_i;
 static unsigned rnd_seq(void) { return seq[seq_i++ % 16]; }
 static void rnd_fixo(unsigned v) { for (int i = 0; i < 16; i++) seq[i] = v; seq_i = 0; }
+/* a, b nos dois primeiros sorteios e resto no restante */
+static void rnd_vals(unsigned a, unsigned b, unsigned resto) { rnd_fixo(resto); seq[0] = a; seq[1] = b; }
 
 static const Telas UMA = { { { 0, 0, 1920, 1040 } }, 1 };
 #define AREA (UMA.r[0])
@@ -140,7 +142,7 @@ static void test_cai_se_chao_some(void) {
 static void test_andar_borda(void) {
     Pet p = novo(AREA.r - 81, 1040 - 64);
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     CHECK(p.est == E_ANDANDO);
     p.dir = 1;
     rnd_fixo(99); /* sorteio de não escalar */
@@ -179,7 +181,7 @@ static void test_superficie_varias_telas(void) {
 static void test_andar_ate_tela_mais_alta_vira_parede(void) {
     Pet p = novo(1920 - 90, 1040 - 64);
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     p.dir = 1;
     p.duracao = 1000;
     rnd_fixo(99);
@@ -195,7 +197,7 @@ static void test_andar_ate_tela_mais_alta_vira_parede(void) {
 static void test_andar_pra_tela_mais_baixa_cai(void) {
     Pet p = novo(1925, 824 - 64);
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     p.dir = -1;
     p.duracao = 1000;
     int caiu = 0;
@@ -255,7 +257,7 @@ static void test_soltar_no_vao_puxa_pra_tela(void) {
 static Pet andando_ate_a_parede(void) {
     Pet p = novo(AREA.r - 90, 1040 - 64);
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     p.dir = 1;
     p.duracao = 1000;
     for (int i = 0; i < 50 && p.est == E_ANDANDO; i++) passo(&p, &UMA);
@@ -349,7 +351,7 @@ static void test_com_musica_continua_andando_e_escalando(void) {
     pet_set_musica(&p, 1);
     p.est = E_PARADO;
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     CHECK(p.est == E_ANDANDO);
     p.dir = 1;
     p.duracao = 1000;
@@ -361,16 +363,16 @@ static void test_com_musica_continua_andando_e_escalando(void) {
 static void test_com_musica_as_vezes_dança(void) {
     Pet p = novo(500, 976);
     rnd_fixo(9);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     CHECK(p.est == E_PARADO); /* sem música: fica parado */
     pet_set_musica(&p, 1);
     p.est = E_PARADO;
-    rnd_fixo(9);
-    pet_decidir(&p, rnd_seq);
+    rnd_vals(0, 2, 0); /* ativo; peso de dançar (andar 2, dançar 1) */
+    pet_decidir(&p, &UMA, rnd_seq);
     CHECK(p.est == E_OUVINDO);
     /* dançando não decide outra coisa por cima */
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     CHECK(p.est == E_OUVINDO);
 }
 
@@ -518,12 +520,12 @@ static void mundo(Pet *p, Bola *b, const Telas *t) {
 static void test_com_bola_decide_correr_atras(void) {
     Pet p = novo(300, 976);
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     CHECK(p.est == E_ANDANDO); /* sem bola: comportamento de sempre */
     p = novo(300, 976);
     p.bola = 1;
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     CHECK(p.est == E_CORRENDO);
     CHECK(pet_precisa_timer(&p) == 1);
 }
@@ -533,7 +535,7 @@ static void test_corre_ate_a_bola_e_chuta(void) {
     Bola b = nova_bola(900, 1040 - 32);
     p.bola = 1;
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     float x0 = p.x;
     int chutou = 0;
     for (int i = 0; i < 500 && !chutou; i++) {
@@ -552,7 +554,7 @@ static void test_cansa_depois_de_alguns_chutes(void) {
     Bola b = nova_bola(700, 1040 - 32);
     p.bola = 1;
     rnd_fixo(0); /* limite = 3 chutes */
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     int chutes = 0, antes = p.est;
     for (int i = 0; i < 20000 && p.est != E_PARADO; i++) {
         mundo(&p, &b, &UMA);
@@ -568,7 +570,7 @@ static void test_desiste_se_bola_em_outro_nivel(void) {
     Bola b = nova_bola(900, 500 - 32); /* parada em cima de uma janela */
     p.bola = 1;
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     pet_com_bola(&p, &b, &UMA, rnd_seq);
     CHECK(p.est == E_PARADO);
 }
@@ -578,13 +580,13 @@ static void test_bola_na_mao_ou_sumiu_para_de_correr(void) {
     Bola b = nova_bola(900, 1040 - 32);
     p.bola = 1;
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     bola_pegar(&b);
     pet_com_bola(&p, &b, &UMA, rnd_seq);
     CHECK(p.est == E_PARADO);
     bola_soltar(&b, &UMA, 0, 0);
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     CHECK(p.est == E_CORRENDO);
     p.bola = 0; /* bola desligada no menu */
     pet_com_bola(&p, &b, &UMA, rnd_seq);
@@ -619,9 +621,307 @@ static void test_claude_interrompe_a_bola(void) {
     Pet p = novo(300, 976);
     p.bola = 1;
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     pet_set_trabalhando(&p, 1);
     CHECK(p.est == E_TRABALHANDO);
+}
+
+/* ---------- plataformas ---------- */
+
+static int dentro(const Ret *r, const Ret *a) { return r->l >= a->l && r->r <= a->r && r->t >= a->t && r->b <= a->b; }
+
+static void checar_escada(const Escada *e, float pes) {
+    CHECK(e->n >= 3 && e->n <= MAX_PLAT);
+    CHECK(e->atual == -1);
+    CHECK(e->r[0].t < (int)pes);
+    int lado_ant = 0;
+    for (int i = 0; i < e->n; i++) {
+        const Ret *r = &e->r[i];
+        CHECK(dentro(r, &AREA));
+        CHECK(r->r - r->l == 160 && r->b - r->t == 16);
+        CHECK(e->viva[i]);
+        if (i == 0) continue;
+        int subida = e->r[i - 1].t - r->t;
+        CHECK(subida >= 96 && subida <= 160);
+        int dx = (r->l + r->r) / 2 - (e->r[i - 1].l + e->r[i - 1].r) / 2;
+        int encostou = r->l == AREA.l || r->r == AREA.r || e->r[i - 1].l == AREA.l || e->r[i - 1].r == AREA.r;
+        if (!encostou) {
+            int adx = dx < 0 ? -dx : dx;
+            CHECK(adx >= 80 && adx <= 240);
+            int lado = dx < 0 ? -1 : 1;
+            if (lado_ant) CHECK(lado == -lado_ant);
+            lado_ant = lado;
+        } else {
+            lado_ant = 0;
+        }
+    }
+    CHECK(e->r[e->n - 1].t >= 160);
+}
+
+static void test_escada_gerar_dentro_da_tela(void) {
+    unsigned vals[] = { 0, 7, 1, 64 };
+    for (int k = 0; k < 4; k++) {
+        Pet p = novo(900, 976);
+        rnd_fixo(vals[k]);
+        int n = escada_gerar(&p.escada, &p, &UMA, rnd_seq);
+        CHECK(n == p.escada.n);
+        checar_escada(&p.escada, 1040);
+    }
+}
+
+static void test_escada_perto_da_borda_inverte(void) {
+    float xs[] = { 0, (float)(AREA.r - 80) };
+    for (int k = 0; k < 2; k++) {
+        Pet p = novo(xs[k], 976);
+        rnd_fixo(3);
+        escada_gerar(&p.escada, &p, &UMA, rnd_seq);
+        CHECK(p.escada.n >= 3);
+        for (int i = 0; i < p.escada.n; i++) CHECK(dentro(&p.escada.r[i], &AREA));
+    }
+}
+
+static void test_escada_nao_cabe(void) {
+    Pet p = novo(900, 300 - 64);
+    rnd_fixo(0);
+    CHECK(escada_gerar(&p.escada, &p, &UMA, rnd_seq) == 0);
+    CHECK(p.escada.n == 0);
+}
+
+static void test_superficie_com_plataformas(void) {
+    Pet p = novo(900, 976);
+    rnd_fixo(0);
+    escada_gerar(&p.escada, &p, &UMA, rnd_seq);
+    p.escada.revelada = p.escada.n - 1;
+    p.escada.viva[1] = 0;
+    Ret vivas[MAX_PLAT];
+    int k = escada_vivas(&p.escada, vivas);
+    CHECK(k == p.escada.n - 1);
+    CHECK(vivas[0].t == p.escada.r[0].t && vivas[1].t == p.escada.r[2].t);
+    const Ret *r0 = &p.escada.r[0];
+    CHECK(superficie_abaixo((r0->l + r0->r) / 2, 1040 - 200, vivas, k, &UMA) == r0->t);
+}
+
+static int pes(const Pet *p) { return (int)p->y + p->h; }
+static int centro(const Pet *p) { return (int)p->x + p->w / 2; }
+
+/* um tick com o chão vindo das plataformas vivas, como o main faz */
+static void tick_escada(Pet *p) {
+    Ret v[MAX_PLAT];
+    int k = escada_vivas(&p->escada, v);
+    pet_tick(p, superficie_abaixo(centro(p), pes(p), v, k, &UMA), &UMA, rnd_seq);
+}
+
+static int nenhuma_viva(const Pet *p) {
+    for (int i = 0; i < p->escada.n; i++) if (p->escada.viva[i]) return 0;
+    return 1;
+}
+
+static void test_salto_acerta_a_plataforma(void) {
+    int subidas[] = { 96, 160 }, deslocs[] = { -240, 80, 240 };
+    for (int a = 0; a < 2; a++)
+        for (int b = 0; b < 3; b++) {
+            Pet p = novo(900, 976);
+            int cx = centro(&p) + deslocs[b];
+            Ret alvo = { cx - 80, 1040 - subidas[a], cx + 80, 1040 - subidas[a] + 16 };
+            pet_saltar_para(&p, &alvo);
+            CHECK(p.est == E_SALTO);
+            int subiu = 0;
+            for (int i = 0; i < 200 && p.est == E_SALTO; i++) {
+                if (p.vy < 0) subiu = 1;
+                pet_tick(&p, superficie_abaixo(centro(&p), pes(&p), &alvo, 1, &UMA), &UMA, rnd_seq);
+            }
+            CHECK(subiu);
+            CHECK(p.est == E_POUSO);
+            CHECK(pes(&p) == alvo.t);
+            CHECK(centro(&p) >= alvo.l && centro(&p) < alvo.r);
+        }
+}
+
+static void test_sorteio_80_20(void) {
+    Pet p = novo(900, 976);
+    rnd_fixo(8);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_SENTADO);
+    p.est = E_PARADO;
+    rnd_fixo(9);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO);
+    for (unsigned v = 0; v <= 7; v++) {
+        p = novo(900, 976);
+        rnd_vals(v, 0, 0);
+        pet_decidir(&p, &UMA, rnd_seq);
+        CHECK(p.est != E_PARADO && p.est != E_SENTADO);
+    }
+}
+
+static void test_sorteio_so_o_que_esta_disponivel(void) {
+    for (unsigned v = 0; v <= 7; v++)
+        for (unsigned w = 0; w < 4; w++) {
+            Pet p = novo(900, 976);
+            rnd_vals(v, w, 0);
+            pet_decidir(&p, &UMA, rnd_seq);
+            CHECK(p.est == E_ANDANDO);
+        }
+    Pet p = novo(900, 976);
+    pet_set_musica(&p, 1);
+    p.est = E_PARADO;
+    rnd_vals(0, 2, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_OUVINDO);
+}
+
+/* pet no chão sorteando plataformas (andar 2, plataformas 1: o 2 cai nas plataformas) */
+static Pet com_escada(void) {
+    Pet p = novo(900, 976);
+    p.plataformas = 1;
+    rnd_vals(0, 2, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.escada.ativa && p.escada.n >= 3);
+    return p;
+}
+
+static int visiveis(const Pet *p) {
+    int n = 0;
+    for (int i = 0; i < p->escada.n; i++) n += escada_visivel(&p->escada, i);
+    return n;
+}
+
+/* só a próxima aparece, quando ele pousa; com a de duas atrás sumindo, no máximo 3 na tela */
+static void test_tabuas_aparecem_aos_poucos(void) {
+    Pet p = com_escada();
+    CHECK(visiveis(&p) == 1 && escada_visivel(&p.escada, 0));
+    for (int i = 0; i < 1000 && p.escada.atual < 0; i++) tick_escada(&p);
+    CHECK(p.escada.atual == 0);
+    CHECK(escada_visivel(&p.escada, 1) && !escada_visivel(&p.escada, 2));
+    int maximo = 0;
+    for (int i = 0; i < 3000 && p.escada.ativa; i++) {
+        tick_escada(&p);
+        if (visiveis(&p) > maximo) maximo = visiveis(&p);
+        if (p.escada.ativa) CHECK(!escada_visivel(&p.escada, p.escada.atual + 2));
+    }
+    CHECK(maximo == 3);
+}
+
+static void test_escada_sobe_e_some_atras(void) {
+    Pet p = com_escada();
+    for (int i = 0; i < 1000 && p.escada.atual < 2; i++) tick_escada(&p);
+    CHECK(p.escada.atual == 2);
+    CHECK(p.escada.viva[0] == 0);
+    CHECK(p.escada.viva[1] == 1 && p.escada.viva[2] == 1);
+    CHECK(pes(&p) == p.escada.r[2].t);
+}
+
+static void test_escada_topo_espera_e_some(void) {
+    Pet p = com_escada();
+    int acenou = 0, sentou = 0, i;
+    for (i = 0; i < 3000 && p.escada.ativa; i++) {
+        tick_escada(&p);
+        if (p.escada.atual == p.escada.n - 1 && p.est == E_ACENO) acenou = 1;
+        if (p.escada.atual == p.escada.n - 1 && p.est == E_SENTADO) sentou = 1;
+    }
+    CHECK(acenou && sentou);
+    CHECK(!p.escada.ativa && nenhuma_viva(&p));
+    for (i = 0; i < 500 && p.est != E_PARADO; i++) tick_escada(&p);
+    CHECK(p.est == E_PARADO && pes(&p) == 1040);
+}
+
+static void test_clique_no_alvo_em_voo(void) {
+    Pet p = com_escada();
+    for (int i = 0; i < 100 && p.est != E_SALTO; i++) tick_escada(&p);
+    CHECK(p.est == E_SALTO);
+    pet_plataforma_clicada(&p, p.escada.atual + 1);
+    CHECK(!p.escada.ativa && nenhuma_viva(&p));
+    for (int i = 0; i < 500 && p.est != E_PARADO; i++) tick_escada(&p);
+    CHECK(p.est == E_PARADO && pes(&p) == 1040);
+}
+
+static void test_clique_na_plataforma_dele_derruba(void) {
+    Pet p = com_escada();
+    for (int i = 0; i < 1000 && p.escada.atual < 1; i++) tick_escada(&p);
+    pet_plataforma_clicada(&p, p.escada.atual);
+    CHECK(!p.escada.ativa && nenhuma_viva(&p));
+    for (int i = 0; i < 500 && p.est != E_PARADO; i++) tick_escada(&p);
+    CHECK(p.est == E_PARADO && pes(&p) == 1040);
+}
+
+static void test_escada_interrompida(void) {
+    for (int caso = 0; caso < 4; caso++) {
+        Pet p = com_escada();
+        for (int i = 0; i < 1000 && p.escada.atual < 0; i++) tick_escada(&p);
+        if (caso == 0) pet_pegar(&p);
+        else if (caso == 1) pet_set_trabalhando(&p, 1);
+        else if (caso == 2) pet_dormir(&p);
+        else pet_soltar(&p, &UMA, 0, 0); /* tela ou tamanho mudou */
+        CHECK(!p.escada.ativa && nenhuma_viva(&p));
+    }
+    Pet p = com_escada();
+    for (int i = 0; i < 1000 && p.escada.atual < 0; i++) tick_escada(&p);
+    pet_set_trabalhando(&p, 1);
+    for (int i = 0; i < 500 && p.est != E_TRABALHANDO; i++) tick_escada(&p);
+    CHECK(p.est == E_TRABALHANDO && pes(&p) == 1040);
+}
+
+/* review: no fim da espera ele já sai caindo, senão o main desliga o timer com ele sentado no ar */
+static void test_escada_fim_ja_cai(void) {
+    Pet p = com_escada();
+    for (int i = 0; i < 3000 && p.escada.ativa; i++) tick_escada(&p);
+    CHECK(!p.escada.ativa);
+    CHECK(p.est == E_CAINDO);
+    CHECK(pet_precisa_timer(&p) == 1);
+}
+
+/* review: dormir no meio da escada cai primeiro e dorme ao pousar, sem perder o sono */
+static void test_dormir_na_escada_dorme_no_chao(void) {
+    Pet p = com_escada();
+    for (int i = 0; i < 1000 && p.escada.atual < 0; i++) tick_escada(&p);
+    pet_dormir(&p);
+    CHECK(!p.escada.ativa);
+    CHECK((p.est == E_CAINDO || p.est == E_SALTO) && pet_precisa_timer(&p) == 1);
+    for (int i = 0; i < 500 && (p.est == E_CAINDO || p.est == E_SALTO); i++) tick_escada(&p);
+    CHECK(p.est == E_DORMINDO && pes(&p) == 1040);
+    /* parado em cima da plataforma: sai caindo */
+    p = com_escada();
+    for (int i = 0; i < 1000 && p.escada.atual < 0; i++) tick_escada(&p);
+    p.x = (float)((p.escada.r[0].l + p.escada.r[0].r) / 2 - p.w / 2);
+    p.y = (float)(p.escada.r[0].t - p.h);
+    p.vx = p.vy = 0;
+    p.est = E_POUSO;
+    p.escada.ativa = 1;
+    pet_dormir(&p);
+    CHECK(p.est == E_CAINDO && p.sono_pendente);
+    for (int i = 0; i < 500 && p.est == E_CAINDO; i++) tick_escada(&p);
+    CHECK(p.est == E_DORMINDO && pes(&p) == 1040);
+    /* no chão, dormir continua imediato */
+    Pet q = novo(900, 976);
+    pet_dormir(&q);
+    CHECK(q.est == E_DORMINDO);
+}
+
+static void test_escada_segura_o_timer(void) {
+    Pet p = com_escada();
+    p.est = E_SENTADO;
+    CHECK(pet_precisa_timer(&p) == 1);
+}
+
+static void test_bola_nao_tira_da_escada(void) {
+    Pet p = com_escada();
+    p.bola = 1;
+    Estado antes = p.est;
+    pet_chamar_pra_bola(&p, rnd_seq);
+    CHECK(p.est == antes && p.escada.ativa);
+}
+
+static void test_escalar_80(void) {
+    unsigned vals[] = { 79, 80 };
+    for (int k = 0; k < 2; k++) {
+        Pet p = novo(AREA.r - 81, 1040 - 64);
+        p.est = E_ANDANDO;
+        p.duracao = 100;
+        p.dir = 1;
+        rnd_fixo(vals[k]);
+        for (int i = 0; i < 10 && p.est == E_ANDANDO && p.dir == 1; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+        CHECK(k == 0 ? p.est == E_ESCALANDO : (p.est == E_ANDANDO && p.dir == -1));
+    }
 }
 
 static void test_timer(void) {
@@ -669,14 +969,14 @@ static void test_trabalhando(void) {
     for (int i = 0; i < 50; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
     CHECK(p.x == x0 && p.est == E_TRABALHANDO);
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     CHECK(p.est == E_TRABALHANDO);
     pet_set_trabalhando(&p, 0);
     CHECK(p.est == E_PARADO);
 
     /* andando também para */
     rnd_fixo(0);
-    pet_decidir(&p, rnd_seq);
+    pet_decidir(&p, &UMA, rnd_seq);
     CHECK(p.est == E_ANDANDO);
     pet_set_trabalhando(&p, 1);
     CHECK(p.est == E_TRABALHANDO);
@@ -752,6 +1052,24 @@ int main(void) {
     test_bola_na_mao_ou_sumiu_para_de_correr();
     test_mexer_na_bola_chama_pra_brincar();
     test_claude_interrompe_a_bola();
+    test_escada_gerar_dentro_da_tela();
+    test_escada_perto_da_borda_inverte();
+    test_escada_nao_cabe();
+    test_superficie_com_plataformas();
+    test_salto_acerta_a_plataforma();
+    test_sorteio_80_20();
+    test_sorteio_so_o_que_esta_disponivel();
+    test_tabuas_aparecem_aos_poucos();
+    test_escada_sobe_e_some_atras();
+    test_escada_topo_espera_e_some();
+    test_clique_no_alvo_em_voo();
+    test_clique_na_plataforma_dele_derruba();
+    test_escada_interrompida();
+    test_escada_fim_ja_cai();
+    test_dormir_na_escada_dorme_no_chao();
+    test_escada_segura_o_timer();
+    test_bola_nao_tira_da_escada();
+    test_escalar_80();
     test_timer();
     test_clique();
     test_trabalhando();
