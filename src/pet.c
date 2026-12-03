@@ -37,10 +37,16 @@ void pet_tick(Pet *p, int chao_y, Ret area, unsigned (*rnd)(void)) {
     if (p->est == E_CAINDO) {
         p->vy += GRAVIDADE;
         if (p->vy > VY_MAX) p->vy = VY_MAX;
+        p->x += p->vx;
+        p->vx *= ATRITO_AR;
+        if (p->x < area.l) { p->x = (float)area.l; p->vx = -p->vx * QUIQUE; }
+        if (p->x + p->w > area.r) { p->x = (float)(area.r - p->w); p->vx = -p->vx * QUIQUE; }
         p->y += p->vy;
-        if (p->y + p->h >= chao_y) {
+        if (p->y < area.t) { p->y = (float)area.t; if (p->vy < 0) p->vy = 0; }
+        /* só pousa descendo: subindo ele atravessa topo de janela */
+        if (p->vy >= 0 && p->y + p->h >= chao_y) {
             p->y = (float)(chao_y - p->h);
-            p->vy = 0;
+            p->vx = p->vy = 0;
             mudar(p, E_POUSO, 3);
         }
         return;
@@ -91,16 +97,20 @@ void pet_clique(Pet *p, unsigned (*rnd)(void)) {
 }
 
 void pet_pegar(Pet *p) {
+    p->vx = 0;
     p->vy = 0;
     mudar(p, E_PEGO, 0);
 }
 
-void pet_soltar(Pet *p, Ret area) {
+static float limitar(float v) { return v > VY_MAX ? VY_MAX : v < -VY_MAX ? -VY_MAX : v; }
+
+void pet_soltar(Pet *p, Ret area, float vx, float vy) {
     if (p->x < area.l) p->x = (float)area.l;
     if (p->x + p->w > area.r) p->x = (float)(area.r - p->w);
     if (p->y < area.t) p->y = (float)area.t;
     if (p->y + p->h > area.b) p->y = (float)(area.b - p->h);
-    p->vy = 0;
+    p->vx = limitar(vx);
+    p->vy = limitar(vy);
     mudar(p, E_CAINDO, 0);
 }
 
