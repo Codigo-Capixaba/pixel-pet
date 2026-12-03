@@ -43,13 +43,14 @@ enumeração de janelas; `sprites.h` guarda os quadros como strings de caractere
 ```c
 typedef struct { int l, t, r, b; } Ret;
 typedef enum { E_PARADO, E_ANDANDO, E_SENTADO, E_DORMINDO, E_PEGO, E_CAINDO, E_POUSO,
-               E_PENSANDO, E_PULO, E_ACENO } Estado;
+               E_PENSANDO, E_PULO, E_ACENO, E_TRABALHANDO } Estado;
 typedef struct { float x, y, vy; int dir; Estado est; int quadro, ticks, tempo_estado; } Pet;
 int  superficie_abaixo(int x_centro, int y_pes, const Ret *janelas, int n, Ret area); /* y do chão */
 void pet_tick(Pet *p, int chao_y, Ret area, unsigned (*rnd)(void));
 void pet_clique(Pet *p, unsigned (*rnd)(void));
 void pet_pegar(Pet *p); void pet_soltar(Pet *p);
 int  pet_precisa_timer(const Pet *p); /* 0 = pode parar o timer */
+void pet_set_trabalhando(Pet *p, int ativo); /* sinal do Claude Code */
 ```
 - [ ] Testes: `superficie_abaixo` escolhe o topo de janela mais alto abaixo dos pés; ignora janela
   cujo topo ≤ `area.t` (maximizada) e janela que não cobre `x_centro`; sem janela → `area.b`.
@@ -62,7 +63,7 @@ int  pet_precisa_timer(const Pet *p); /* 0 = pode parar o timer */
 ### Tarefa 3: Sprites (`src/sprites.h`)
 - [ ] Bicho próprio 20×16 px (corpo laranja `#D97757`, olhos escuros), quadros: parado (2, piscada),
   andar (4), sentado, dormindo (2, com "z"), pego (2, pernas balançando), caindo, pouso (amassado),
-  pulo (3), aceno (3), e estrela "pensando" 7×7 com 6 quadros (`· ✢ ✳ ✶ ✻ ✽` em pixel).
+  pulo (3), aceno (3), trabalhando no notebook (3, mãos digitando + tela piscando), e estrela "pensando" 7×7 com 6 quadros (`· ✢ ✳ ✶ ✻ ✽` em pixel).
 - [ ] Formato: `const char *` por linha, um caractere por pixel indexando paleta (`.` = transparente).
 - [ ] Escala ×4 na renderização; espelhar horizontalmente quando `dir < 0`.
 
@@ -81,6 +82,14 @@ int  pet_precisa_timer(const Pet *p); /* 0 = pode parar o timer */
 - [ ] Verificar manual: arrastar e soltar sobre VS Code (pousa na barra de título), sobre janela
   maximizada (vai pro chão), fora da tela (volta); clique sorteia animação; Gerenciador de Tarefas
   mostra ≤ 3 MB e 0% parado.
+
+### Tarefa 4b: Sinal "Claude trabalhando"
+- [ ] `hooks/claude-hook.js <start|stop>`: lê o JSON do stdin, pega `session_id`, cria/apaga
+  `%LOCALAPPDATA%\claude-pet\ativo\<session_id>` (id saneado: só `[A-Za-z0-9_-]`). Nunca falha o hook.
+- [ ] `main.c`: `FindFirstChangeNotification` na pasta + `MsgWaitForMultipleObjects` no loop; ao
+  mudar, conta arquivos com mtime < 2 h → `pet_set_trabalhando`.
+- [ ] Hooks no `~/.claude/settings.json` (UserPromptSubmit → start; Stop e SessionEnd → stop).
+- [ ] Verificar: mandar um prompt numa sessão → ele digita; terminar → para.
 
 ### Tarefa 5: Repo no GitHub
 - [ ] `README.md`: o que é, gif/print, como compilar (`build.ps1`), consumo medido; aviso de que é

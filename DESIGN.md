@@ -13,6 +13,9 @@ leve possível em RAM e CPU**.
   balão "Cerebrando…"), pulinho com piscada, aceno.
 - **Arrastar:** animação "pego" balançando com o mouse; ao soltar, cai com gravidade a partir do
   ponto de soltura, pousa (amassa e quica) na janela ou chão que estiver embaixo.
+- **Claude trabalhando:** enquanto alguma sessão do Claude Code estiver processando um pedido, ele
+  senta e digita num mini notebook (tela piscando); quando todas terminam, fecha o notebook e volta
+  ao normal. Clique e arrasto continuam valendo (ao pousar, volta a digitar).
 - **Botão direito:** menu dormir/acordar e fechar.
 - Fora dos pixels do bicho, o clique passa para as janelas de trás.
 
@@ -31,7 +34,11 @@ leve possível em RAM e CPU**.
   timer lento para decidir a próxima ação). Janelas enumeradas só ao cair ou escolher caminho.
 - Ocultar da barra de tarefas e do Alt+Tab (`WS_EX_TOOLWINDOW`), sempre no topo.
 - Uma instância só (mutex nomeado).
+- Sinal "Claude trabalhando": hooks do Claude Code (`UserPromptSubmit` cria
+  `%LOCALAPPDATA%\claude-pet\ativo\<session_id>`; `Stop` e `SessionEnd` apagam), via script
+  `hooks/claude-hook.js`. O pet vigia a pasta com `FindFirstChangeNotification` (sem polling) e
+  ignora arquivo com mais de 2 h (sessão que morreu no meio).
 
 ## Fora de escopo
-Som, vários bichos, múltiplos monitores (só o principal), integração com ntfy/notificações,
+Som, vários bichos, múltiplos monitores (só o principal), integração com ntfy/notificações (fora o sinal de trabalho do Claude Code),
 iniciar com o Windows (fica para depois).
