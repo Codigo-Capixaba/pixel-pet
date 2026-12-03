@@ -35,7 +35,7 @@ enumeração de janelas; `sprites.h` guarda os quadros como strings de caractere
 ### Tarefa 1: Toolchain e esqueleto
 **Arquivos:** criar `build.ps1`, `src/main.c` (janela vazia).
 - [ ] Instalar zig: `winget install -e --id zig.zig --accept-source-agreements --accept-package-agreements`.
-- [ ] `build.ps1`: `zig cc -O2 -s -std=c11 src/main.c src/pet.c -o claude-pet.exe -luser32 -lgdi32 -ldwmapi -Wl,--subsystem,windows -target x86_64-windows-gnu`; e alvo `test` compilando `tests/test_pet.c src/pet.c` como console.
+- [ ] `build.ps1`: `zig cc -O2 -s -std=c11 src/main.c src/pet.c -o claude-pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -Wl,--subsystem,windows -target x86_64-windows-gnu`; e alvo `test` compilando `tests/test_pet.c src/pet.c` como console.
 - [ ] Verificar: `.\build.ps1` gera `claude-pet.exe` < 200 KB.
 
 ### Tarefa 2: Lógica pura (`src/pet.h`, `src/pet.c`, `tests/test_pet.c`)
@@ -78,7 +78,9 @@ void pet_set_trabalhando(Pet *p, int ativo); /* sinal do Claude Code */
   "Cerebrando…" desenhado no DIB (texto GDI).
 - [ ] Superfícies: `EnumWindows` (visíveis, não minimizadas, não cloaked via `DWMWA_CLOAKED`,
   bounds via `DWMWA_EXTENDED_FRAME_BOUNDS`) só ao cair/pousar e a cada 2 s andando.
-- [ ] Botão direito: menu Dormir/Acordar, Fechar.
+- [ ] Ícone na bandeja (`Shell_NotifyIcon`, ícone gerado do sprite) e botão direito no pet abrem o
+  mesmo menu: Dormir/Acordar, Chamar aqui, Tamanho P/M/G (×3/×4/×5), Reagir ao Claude Code, Fechar.
+  Config em `%LOCALAPPDATA%claude-petconfig.ini`. Recriar o ícone em `TaskbarCreated`.
 - [ ] Verificar manual: arrastar e soltar sobre VS Code (pousa na barra de título), sobre janela
   maximizada (vai pro chão), fora da tela (volta); clique sorteia animação; Gerenciador de Tarefas
   mostra ≤ 3 MB e 0% parado.

@@ -16,7 +16,10 @@ leve possível em RAM e CPU**.
 - **Claude trabalhando:** enquanto alguma sessão do Claude Code estiver processando um pedido, ele
   senta e digita num mini notebook (tela piscando); quando todas terminam, fecha o notebook e volta
   ao normal. Clique e arrasto continuam valendo (ao pousar, volta a digitar).
-- **Botão direito:** menu dormir/acordar e fechar.
+- **Botão direito / ícone na bandeja:** enquanto o pet roda, fica um ícone (o próprio bicho) na área de
+  notificação. O menu tem: Dormir/Acordar, Chamar aqui (volta pro meio da tela), Tamanho
+  (P/M/G), Reagir ao Claude Code (liga/desliga) e Fechar. Config salva em
+  `%LOCALAPPDATA%claude-petconfig.ini`.
 - Fora dos pixels do bicho, o clique passa para as janelas de trás.
 
 ## Abordagens consideradas
@@ -32,7 +35,8 @@ leve possível em RAM e CPU**.
   fora do bicho).
 - CPU: timer de ~10 fps só com animação ativa; parado/dormindo o timer para (aguarda evento ou um
   timer lento para decidir a próxima ação). Janelas enumeradas só ao cair ou escolher caminho.
-- Ocultar da barra de tarefas e do Alt+Tab (`WS_EX_TOOLWINDOW`), sempre no topo.
+- Ocultar da barra de tarefas e do Alt+Tab (`WS_EX_TOOLWINDOW`), sempre no topo. Ícone da bandeja
+  (`Shell_NotifyIcon`) gerado do sprite em runtime, sem .ico.
 - Uma instância só (mutex nomeado).
 - Sinal "Claude trabalhando": hooks do Claude Code (`UserPromptSubmit` cria
   `%LOCALAPPDATA%\claude-pet\ativo\<session_id>`; `Stop` e `SessionEnd` apagam), via script
