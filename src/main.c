@@ -16,7 +16,7 @@
 #endif
 
 enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3 };
-enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_FECHAR };
+enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_FECHAR };
 #define WM_BANDEJA      (WM_APP + 1)
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
@@ -24,8 +24,10 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
 #define VALIDADE_SINAL  (15ULL * 60 * 10000000) /* 15 min em unidades de FILETIME */
 #define MAX_JANELAS     256
 
-static HWND g_wnd;
+static HWND g_wnd, g_wbola;
 static Pet g_pet;
+static Bola g_bola;
+static int g_usar_bola, g_quadros;
 static Telas g_telas;
 static Ret g_janelas[MAX_JANELAS];
 static int g_njanelas;
@@ -47,12 +49,16 @@ static HBITMAP g_dib;
 static HGDIOBJ g_bmp_original;
 static unsigned *g_px;
 static HFONT g_fonte;
+static HDC g_bola_dc;
+static HBITMAP g_bola_dib;
+static HGDIOBJ g_bola_orig;
+static unsigned *g_bola_px;
 static UINT g_msg_taskbar;
 static NOTIFYICONDATAW g_nid;
 static WCHAR g_dir_cfg[MAX_PATH], g_ini[MAX_PATH], g_dir_ativo[MAX_PATH];
 #define N_AMOSTRAS 8
 static struct {
-    int ativo, arrastando, n;
+    int ativo, arrastando, n, na_bola; /* na_bola: o arrasto é da bola, não do pet */
     POINT inicio, off;
     struct { POINT p; ULONGLONG t; } amostra[N_AMOSTRAS]; /* rastro recente do arrasto */
 } g_mouse;
@@ -111,6 +117,7 @@ static void ler_config(void) {
     if (g_tamanho < 3 || g_tamanho > 5) g_tamanho = 4;
     g_reagir_claude = GetPrivateProfileIntW(L"pet", L"claude", 1, g_ini) != 0;
     g_reagir_musica = GetPrivateProfileIntW(L"pet", L"musica", 1, g_ini) != 0;
+    g_usar_bola = GetPrivateProfileIntW(L"pet", L"bola", 0, g_ini) != 0;
 }
 
 static void salvar_config(void) {
@@ -119,6 +126,7 @@ static void salvar_config(void) {
     WritePrivateProfileStringW(L"pet", L"tamanho", v, g_ini);
     WritePrivateProfileStringW(L"pet", L"claude", g_reagir_claude ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"musica", g_reagir_musica ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"bola", g_usar_bola ? L"1" : L"0", g_ini);
 }
 
 /* ---------- modo hook: claude-pet.exe --hook start|stop (stdin = JSON do Claude Code) ---------- */
@@ -218,7 +226,7 @@ static Ret tela_do_ponto(POINT p) {
 
 static BOOL CALLBACK enum_janela(HWND h, LPARAM l) {
     (void)l;
-    if (h == g_wnd || !IsWindowVisible(h) || IsIconic(h)) return TRUE;
+    if (h == g_wnd || h == g_wbola || !IsWindowVisible(h) || IsIconic(h)) return TRUE;
     LONG ex = GetWindowLongW(h, GWL_EXSTYLE);
     if (ex & WS_EX_TRANSPARENT) return TRUE;
     if ((ex & WS_EX_TOOLWINDOW) && GetWindowTextLengthW(h) == 0) return TRUE;
@@ -239,6 +247,14 @@ static void atualizar_janelas(void) {
 
 static int chao_atual(void) {
     return superficie_abaixo((int)g_pet.x + g_pet.w / 2, (int)g_pet.y + g_pet.h, g_janelas, g_njanelas, &g_telas);
+}
+
+static int chao_bola(void) {
+    return superficie_abaixo((int)g_bola.x + g_bola.d / 2, (int)g_bola.y + g_bola.d, g_janelas, g_njanelas, &g_telas);
+}
+
+static int bola_ativa(void) {
+    return g_wbola && bola_precisa_timer(&g_bola);
 }
 
 /* ---------- render ---------- */
@@ -318,6 +334,8 @@ static void render(void) {
         } else q = QUADRO(SPR_PULO, 2);
         break;
     case E_ESCALANDO:   q = QUADRO(SPR_ESCALANDO, t / 3); esp = 0; break;
+    case E_CORRENDO:    q = QUADRO(SPR_ANDAR, t); break;
+    case E_CHUTANDO:    q = QUADRO(SPR_CHUTANDO, 0); break;
     case E_OUVINDO:     q = SPR_OUVINDO[(p->ticks / 3) % 2]; break;
     default:            q = QUADRO(SPR_PARADO, 0); break;
     }
@@ -346,6 +364,49 @@ static void render(void) {
     SIZE tam = { g_ww, g_wh };
     BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
     UpdateLayeredWindow(g_wnd, NULL, &pos, &tam, g_memdc, &zero, 0, &bf, ULW_ALPHA);
+}
+
+static void render_bola(void) {
+    if (!g_wbola || !g_bola_px) return;
+    int d = g_bola.d, s = d / BOLA_T;
+    memset(g_bola_px, 0, (size_t)d * d * 4);
+    const char *const *q = SPR_BOLA[((int)g_bola.x / (d / 2)) & 1]; /* troca a cada meia volta */
+    for (int y = 0; y < BOLA_T; y++)
+        for (int x = 0; x < BOLA_T; x++) {
+            if (q[y][x] == '.') continue;
+            unsigned c = cor(q[y][x]);
+            for (int j = 0; j < s; j++)
+                for (int i = 0; i < s; i++) g_bola_px[(y * s + j) * d + x * s + i] = c;
+        }
+    POINT pos = { (LONG)g_bola.x, (LONG)g_bola.y }, zero = { 0, 0 };
+    SIZE tam = { d, d };
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    UpdateLayeredWindow(g_wbola, NULL, &pos, &tam, g_bola_dc, &zero, 0, &bf, ULW_ALPHA);
+}
+
+static void criar_superficie_bola(void) {
+    if (!g_wbola) return;
+    int fundo = (int)g_bola.y + g_bola.d;
+    g_bola.d = BOLA_T * g_esc;
+    g_bola.y = (float)(fundo - g_bola.d);
+    if (!g_bola_dc) g_bola_dc = CreateCompatibleDC(NULL);
+    if (g_bola_dib) {
+        SelectObject(g_bola_dc, g_bola_orig);
+        DeleteObject(g_bola_dib);
+        g_bola_dib = NULL;
+    }
+    BITMAPINFO bi = { 0 };
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = g_bola.d;
+    bi.bmiHeader.biHeight = -g_bola.d;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    g_bola_dib = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&g_bola_px, NULL, 0);
+    if (!g_bola_dib) g_bola_px = NULL;
+    else {
+        HGDIOBJ antigo = SelectObject(g_bola_dc, g_bola_dib);
+        if (!g_bola_orig) g_bola_orig = antigo;
+    }
 }
 
 static void criar_superficie(void) {
@@ -385,6 +446,7 @@ static void criar_superficie(void) {
     if (g_fonte) DeleteObject(g_fonte);
     g_fonte = CreateFontW(-MulDiv(9, dpi, 72), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                           CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    criar_superficie_bola();
 }
 
 /* ---------- timers ---------- */
@@ -393,9 +455,13 @@ static void agendar_lento(void) {
     SetTimer(g_wnd, ID_LENTO, g_pet.est == E_DORMINDO ? 1000 : 3000 + rnd() % 5000, NULL);
 }
 
-/* 30 fps só com o bicho na mão ou caindo; o resto se vira com 10 fps. */
+/* 30 fps só com o bicho (ou a bola) na mão ou no ar; o resto se vira com 10 fps. */
 static int intervalo_desejado(void) {
-    return g_pet.est == E_CAINDO || g_pet.est == E_PEGO ? TICK_QUEDA_MS : TICK_MS;
+    return g_pet.est == E_CAINDO || g_pet.est == E_PEGO || bola_ativa() ? TICK_QUEDA_MS : TICK_MS;
+}
+
+static int precisa_timer(void) {
+    return pet_precisa_timer(&g_pet) || bola_ativa();
 }
 
 static void ligar_rapido(void) {
@@ -406,7 +472,7 @@ static void ligar_rapido(void) {
 }
 
 static void parar_rapido_se_pode(void) {
-    if (!g_rapido || pet_precisa_timer(&g_pet)) return;
+    if (!g_rapido || precisa_timer()) return;
     KillTimer(g_wnd, ID_RAPIDO);
     g_rapido = 0;
     agendar_lento();
@@ -450,7 +516,7 @@ static void aplicar_musica(int ativo) {
     if (ativo == g_musica_ativa) return;
     g_musica_ativa = ativo;
     pet_set_musica(&g_pet, ativo);
-    if (pet_precisa_timer(&g_pet)) ligar_rapido();
+    if (precisa_timer()) ligar_rapido();
     render();
     parar_rapido_se_pode();
 }
@@ -475,25 +541,40 @@ static void aplicar_sinal_claude(void) {
     if (ativo == g_claude_ativo) return;
     g_claude_ativo = ativo;
     pet_set_trabalhando(&g_pet, ativo);
-    if (pet_precisa_timer(&g_pet)) ligar_rapido();
+    if (precisa_timer()) ligar_rapido();
     render();
     parar_rapido_se_pode();
 }
 
 static void tick_rapido(void) {
-    Estado antes = g_pet.est;
+    g_quadros++;
+    if (g_pet.est == E_CAINDO || bola_ativa() ? g_quadros % 3 == 0 : g_quadros % 20 == 0) atualizar_janelas();
+    if (g_wbola && g_bola.est != BOLA_PEGA) {
+        int parada = g_bola.est == BOLA_PARADA;
+        bola_tick(&g_bola, chao_bola(), &g_telas);
+        if (!parada || g_bola.est != BOLA_PARADA) render_bola();
+    }
+    /* timer a 30 fps só por causa da bola: o pet segue no passo dele, de 10 fps */
+    int passo_pet = g_rapido != TICK_QUEDA_MS || g_pet.est == E_CAINDO || g_pet.est == E_PEGO || g_quadros % 3 == 0;
     if (g_pet.est == E_PEGO) {
         g_pet.ticks++;
-        render();
-        return;
+    } else if (passo_pet) {
+        Estado antes = g_pet.est;
+        pet_tick(&g_pet, chao_atual(), &g_telas, rnd);
+        if (antes == E_CAINDO && g_pet.est != E_CAINDO) atualizar_janelas();
+        if (g_wbola) pet_com_bola(&g_pet, &g_bola, &g_telas, rnd);
+        if (g_claude_ativo && g_pet.ticks % 600 == 0) { g_claude_ativo = -1; aplicar_sinal_claude(); }
     }
-    if (g_pet.est == E_CAINDO ? g_pet.ticks % 3 == 0 : g_pet.ticks % 20 == 0) atualizar_janelas();
-    pet_tick(&g_pet, chao_atual(), &g_telas, rnd);
-    if (antes == E_CAINDO && g_pet.est != E_CAINDO) atualizar_janelas();
-    if (g_claude_ativo && g_pet.ticks % 600 == 0) { g_claude_ativo = -1; aplicar_sinal_claude(); }
-    render();
+    if (passo_pet) render();
     parar_rapido_se_pode();
     if (g_rapido) ligar_rapido();
+}
+
+/* com o timer rápido desligado, ninguém percebe a janela de baixo sumir */
+static void checar_chao(void) {
+    atualizar_janelas();
+    pet_tick(&g_pet, chao_atual(), &g_telas, rnd);
+    if (g_wbola && g_bola.est == BOLA_PARADA) bola_tick(&g_bola, chao_bola(), &g_telas);
 }
 
 /* Roda sempre (3–8 s, ou 1 s dormindo), mesmo com o timer rápido ligado: com música o rápido
@@ -506,22 +587,16 @@ static void tick_lento(void) {
     if (g_pet.est == E_DORMINDO) {
         g_fase_z++;
         if (!ocioso && !g_dormiu_manual) pet_acordar(&g_pet);
-        if (!g_rapido) {
-            atualizar_janelas();
-            pet_tick(&g_pet, chao_atual(), &g_telas, rnd); /* janela embaixo sumiu: cai */
-        }
+        if (!g_rapido) checar_chao();
     } else if (ocioso && !g_claude_ativo && !g_musica_ativa) {
         pet_dormir(&g_pet);
     } else {
-        if (!g_rapido) {
-            atualizar_janelas();
-            pet_tick(&g_pet, chao_atual(), &g_telas, rnd); /* cai se a janela embaixo sumiu */
-        }
+        if (!g_rapido) checar_chao();
         pet_decidir(&g_pet, rnd);
     }
     render();
     agendar_lento();
-    if (pet_precisa_timer(&g_pet)) ligar_rapido();
+    if (precisa_timer()) ligar_rapido();
 }
 
 /* ---------- bandeja e menu ---------- */
@@ -570,7 +645,45 @@ static void mudar_tamanho(int t) {
     salvar_config();
     criar_superficie();
     pet_soltar(&g_pet, &g_telas, 0, 0);
+    if (g_wbola) bola_soltar(&g_bola, &g_telas, 0, 0);
     ligar_rapido();
+}
+
+/* cai do topo da tela, do lado do pet que tiver espaço */
+static void soltar_bola_perto_do_pet(void) {
+    POINT c = { (LONG)g_pet.x + g_pet.w / 2, (LONG)g_pet.y + g_pet.h / 2 };
+    Ret m = tela_do_ponto(c);
+    float x = g_pet.x + g_pet.w + g_bola.d;
+    if (x + g_bola.d > m.r) x = g_pet.x - 2 * g_bola.d;
+    g_bola.x = x;
+    g_bola.y = (float)m.t;
+    bola_soltar(&g_bola, &g_telas, 0, 0);
+    render_bola();
+}
+
+static void mostrar_bola(int sim) {
+    if (sim && !g_wbola) {
+        g_wbola = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                                  L"claude-pet-bola", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL,
+                                  GetModuleHandleW(NULL), NULL);
+        if (!g_wbola) return;
+        bola_init(&g_bola, BOLA_T * g_esc, 0, 0);
+        criar_superficie_bola();
+        soltar_bola_perto_do_pet();
+        ShowWindow(g_wbola, SW_SHOWNOACTIVATE);
+        ligar_rapido();
+    } else if (!sim && g_wbola) {
+        if (g_mouse.na_bola) g_mouse.ativo = 0;
+        DestroyWindow(g_wbola);
+        g_wbola = NULL;
+        SelectObject(g_bola_dc, g_bola_orig);
+        DeleteObject(g_bola_dib);
+        g_bola_dib = NULL;
+        g_bola_px = NULL;
+    }
+    g_pet.bola = g_wbola != NULL;
+    pet_com_bola(&g_pet, &g_bola, &g_telas, rnd); /* desligou no meio da corrida: para */
+    render();
 }
 
 /* cai no meio da tela onde está o mouse */
@@ -582,6 +695,7 @@ static void chamar_aqui(void) {
     g_pet.y = (float)m.t;
     g_dormiu_manual = 0;
     pet_soltar(&g_pet, &g_telas, 0, 0);
+    if (g_wbola) soltar_bola_perto_do_pet();
     ligar_rapido();
 }
 
@@ -596,6 +710,7 @@ static void abrir_menu(void) {
     AppendMenuW(m, MF_POPUP, (UINT_PTR)tam, L"Tamanho");
     AppendMenuW(m, MF_STRING | (g_reagir_claude ? MF_CHECKED : 0), IDM_CLAUDE, L"Reagir ao Claude Code");
     AppendMenuW(m, MF_STRING | (g_reagir_musica ? MF_CHECKED : 0), IDM_MUSICA, L"Reagir a m\x00fasica");
+    AppendMenuW(m, MF_STRING | (g_usar_bola ? MF_CHECKED : 0), IDM_BOLA, L"Bola");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, IDM_FECHAR, L"Fechar");
 
@@ -611,7 +726,7 @@ static void abrir_menu(void) {
         if (dormindo) { g_dormiu_manual = 0; pet_acordar(&g_pet); }
         else { g_dormiu_manual = 1; pet_dormir(&g_pet); }
         render();
-        if (pet_precisa_timer(&g_pet)) ligar_rapido();
+        if (precisa_timer()) ligar_rapido();
         else { KillTimer(g_wnd, ID_RAPIDO); g_rapido = 0; agendar_lento(); }
         break;
     case IDM_CHAMAR: chamar_aqui(); break;
@@ -628,6 +743,11 @@ static void abrir_menu(void) {
         g_reagir_musica = !g_reagir_musica;
         salvar_config();
         configurar_audio();
+        break;
+    case IDM_BOLA:
+        g_usar_bola = !g_usar_bola;
+        salvar_config();
+        mostrar_bola(g_usar_bola);
         break;
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
     }
@@ -650,8 +770,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         g_mouse.ativo = 1;
         g_mouse.arrastando = 0;
         g_mouse.n = 0;
-        g_mouse.off.x = g_mouse.inicio.x - (LONG)g_pet.x;
-        g_mouse.off.y = g_mouse.inicio.y - (LONG)g_pet.y;
+        g_mouse.na_bola = h == g_wbola;
+        g_mouse.off.x = g_mouse.inicio.x - (LONG)(g_mouse.na_bola ? g_bola.x : g_pet.x);
+        g_mouse.off.y = g_mouse.inicio.y - (LONG)(g_mouse.na_bola ? g_bola.y : g_pet.y);
         return 0;
     case WM_MOUSEMOVE:
         if (g_mouse.ativo) {
@@ -659,15 +780,21 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             GetCursorPos(&c);
             if (!g_mouse.arrastando && (abs(c.x - g_mouse.inicio.x) > 4 || abs(c.y - g_mouse.inicio.y) > 4)) {
                 g_mouse.arrastando = 1;
-                g_dormiu_manual = 0;
-                pet_pegar(&g_pet);
+                if (g_mouse.na_bola) bola_pegar(&g_bola);
+                else { g_dormiu_manual = 0; pet_pegar(&g_pet); }
                 ligar_rapido();
             }
             if (g_mouse.arrastando) {
                 registrar_amostra(c);
-                g_pet.x = (float)(c.x - g_mouse.off.x);
-                g_pet.y = (float)(c.y - g_mouse.off.y);
-                render();
+                if (g_mouse.na_bola) {
+                    g_bola.x = (float)(c.x - g_mouse.off.x);
+                    g_bola.y = (float)(c.y - g_mouse.off.y);
+                    render_bola();
+                } else {
+                    g_pet.x = (float)(c.x - g_mouse.off.x);
+                    g_pet.y = (float)(c.y - g_mouse.off.y);
+                    render();
+                }
             }
         }
         return 0;
@@ -678,16 +805,22 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             g_mouse.ativo = 0;
             g_mouse.arrastando = 0;
             if (m == WM_LBUTTONUP) ReleaseCapture();
+            float vx = 0, vy = 0;
             if (arrastou) {
-                float vx, vy;
                 velocidade_soltura(&vx, &vy);
                 atualizar_janelas();
-                pet_soltar(&g_pet, &g_telas, vx, vy);
-            } else if (m == WM_LBUTTONUP) {
-                g_dormiu_manual = 0;
-                pet_clique(&g_pet, rnd);
             }
-            render();
+            if (g_mouse.na_bola) {
+                if (!g_wbola) return 0;
+                /* clique sem arrastar dá um toquinho pra cima */
+                if (!arrastou) { vx = (rnd() & 1) ? 4.0f : -4.0f; vy = -14; }
+                if (arrastou || m == WM_LBUTTONUP) bola_soltar(&g_bola, &g_telas, vx, vy);
+                render_bola();
+            } else {
+                if (arrastou) pet_soltar(&g_pet, &g_telas, vx, vy);
+                else if (m == WM_LBUTTONUP) { g_dormiu_manual = 0; pet_clique(&g_pet, rnd); }
+                render();
+            }
             ligar_rapido();
         }
         return 0;
@@ -698,18 +831,21 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_LBUTTONUP) abrir_menu();
         return 0;
     case WM_DPICHANGED:
+        if (h == g_wbola) return 0; /* a bola segue a escala do pet */
         criar_superficie();
         render();
         return 0;
     case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE:
-        if (m == WM_DISPLAYCHANGE || w == SPI_SETWORKAREA) {
+        if (h == g_wnd && (m == WM_DISPLAYCHANGE || w == SPI_SETWORKAREA)) {
             atualizar_telas();
             pet_soltar(&g_pet, &g_telas, 0, 0);
+            if (g_wbola) bola_soltar(&g_bola, &g_telas, 0, 0);
             ligar_rapido();
         }
         return 0;
     case WM_DESTROY:
+        if (h != g_wnd) return 0;
         Shell_NotifyIconW(NIM_DELETE, &g_nid);
         PostQuitMessage(0);
         return 0;
@@ -742,6 +878,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     wc.hCursor = LoadCursorW(NULL, IDC_HAND);
     wc.lpszClassName = L"claude-pet";
     RegisterClassW(&wc);
+    wc.lpszClassName = L"claude-pet-bola";
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"claude-pet";
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                             wc.lpszClassName, L"Pet do Claude", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
     g_msg_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
@@ -756,6 +895,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     g_claude_ativo = -1;
     aplicar_sinal_claude();
     configurar_audio();
+    if (g_usar_bola) mostrar_bola(1);
     agendar_lento();
     ligar_rapido();
 

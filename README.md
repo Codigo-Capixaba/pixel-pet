@@ -7,6 +7,8 @@ notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca
 ![O pet: parado, andando, pensando, no notebook, acenando, pousando, escalando e sendo pego](docs/preview.png)
 ![Com música: o mesmo pet de fone roxo em cada pose, e a dancinha com notinhas](docs/preview-fone.png)
 
+Todas as poses, com e sem fone, e a bola: [docs/variantes.png](docs/variantes.png).
+
 > **Projeto de fã, não oficial.** Inspirado no mascote do Claude Code, mas com personagem e sprites
 > desenhados do zero. Não é afiliado, patrocinado nem endossado pela Anthropic. "Claude" e
 > "Claude Code" são marcas da Anthropic.
@@ -28,6 +30,9 @@ notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca
 - **Música:** quando sai som contínuo do PC ele põe fone e segue a vida normal (anda, escala, senta,
   digita), com uma dancinha e notinhas de vez em quando. Som curto (o "plim" de uma notificação)
   não conta.
+- **Bola:** liga pelo menu. Você pega a bola com o mouse e arremessa (ou clica pra dar um toquinho);
+  ela quica, rola e para. De vez em quando ele corre atrás e fica chutando, até cansar depois de
+  alguns chutes. Se a bola parar em cima de outra janela, ele desiste.
 - **Clique passa através:** fora dos pixels do bicho, o clique vai pra janela de trás.
 
 ## Leve de verdade
@@ -40,7 +45,7 @@ sem dependência:
 | Executável | ~100 KB, um arquivo só |
 | Memória privada | ~2 MB |
 | CPU parado | 0%: o timer desliga e o processo só acorda pra decidir a próxima ação |
-| CPU animando | timer de 10 fps; 30 fps só enquanto está sendo arrastado ou caindo |
+| CPU animando | timer de 10 fps; 30 fps só enquanto ele ou a bola está no ar ou na mão |
 
 ## Requisitos
 
@@ -67,6 +72,7 @@ Clique com o botão direito no bicho ou no ícone dele na bandeja do sistema:
 - **Tamanho:** pequeno, médio ou grande
 - **Reagir ao Claude Code** (liga/desliga)
 - **Reagir a música** (liga/desliga)
+- **Bola** (mostra/esconde)
 - **Fechar**
 
 As escolhas ficam em `%LOCALAPPDATA%\claude-pet\config.ini`.

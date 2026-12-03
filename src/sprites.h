@@ -513,6 +513,15 @@ static const char *const SPR_OUVINDO[][SPR_H] = {
         ".....DDD....DDD.....",
     }
 };
+/* bola de futebol 10x10, quatro quadros girando pra parecer que rola */
+#define BOLA_T 10
+static const char *const SPR_BOLA[][BOLA_T] = {
+    { "...GGGG...", ".GGWWWKGG.", ".GWKKWgKG.", "GWKKKKWWWG", "GWWKKWWgWG", "GWgWWgWWKG", "GKKWWWWKKG", ".GKWgWWZG.", ".GGWWKKGG.", "...GGGG..." },
+    { "...GGGG...", ".GGKWWWGG.", ".GKKgWKWG.", "GWWWWKKKWG", "GWgWWKKKWG", "GKWWgWKWWG", "GKWWWWWgKG", ".GWKWgWKG.", ".GGKKWZGG.", "...GGGG..." },
+    { "...GGGG...", ".GGKKWWGG.", ".GWWWgWKG.", "GKKWWWWKKG", "GKWWgWWgWG", "GWgWWKKWWG", "GWWWKKKKZG", ".GKgWKKZG.", ".GGKWWZGG.", "...GGGG..." },
+    { "...GGGG...", ".GGWWKKGG.", ".GKWgWKWG.", "GKgWWWWWKG", "GWWKWgWWKG", "GWKKKWWgWG", "GWKKKWWWZG", ".GWKWgKKG.", ".GGWWWKGG.", "...GGGG..." },
+};
+
 #define NOTA_W 5
 #define NOTA_H 6
 static const char *const SPR_NOTA[NOTA_H] = { "..YY.", "..Y.Y", "..Y..", "..Y..", "YYY..", "YYY.." };
@@ -682,6 +691,48 @@ static const char *const SPR_ANDAR_FONE[][SPR_H] = {
         "...DOOOOOOOOOOOOD...",
         "....DDOODDDDDDDD....",
         ".....DDD............",
+    }
+};
+
+static const char *const SPR_CHUTANDO[][SPR_H] = {
+    {
+        ".........D..........",
+        "........DOD.........",
+        ".........D..........",
+        ".....DDDDDDDDDD.....",
+        "....DOOOOOOOOOOD....",
+        "...DOOOOOOOOOOOOD...",
+        "...DOOKKOOOOKKOOD...",
+        "...DOOKKOOOOKKOOD...",
+        "...DOOOOOOOOOOOOD...",
+        "..DOOOOOKLLKOOOOOD..",
+        ".DOOOOOLLKKLLOOOOOD.",
+        ".DOOOOOLLLLLLOOOOOD.",
+        "..DOOOOOLLLLOOOOOD..",
+        "...DOOOOOOOOOOOOD...",
+        "....DDOODDDDDDDDODD.",
+        ".....DDD.......DOOD.",
+    }
+};
+
+static const char *const SPR_CHUTANDO_FONE[][SPR_H] = {
+    {
+        ".........D..........",
+        "........DOD.........",
+        "....PPPPPDPPPPPP....",
+        "...PPDDDDDDDDDDPP...",
+        "..PPDOOOOOOOOOODPP..",
+        ".PPpOOOOOOOOOOOOpPP.",
+        ".PPpOOKKOOOOKKOOpPP.",
+        ".PPpOOKKOOOOKKOOpPP.",
+        ".PPpOOOOOOOOOOOOpPP.",
+        "..DOOOOOKLLKOOOOOD..",
+        ".DOOOOOLLKKLLOOOOOD.",
+        ".DOOOOOLLLLLLOOOOOD.",
+        "..DOOOOOLLLLOOOOOD..",
+        "...DOOOOOOOOOOOOD...",
+        "....DDOODDDDDDDDODD.",
+        ".....DDD.......DOOD.",
     }
 };
 static const char *const SPR_SENTADO_FONE[][SPR_H] = {

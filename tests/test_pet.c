@@ -442,6 +442,164 @@ static void test_musica_nao_prende_depois_de_clique_e_queda(void) {
     CHECK(p.est == E_PARADO);
 }
 
+/* ---------- bola ---------- */
+
+static Bola nova_bola(float x, float y) { Bola b; bola_init(&b, 32, x, y); return b; }
+
+static int passo_bola(Bola *b, const Telas *t) {
+    bola_tick(b, superficie_abaixo((int)b->x + b->d / 2, (int)b->y + b->d, NULL, 0, t), t);
+    return b->est;
+}
+
+static void test_bola_cai_quica_e_para(void) {
+    Bola b = nova_bola(500, 100);
+    bola_soltar(&b, &UMA, 0, 0);
+    CHECK(b.est == BOLA_MOVENDO);
+    CHECK(bola_precisa_timer(&b) == 1);
+    int quicou = 0, n = 0;
+    while (b.est == BOLA_MOVENDO && n++ < 2000) {
+        passo_bola(&b, &UMA);
+        if (b.vy < 0) quicou = 1;
+    }
+    CHECK(quicou);
+    CHECK(b.est == BOLA_PARADA);
+    CHECK((int)b.y + b.d == 1040);
+    CHECK(bola_precisa_timer(&b) == 0);
+}
+
+static void test_bola_rola_e_para_por_atrito(void) {
+    Bola b = nova_bola(300, 1040 - 32);
+    bola_soltar(&b, &UMA, 20, 0);
+    int n = 0;
+    while (b.est == BOLA_MOVENDO && n++ < 2000) passo_bola(&b, &UMA);
+    CHECK(b.est == BOLA_PARADA);
+    CHECK(b.x > 350);
+    CHECK(b.vx == 0);
+}
+
+static void test_bola_quica_na_parede(void) {
+    Bola b = nova_bola(AREA.r - 60, 500);
+    bola_soltar(&b, &UMA, 40, 0);
+    int voltou = 0;
+    for (int i = 0; i < 2000 && b.est == BOLA_MOVENDO; i++) {
+        passo_bola(&b, &UMA);
+        CHECK(b.x >= AREA.l && b.x + b.d <= AREA.r);
+        if (b.vx < 0) voltou = 1;
+    }
+    CHECK(voltou);
+}
+
+static void test_bola_cai_se_chao_some(void) {
+    Bola b = nova_bola(500, 500 - 32);
+    bola_soltar(&b, &UMA, 0, 0);
+    for (int i = 0; i < 50; i++) bola_tick(&b, 500, &UMA);
+    CHECK(b.est == BOLA_PARADA);
+    bola_tick(&b, 1040, &UMA);
+    CHECK(b.est == BOLA_MOVENDO);
+}
+
+static void test_bola_pega_nao_se_mexe(void) {
+    Bola b = nova_bola(500, 300);
+    bola_pegar(&b);
+    CHECK(b.est == BOLA_PEGA);
+    bola_tick(&b, 1040, &UMA);
+    CHECK(b.y == 300);
+    bola_soltar(&b, &UMA, 0, 0);
+    CHECK(b.est == BOLA_MOVENDO);
+}
+
+/* um tick do mundo como o main faz: pet, bola e a perseguição */
+static void mundo(Pet *p, Bola *b, const Telas *t) {
+    passo(p, t);
+    passo_bola(b, t);
+    pet_com_bola(p, b, t, rnd_seq);
+}
+
+static void test_com_bola_decide_correr_atras(void) {
+    Pet p = novo(300, 976);
+    rnd_fixo(0);
+    pet_decidir(&p, rnd_seq);
+    CHECK(p.est == E_ANDANDO); /* sem bola: comportamento de sempre */
+    p = novo(300, 976);
+    p.bola = 1;
+    rnd_fixo(0);
+    pet_decidir(&p, rnd_seq);
+    CHECK(p.est == E_CORRENDO);
+    CHECK(pet_precisa_timer(&p) == 1);
+}
+
+static void test_corre_ate_a_bola_e_chuta(void) {
+    Pet p = novo(300, 976);
+    Bola b = nova_bola(900, 1040 - 32);
+    p.bola = 1;
+    rnd_fixo(0);
+    pet_decidir(&p, rnd_seq);
+    float x0 = p.x;
+    int chutou = 0;
+    for (int i = 0; i < 500 && !chutou; i++) {
+        mundo(&p, &b, &UMA);
+        chutou = p.est == E_CHUTANDO;
+    }
+    CHECK(chutou);
+    CHECK(p.x > x0);
+    CHECK(p.dir == 1);
+    CHECK(b.est == BOLA_MOVENDO);
+    CHECK(b.vx > 0 && b.vy < 0); /* pra frente e pra cima */
+}
+
+static void test_cansa_depois_de_alguns_chutes(void) {
+    Pet p = novo(300, 976);
+    Bola b = nova_bola(700, 1040 - 32);
+    p.bola = 1;
+    rnd_fixo(0); /* limite = 3 chutes */
+    pet_decidir(&p, rnd_seq);
+    int chutes = 0, antes = p.est;
+    for (int i = 0; i < 20000 && p.est != E_PARADO; i++) {
+        mundo(&p, &b, &UMA);
+        if (p.est == E_CHUTANDO && antes != E_CHUTANDO) chutes++;
+        antes = p.est;
+    }
+    CHECK(p.est == E_PARADO);
+    CHECK(chutes == 3);
+}
+
+static void test_desiste_se_bola_em_outro_nivel(void) {
+    Pet p = novo(300, 976);
+    Bola b = nova_bola(900, 500 - 32); /* parada em cima de uma janela */
+    p.bola = 1;
+    rnd_fixo(0);
+    pet_decidir(&p, rnd_seq);
+    pet_com_bola(&p, &b, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO);
+}
+
+static void test_bola_na_mao_ou_sumiu_para_de_correr(void) {
+    Pet p = novo(300, 976);
+    Bola b = nova_bola(900, 1040 - 32);
+    p.bola = 1;
+    rnd_fixo(0);
+    pet_decidir(&p, rnd_seq);
+    bola_pegar(&b);
+    pet_com_bola(&p, &b, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO);
+    bola_soltar(&b, &UMA, 0, 0);
+    rnd_fixo(0);
+    pet_decidir(&p, rnd_seq);
+    CHECK(p.est == E_CORRENDO);
+    p.bola = 0; /* bola desligada no menu */
+    pet_com_bola(&p, &b, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO);
+}
+
+static void test_claude_interrompe_a_bola(void) {
+    Pet p = novo(300, 976);
+    p.bola = 1;
+    rnd_fixo(0);
+    pet_decidir(&p, rnd_seq);
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_TRABALHANDO);
+}
+
 static void test_timer(void) {
     Pet p = novo(500, 976);
     CHECK(pet_precisa_timer(&p) == 0);
@@ -558,6 +716,17 @@ int main(void) {
     test_trabalho_tem_prioridade_sobre_musica();
     test_fone_em_tudo_com_musica();
     test_musica_nao_prende_depois_de_clique_e_queda();
+    test_bola_cai_quica_e_para();
+    test_bola_rola_e_para_por_atrito();
+    test_bola_quica_na_parede();
+    test_bola_cai_se_chao_some();
+    test_bola_pega_nao_se_mexe();
+    test_com_bola_decide_correr_atras();
+    test_corre_ate_a_bola_e_chuta();
+    test_cansa_depois_de_alguns_chutes();
+    test_desiste_se_bola_em_outro_nivel();
+    test_bola_na_mao_ou_sumiu_para_de_correr();
+    test_claude_interrompe_a_bola();
     test_timer();
     test_clique();
     test_trabalhando();

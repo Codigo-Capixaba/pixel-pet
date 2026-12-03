@@ -9,7 +9,8 @@ typedef struct { Ret r[MAX_TELAS]; int n; } Telas;
 
 typedef enum {
     E_PARADO, E_ANDANDO, E_SENTADO, E_DORMINDO, E_PEGO, E_CAINDO, E_POUSO,
-    E_PENSANDO, E_PULO, E_ACENO, E_TRABALHANDO, E_ESCALANDO, E_OUVINDO
+    E_PENSANDO, E_PULO, E_ACENO, E_TRABALHANDO, E_ESCALANDO, E_OUVINDO,
+    E_CORRENDO, E_CHUTANDO
 } Estado;
 
 /* x,y = canto superior esquerdo do corpo na tela; w,h = tamanho do corpo já escalado. */
@@ -19,7 +20,11 @@ typedef struct {
     Estado est;
     int ticks, tempo_estado, duracao;
     int trabalhando, musica;
+    int bola, chutes, limite; /* bola ligada no menu; chutes até cansar */
 } Pet;
+
+typedef enum { BOLA_PARADA, BOLA_MOVENDO, BOLA_PEGA } EstadoBola;
+typedef struct { float x, y, vx, vy; int d; EstadoBola est; } Bola;
 
 /* som contínuo vira "música"; plim curto e pausa curta entre faixas não contam */
 typedef struct { int com_som, silencio, ativo; } DetectorMusica;
@@ -37,6 +42,15 @@ typedef struct { int com_som, silencio, ativo; } DetectorMusica;
 #define VEL_ESCALAR 4.0f
 #define CHANCE_ESCALAR 40  /* % de vezes que encara a parede em vez de virar */
 #define EMPURRAO_PAREDE 4.0f
+#define VEL_CORRER  5.0f
+#define CHANCE_BOLA 6     /* em 10: com bola ligada, quantas decisões viram brincadeira */
+#define TEMPO_CHUTE 4
+#define TEMPO_CORRIDA 300 /* desiste se não alcançar em 30 s */
+
+#define BOLA_GRAVIDADE 2.5f
+#define BOLA_QUIQUE    0.55f /* fração do vy que sobra ao bater no chão */
+#define BOLA_PAREDE    0.8f
+#define BOLA_ATRITO    0.9f  /* rolando no chão */
 
 int  tela_em(const Telas *t, int x, int y); /* índice da tela que contém o ponto, ou -1 */
 
@@ -56,5 +70,13 @@ void pet_set_musica(Pet *p, int ativo);
 int  pet_com_fone(const Pet *p); /* música tocando: fone em qualquer pose */
 int  detector_musica(DetectorMusica *d, float pico); /* uma leitura por segundo */
 int  pet_precisa_timer(const Pet *p); /* 0 = pode parar o timer rápido */
+
+void bola_init(Bola *b, int d, float x, float y);
+void bola_tick(Bola *b, int chao_y, const Telas *t);
+void bola_pegar(Bola *b);
+void bola_soltar(Bola *b, const Telas *t, float vx, float vy);
+int  bola_precisa_timer(const Bola *b);
+/* no timer rápido, depois de pet_tick e bola_tick: corre atrás e chuta */
+void pet_com_bola(Pet *p, Bola *b, const Telas *t, unsigned (*rnd)(void));
 
 #endif

@@ -52,6 +52,16 @@ static int cabe(const Telas *t, float x, int w, int y) {
     return tela_em(t, (int)x, y) >= 0 && tela_em(t, (int)x + w - 1, y) >= 0;
 }
 
+/* traz o retângulo pra dentro da tela mais próxima se alguma ponta estiver fora */
+static void encaixar(const Telas *t, float *x, float *y, int w, int h) {
+    if (cabe(t, *x, w, (int)*y) && cabe(t, *x, w, (int)*y + h - 1)) return;
+    const Ret *m = &t->r[tela_mais_proxima(t, (int)*x + w / 2, (int)*y + h / 2)];
+    if (*x < m->l) *x = (float)m->l;
+    if (*x + w > m->r) *x = (float)(m->r - w);
+    if (*y < m->t) *y = (float)m->t;
+    if (*y + h > m->b) *y = (float)(m->b - h);
+}
+
 static void mudar(Pet *p, Estado e, int duracao) {
     p->est = e;
     p->tempo_estado = 0;
@@ -63,7 +73,8 @@ static void voltar_ao_normal(Pet *p) {
 }
 
 static int ocioso(const Pet *p) {
-    return p->est == E_PARADO || p->est == E_ANDANDO || p->est == E_SENTADO || p->est == E_DORMINDO;
+    return p->est == E_PARADO || p->est == E_ANDANDO || p->est == E_SENTADO || p->est == E_DORMINDO
+        || p->est == E_CORRENDO || p->est == E_CHUTANDO;
 }
 
 void pet_init(Pet *p, int w, int h, float x, float y) {
@@ -127,8 +138,13 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
         else p->dir = -p->dir;
         if (p->tempo_estado >= p->duracao) voltar_ao_normal(p);
         break;
-    case E_POUSO: case E_PENSANDO: case E_PULO: case E_ACENO: case E_OUVINDO:
+    case E_POUSO: case E_PENSANDO: case E_PULO: case E_ACENO: case E_OUVINDO: case E_CORRENDO:
         if (p->tempo_estado >= p->duracao) voltar_ao_normal(p);
+        break;
+    case E_CHUTANDO:
+        if (p->tempo_estado < p->duracao) break;
+        if (p->bola && p->chutes < p->limite) mudar(p, E_CORRENDO, TEMPO_CORRIDA);
+        else { p->chutes = 0; voltar_ao_normal(p); }
         break;
     default:
         break;
@@ -137,6 +153,12 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
 
 void pet_decidir(Pet *p, unsigned (*rnd)(void)) {
     if (p->est != E_PARADO && p->est != E_SENTADO) return;
+    if (p->bola && rnd() % 10 < CHANCE_BOLA) {
+        p->chutes = 0;
+        p->limite = 3 + (int)(rnd() % 5);
+        mudar(p, E_CORRENDO, TEMPO_CORRIDA);
+        return;
+    }
     unsigned r = rnd() % 10;
     if (r < 5) {
         p->dir = (rnd() & 1) ? 1 : -1;
@@ -169,14 +191,7 @@ void pet_pegar(Pet *p) {
 static float limitar(float v) { return v > VY_MAX ? VY_MAX : v < -VY_MAX ? -VY_MAX : v; }
 
 void pet_soltar(Pet *p, const Telas *t, float vx, float vy) {
-    int y0 = (int)p->y, y1 = (int)p->y + p->h - 1;
-    if (!cabe(t, p->x, p->w, y0) || !cabe(t, p->x, p->w, y1)) {
-        const Ret *m = &t->r[tela_mais_proxima(t, (int)p->x + p->w / 2, (int)p->y + p->h / 2)];
-        if (p->x < m->l) p->x = (float)m->l;
-        if (p->x + p->w > m->r) p->x = (float)(m->r - p->w);
-        if (p->y < m->t) p->y = (float)m->t;
-        if (p->y + p->h > m->b) p->y = (float)(m->b - p->h);
-    }
+    encaixar(t, &p->x, &p->y, p->w, p->h);
     p->vx = limitar(vx);
     p->vy = limitar(vy);
     mudar(p, E_CAINDO, 0);
@@ -226,4 +241,78 @@ int pet_precisa_timer(const Pet *p) {
 
 int pet_com_fone(const Pet *p) {
     return p->musica;
+}
+
+void bola_init(Bola *b, int d, float x, float y) {
+    *b = (Bola){ .x = x, .y = y, .d = d, .est = BOLA_PARADA };
+}
+
+void bola_tick(Bola *b, int chao_y, const Telas *t) {
+    if (b->est == BOLA_PEGA) return;
+    if (b->est == BOLA_PARADA) {
+        if (b->y + b->d < chao_y - 1) b->est = BOLA_MOVENDO; /* chão sumiu */
+        else return;
+    }
+    b->vy += BOLA_GRAVIDADE;
+    if (b->vy > VY_MAX) b->vy = VY_MAX;
+    if (cabe(t, b->x + b->vx, b->d, (int)b->y + b->d / 2)) b->x += b->vx;
+    else b->vx = -b->vx * BOLA_PAREDE;
+    if (b->vy < 0 && !cabe(t, b->x, b->d, (int)(b->y + b->vy))) {
+        int k = tela_em(t, (int)b->x + b->d / 2, (int)b->y);
+        if (k >= 0) b->y = (float)t->r[k].t;
+        b->vy = 0;
+    }
+    b->y += b->vy;
+    if (b->vy < 0 || b->y + b->d < chao_y) { b->vx *= ATRITO_AR; return; }
+    b->y = (float)(chao_y - b->d);
+    b->vy = b->vy > 4 ? -b->vy * BOLA_QUIQUE : 0;
+    if (b->vy != 0) return;
+    b->vx *= BOLA_ATRITO;
+    if (b->vx < 0.3f && b->vx > -0.3f) { b->vx = 0; b->est = BOLA_PARADA; }
+}
+
+void bola_pegar(Bola *b) {
+    b->vx = b->vy = 0;
+    b->est = BOLA_PEGA;
+}
+
+void bola_soltar(Bola *b, const Telas *t, float vx, float vy) {
+    encaixar(t, &b->x, &b->y, b->d, b->d);
+    b->vx = limitar(vx);
+    b->vy = limitar(vy);
+    b->est = BOLA_MOVENDO;
+}
+
+int bola_precisa_timer(const Bola *b) {
+    return b->est != BOLA_PARADA;
+}
+
+static void desistir(Pet *p) {
+    p->chutes = 0;
+    mudar(p, E_PARADO, 0);
+}
+
+void pet_com_bola(Pet *p, Bola *b, const Telas *t, unsigned (*rnd)(void)) {
+    if (p->est != E_CORRENDO) return;
+    int pes = (int)p->y + p->h, fundo = (int)b->y + b->d;
+    /* parada em cima de outra janela fica fora de alcance */
+    if (!p->bola || b->est == BOLA_PEGA || (b->est == BOLA_PARADA && (fundo - pes > 6 || pes - fundo > 6))) {
+        desistir(p);
+        return;
+    }
+    float dx = (b->x + b->d / 2.0f) - (p->x + p->w / 2.0f);
+    if (dx > 2) p->dir = 1;
+    else if (dx < -2) p->dir = -1;
+    float alcance = (p->w + b->d) / 2.0f - 2;
+    if ((dx < 0 ? -dx : dx) <= alcance && fundo >= (int)p->y + p->h / 2 && fundo <= pes + 2) {
+        b->vx = p->dir * (10.0f + (float)(rnd() % 8));
+        b->vy = -(6.0f + (float)(rnd() % 8));
+        b->est = BOLA_MOVENDO;
+        p->chutes++;
+        mudar(p, E_CHUTANDO, TEMPO_CHUTE);
+        return;
+    }
+    if (dx > -2 && dx < 2) return; /* bola no ar bem em cima: espera cair */
+    if (cabe(t, p->x + p->dir * VEL_CORRER, p->w, pes - 1)) p->x += p->dir * VEL_CORRER;
+    else desistir(p);
 }
