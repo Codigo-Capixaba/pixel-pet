@@ -306,6 +306,79 @@ static void test_nao_dorme_na_parede(void) {
     CHECK(p.est == E_ESCALANDO);
 }
 
+/* ---------- música ---------- */
+
+static void test_detector_ignora_som_curto(void) {
+    DetectorMusica d = { 0 };
+    CHECK(detector_musica(&d, 0.5f) == 0);
+    CHECK(detector_musica(&d, 0.0f) == 0); /* plim de notificação */
+    CHECK(detector_musica(&d, 0.5f) == 0);
+    CHECK(detector_musica(&d, 0.5f) == 0);
+    CHECK(detector_musica(&d, 0.5f) == 1); /* 3 leituras seguidas com som */
+}
+
+static void test_detector_aguenta_pausa_curta(void) {
+    DetectorMusica d = { 0 };
+    for (int i = 0; i < 3; i++) detector_musica(&d, 0.3f);
+    for (int i = 0; i < 4; i++) CHECK(detector_musica(&d, 0.0f) == 1); /* troca de faixa */
+    CHECK(detector_musica(&d, 0.3f) == 1);
+    for (int i = 0; i < 4; i++) detector_musica(&d, 0.0f);
+    CHECK(detector_musica(&d, 0.0f) == 0); /* 5 de silêncio */
+}
+
+static void test_detector_limiar(void) {
+    DetectorMusica d = { 0 };
+    for (int i = 0; i < 10; i++) CHECK(detector_musica(&d, 0.005f) == 0); /* chiado não é música */
+}
+
+static void test_ouvindo_musica(void) {
+    Pet p = novo(500, 976);
+    pet_set_musica(&p, 1);
+    CHECK(p.est == E_OUVINDO);
+    CHECK(pet_precisa_timer(&p) == 1);
+    float x0 = p.x;
+    for (int i = 0; i < 50; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.x == x0 && p.est == E_OUVINDO);
+    rnd_fixo(0);
+    pet_decidir(&p, rnd_seq);
+    CHECK(p.est == E_OUVINDO);
+    pet_set_musica(&p, 0);
+    CHECK(p.est == E_PARADO);
+}
+
+static void test_trabalho_tem_prioridade_sobre_musica(void) {
+    Pet p = novo(500, 976);
+    pet_set_musica(&p, 1);
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_TRABALHANDO);
+    pet_set_musica(&p, 1);
+    CHECK(p.est == E_TRABALHANDO);
+    pet_set_trabalhando(&p, 0);
+    CHECK(p.est == E_OUVINDO);
+}
+
+static void test_volta_a_ouvir_depois_de_clique_e_queda(void) {
+    Pet p = novo(500, 976);
+    pet_set_musica(&p, 1);
+    rnd_fixo(0);
+    pet_clique(&p, rnd_seq);
+    CHECK(p.est != E_OUVINDO);
+    int n = 0;
+    while (p.est != E_OUVINDO && n++ < 1000) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_OUVINDO);
+    pet_pegar(&p);
+    p.y = 100;
+    pet_soltar(&p, &UMA, 0, 0);
+    n = 0;
+    while (p.est != E_OUVINDO && n++ < 500) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_OUVINDO);
+    /* música acorda */
+    pet_set_musica(&p, 0);
+    pet_dormir(&p);
+    pet_set_musica(&p, 1);
+    CHECK(p.est == E_OUVINDO);
+}
+
 static void test_timer(void) {
     Pet p = novo(500, 976);
     CHECK(pet_precisa_timer(&p) == 0);
@@ -411,6 +484,12 @@ int main(void) {
     test_escalar_cansa_e_cai_pra_longe();
     test_clique_escalando_solta();
     test_nao_dorme_na_parede();
+    test_detector_ignora_som_curto();
+    test_detector_aguenta_pausa_curta();
+    test_detector_limiar();
+    test_ouvindo_musica();
+    test_trabalho_tem_prioridade_sobre_musica();
+    test_volta_a_ouvir_depois_de_clique_e_queda();
     test_timer();
     test_clique();
     test_trabalhando();

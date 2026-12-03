@@ -473,6 +473,47 @@ static const char *const SPR_ESCALANDO[][SPR_H] = {
         ".....DDD............",
     }
 };
+static const char *const SPR_OUVINDO[][SPR_H] = {
+    {
+        ".........D..........",
+        "........DOD.........",
+        "....GGGGGDGGGGGG....",
+        "...GGDDDDDDDDDDGG...",
+        "..GGDOOOOOOOOOODGG..",
+        ".GGgOOOOOOOOOOOOgGG.",
+        ".GGgOOOOOOOOOOOOgGG.",
+        ".GGgOOKKOOOOKKOOgGG.",
+        ".GGgOOOOOOOOOOOOgGG.",
+        "..DOOOOOKLLKOOOOOD..",
+        ".DOOOOOLLKKLLOOOOOD.",
+        ".DOOOOOLLLLLLOOOOOD.",
+        "..DOOOOOLLLLOOOOOD..",
+        "...DOOOOOOOOOOOOD...",
+        "....DDOODDDDOODD....",
+        ".....DDD....DDD.....",
+    },
+    {
+        "....................",
+        ".........D..........",
+        "........DOD.........",
+        "....GGGGGDGGGGGG....",
+        "...GGDDDDDDDDDDGG...",
+        "..GGDOOOOOOOOOODGG..",
+        ".GGgOOOOOOOOOOOOgGG.",
+        ".GGgOOOOOOOOOOOOgGG.",
+        ".GGgOOKKOOOOKKOOgGG.",
+        ".GGgOOOOOOOOOOOOgGG.",
+        "..DOOOOOKLLKOOOOOD..",
+        ".DOOOOOLLKKLLOOOOOD.",
+        ".DOOOOOLLLLLLOOOOOD.",
+        "..DOOOOOLLLLOOOOOD..",
+        "....DDOODDDDOODD....",
+        ".....DDD....DDD.....",
+    }
+};
+#define NOTA_W 5
+#define NOTA_H 6
+static const char *const SPR_NOTA[NOTA_H] = { "..YY.", "..Y.Y", "..Y..", "..Y..", "YYY..", "YYY.." };
 static const char *const SPR_ESTRELA[][EST_T] = {
     { ".......", ".......", ".......", "...O...", ".......", ".......", "......." },
     { ".......", "...O...", "...O...", ".OOYOO.", "...O...", "...O...", "......." },

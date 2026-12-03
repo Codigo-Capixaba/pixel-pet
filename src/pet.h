@@ -9,7 +9,7 @@ typedef struct { Ret r[MAX_TELAS]; int n; } Telas;
 
 typedef enum {
     E_PARADO, E_ANDANDO, E_SENTADO, E_DORMINDO, E_PEGO, E_CAINDO, E_POUSO,
-    E_PENSANDO, E_PULO, E_ACENO, E_TRABALHANDO, E_ESCALANDO
+    E_PENSANDO, E_PULO, E_ACENO, E_TRABALHANDO, E_ESCALANDO, E_OUVINDO
 } Estado;
 
 /* x,y = canto superior esquerdo do corpo na tela; w,h = tamanho do corpo já escalado. */
@@ -18,8 +18,14 @@ typedef struct {
     int w, h, dir;
     Estado est;
     int ticks, tempo_estado, duracao;
-    int trabalhando;
+    int trabalhando, musica;
 } Pet;
+
+/* som contínuo vira "música"; plim curto e pausa curta entre faixas não contam */
+typedef struct { int com_som, silencio, ativo; } DetectorMusica;
+#define LIMIAR_SOM      0.01f
+#define LEITURAS_LIGA   3
+#define LEITURAS_DESLIGA 5
 
 #define GRAVIDADE   4.0f
 #define VY_MAX      60.0f
@@ -44,6 +50,8 @@ void pet_soltar(Pet *p, const Telas *t, float vx, float vy); /* velocidade do ar
 void pet_dormir(Pet *p);
 void pet_acordar(Pet *p);
 void pet_set_trabalhando(Pet *p, int ativo);
+void pet_set_musica(Pet *p, int ativo);
+int  detector_musica(DetectorMusica *d, float pico); /* uma leitura por segundo */
 int  pet_precisa_timer(const Pet *p); /* 0 = pode parar o timer rápido */
 
 #endif

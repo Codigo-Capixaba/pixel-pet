@@ -1,9 +1,11 @@
 #define WIN32_LEAN_AND_MEAN
+#define COBJMACROS
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
 #include <shellapi.h>
 #include <dwmapi.h>
+#include <mmdeviceapi.h>
 #include <stdlib.h>
 #include <string.h>
 #include "pet.h"
@@ -13,8 +15,8 @@
 #define DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ((DPI_AWARENESS_CONTEXT)-4)
 #endif
 
-enum { ID_RAPIDO = 1, ID_LENTO = 2 };
-enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_FECHAR };
+enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3 };
+enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_FECHAR };
 #define WM_BANDEJA      (WM_APP + 1)
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
@@ -28,6 +30,17 @@ static Telas g_telas;
 static Ret g_janelas[MAX_JANELAS];
 static int g_njanelas;
 static int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel do sprite */
+static int g_reagir_musica = 1, g_musica_ativa, g_audio_leituras;
+static DetectorMusica g_det;
+/* IAudioMeterInformation: o header do mingw só declara pra C++; basta o começo da vtable */
+typedef struct {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(void *);
+    ULONG (STDMETHODCALLTYPE *Release)(void *);
+    HRESULT (STDMETHODCALLTYPE *GetPeakValue)(void *, float *);
+} MedidorVtbl;
+typedef struct { const MedidorVtbl *lpVtbl; } Medidor;
+static Medidor *g_medidor;
 static int g_reagir_claude = 1, g_claude_ativo, g_dormiu_manual, g_rapido, g_fase_z;
 static HDC g_memdc;
 static HBITMAP g_dib;
@@ -96,6 +109,7 @@ static void ler_config(void) {
     g_tamanho = GetPrivateProfileIntW(L"pet", L"tamanho", 4, g_ini);
     if (g_tamanho < 3 || g_tamanho > 5) g_tamanho = 4;
     g_reagir_claude = GetPrivateProfileIntW(L"pet", L"claude", 1, g_ini) != 0;
+    g_reagir_musica = GetPrivateProfileIntW(L"pet", L"musica", 1, g_ini) != 0;
 }
 
 static void salvar_config(void) {
@@ -103,6 +117,7 @@ static void salvar_config(void) {
     wsprintfW(v, L"%d", g_tamanho);
     WritePrivateProfileStringW(L"pet", L"tamanho", v, g_ini);
     WritePrivateProfileStringW(L"pet", L"claude", g_reagir_claude ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"musica", g_reagir_musica ? L"1" : L"0", g_ini);
 }
 
 /* ---------- modo hook: claude-pet.exe --hook start|stop (stdin = JSON do Claude Code) ---------- */
@@ -294,11 +309,22 @@ static void render(void) {
         } else q = SPR_PULO[2];
         break;
     case E_ESCALANDO:   q = SPR_ESCALANDO[(t / 3) % 2]; esp = 0; break;
+    case E_OUVINDO:     q = SPR_OUVINDO[(p->ticks / 3) % 2]; break;
     case E_PENSANDO:    q = SPR_PARADO[0]; break;
     default:            q = SPR_PARADO[0]; break;
     }
 
     desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt + oy, g_esc, esp);
+
+    if (p->est == E_OUVINDO) {
+        /* duas notinhas subindo, defasadas, uma de cada lado da cabeça */
+        int s = (g_esc + 1) / 2;
+        for (int k = 0; k < 2; k++) {
+            int fase = (p->ticks + k * 10) % 20;
+            int nx = k ? g_ml - NOTA_W * s : g_ml + g_pet.w;
+            desenhar_sprite(SPR_NOTA, NOTA_W, NOTA_H, nx, g_mt + 4 * g_esc - fase * g_esc, s, 0);
+        }
+    }
 
     if (p->est == E_PENSANDO) {
         int s = g_esc;
@@ -369,6 +395,64 @@ static void parar_rapido_se_pode(void) {
     agendar_lento();
 }
 
+/* ---------- música: pico de áudio da saída padrão ---------- */
+
+static const GUID CLSID_ENUMERADOR = { 0xBCDE0395, 0xE52F, 0x467C, { 0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E } };
+static const GUID IID_ENUMERADOR = { 0xA95664D2, 0x9614, 0x4F35, { 0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6 } };
+static const GUID IID_MEDIDOR = { 0xC02216F6, 0x8C67, 0x4B5B, { 0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64 } };
+
+static void soltar_medidor(void) {
+    if (g_medidor) g_medidor->lpVtbl->Release(g_medidor);
+    g_medidor = NULL;
+}
+
+static void pegar_medidor(void) {
+    IMMDeviceEnumerator *en = NULL;
+    IMMDevice *dev = NULL;
+    if (FAILED(CoCreateInstance(&CLSID_ENUMERADOR, NULL, CLSCTX_ALL, &IID_ENUMERADOR, (void **)&en))) return;
+    if (SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(en, eRender, eConsole, &dev))) {
+        IMMDevice_Activate(dev, &IID_MEDIDOR, CLSCTX_ALL, NULL, (void **)&g_medidor);
+        IMMDevice_Release(dev);
+    }
+    IMMDeviceEnumerator_Release(en);
+}
+
+static float ler_pico(void) {
+    /* renova de tempos em tempos: a saída padrão muda ao plugar fone/caixa */
+    if (g_audio_leituras++ % 30 == 0) soltar_medidor();
+    if (!g_medidor) pegar_medidor();
+    float pico = 0;
+    if (g_medidor && FAILED(g_medidor->lpVtbl->GetPeakValue(g_medidor, &pico))) {
+        soltar_medidor();
+        pico = 0;
+    }
+    return pico;
+}
+
+static void aplicar_musica(int ativo) {
+    if (ativo == g_musica_ativa) return;
+    g_musica_ativa = ativo;
+    pet_set_musica(&g_pet, ativo);
+    if (pet_precisa_timer(&g_pet)) ligar_rapido();
+    render();
+    parar_rapido_se_pode();
+}
+
+static void tick_audio(void) {
+    aplicar_musica(detector_musica(&g_det, ler_pico()));
+}
+
+static void configurar_audio(void) {
+    if (g_reagir_musica) {
+        SetTimer(g_wnd, ID_AUDIO, 1000, NULL);
+    } else {
+        KillTimer(g_wnd, ID_AUDIO);
+        soltar_medidor();
+        g_det = (DetectorMusica){ 0 };
+        aplicar_musica(0);
+    }
+}
+
 static void aplicar_sinal_claude(void) {
     int ativo = g_reagir_claude && contar_sessoes_ativas() > 0;
     if (ativo == g_claude_ativo) return;
@@ -404,7 +488,7 @@ static void tick_lento(void) {
     if (g_pet.est == E_DORMINDO) {
         g_fase_z++;
         if (!ocioso && !g_dormiu_manual) pet_acordar(&g_pet);
-    } else if (ocioso && !g_claude_ativo) {
+    } else if (ocioso && !g_claude_ativo && !g_musica_ativa) {
         pet_dormir(&g_pet);
     } else {
         atualizar_janelas();
@@ -487,6 +571,7 @@ static void abrir_menu(void) {
     AppendMenuW(tam, MF_STRING | (g_tamanho == 5 ? MF_CHECKED : 0), IDM_TAM_G, L"Grande");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)tam, L"Tamanho");
     AppendMenuW(m, MF_STRING | (g_reagir_claude ? MF_CHECKED : 0), IDM_CLAUDE, L"Reagir ao Claude Code");
+    AppendMenuW(m, MF_STRING | (g_reagir_musica ? MF_CHECKED : 0), IDM_MUSICA, L"Reagir a m\x00fasica");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, IDM_FECHAR, L"Fechar");
 
@@ -515,6 +600,11 @@ static void abrir_menu(void) {
         g_claude_ativo = -1;
         aplicar_sinal_claude();
         break;
+    case IDM_MUSICA:
+        g_reagir_musica = !g_reagir_musica;
+        salvar_config();
+        configurar_audio();
+        break;
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
     }
 }
@@ -524,7 +614,9 @@ static void abrir_menu(void) {
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_TIMER:
-        if (w == ID_RAPIDO) tick_rapido(); else if (w == ID_LENTO) tick_lento();
+        if (w == ID_RAPIDO) tick_rapido();
+        else if (w == ID_LENTO) tick_lento();
+        else if (w == ID_AUDIO) tick_audio();
         return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
@@ -613,6 +705,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     g_semente = GetTickCount() | 1;
     montar_caminhos();
     ler_config();
@@ -637,6 +730,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     adicionar_bandeja();
     g_claude_ativo = -1;
     aplicar_sinal_claude();
+    configurar_audio();
     ligar_rapido();
 
     HANDLE vigia = FindFirstChangeNotificationW(g_dir_ativo, FALSE,

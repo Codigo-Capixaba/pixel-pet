@@ -19,7 +19,7 @@ if ($Alvo -eq 'test') {
     exit $LASTEXITCODE
 }
 
-& $zig cc @comum -s src/main.c src/pet.c -o claude-pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 '-Wl,--subsystem,windows'
+& $zig cc @comum -s src/main.c src/pet.c -o claude-pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -lole32 '-Wl,--subsystem,windows'
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $kb = [math]::Round((Get-Item claude-pet.exe).Length / 1KB, 1)
 "claude-pet.exe: $kb KB"

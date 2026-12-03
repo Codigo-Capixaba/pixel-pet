@@ -58,7 +58,13 @@ static void mudar(Pet *p, Estado e, int duracao) {
     p->duracao = duracao;
 }
 
-static void voltar_ao_normal(Pet *p) { mudar(p, p->trabalhando ? E_TRABALHANDO : E_PARADO, 0); }
+static void voltar_ao_normal(Pet *p) {
+    mudar(p, p->trabalhando ? E_TRABALHANDO : p->musica ? E_OUVINDO : E_PARADO, 0);
+}
+
+static int ocioso(const Pet *p) {
+    return p->est == E_PARADO || p->est == E_ANDANDO || p->est == E_SENTADO || p->est == E_DORMINDO;
+}
 
 void pet_init(Pet *p, int w, int h, float x, float y) {
     *p = (Pet){ .x = x, .y = y, .w = w, .h = h, .dir = 1, .est = E_PARADO };
@@ -185,11 +191,30 @@ void pet_acordar(Pet *p) {
 void pet_set_trabalhando(Pet *p, int ativo) {
     p->trabalhando = ativo != 0;
     if (ativo) {
-        if (p->est == E_PARADO || p->est == E_ANDANDO || p->est == E_SENTADO || p->est == E_DORMINDO)
-            mudar(p, E_TRABALHANDO, 0);
+        if (ocioso(p) || p->est == E_OUVINDO) mudar(p, E_TRABALHANDO, 0);
     } else if (p->est == E_TRABALHANDO) {
+        voltar_ao_normal(p);
+    }
+}
+
+void pet_set_musica(Pet *p, int ativo) {
+    p->musica = ativo != 0;
+    if (ativo) {
+        if (!p->trabalhando && ocioso(p)) mudar(p, E_OUVINDO, 0);
+    } else if (p->est == E_OUVINDO) {
         mudar(p, E_PARADO, 0);
     }
+}
+
+int detector_musica(DetectorMusica *d, float pico) {
+    if (pico > LIMIAR_SOM) {
+        d->silencio = 0;
+        if (++d->com_som >= LEITURAS_LIGA) d->ativo = 1;
+    } else {
+        d->com_som = 0;
+        if (++d->silencio >= LEITURAS_DESLIGA) d->ativo = 0;
+    }
+    return d->ativo;
 }
 
 int pet_precisa_timer(const Pet *p) {
