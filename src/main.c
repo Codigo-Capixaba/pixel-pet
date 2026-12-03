@@ -299,7 +299,10 @@ static void render(void) {
     case E_CAINDO:      q = SPR_CAINDO[0]; break;
     case E_POUSO:       q = SPR_POUSO[0]; break;
     case E_ACENO:       q = SPR_ACENO[t < p->duracao - 2 ? (t / 3) % 2 : 2]; break;
-    case E_TRABALHANDO: q = SPR_TRABALHANDO[(p->ticks / 2) % NQ(SPR_TRABALHANDO)]; break;
+    case E_TRABALHANDO:
+        q = pet_com_fone(p) ? SPR_TRABALHANDO_FONE[(p->ticks / 2) % NQ(SPR_TRABALHANDO_FONE)]
+                            : SPR_TRABALHANDO[(p->ticks / 2) % NQ(SPR_TRABALHANDO)];
+        break;
     case E_PULO:
         if (t < 2) q = SPR_PULO[0];
         else if (t < 8) {
@@ -316,7 +319,7 @@ static void render(void) {
 
     desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt + oy, g_esc, esp);
 
-    if (p->est == E_OUVINDO) {
+    if (pet_com_fone(p)) {
         /* duas notinhas subindo, defasadas, uma de cada lado da cabeça */
         int s = (g_esc + 1) / 2;
         for (int k = 0; k < 2; k++) {

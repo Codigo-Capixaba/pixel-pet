@@ -51,6 +51,7 @@ void pet_dormir(Pet *p);
 void pet_acordar(Pet *p);
 void pet_set_trabalhando(Pet *p, int ativo);
 void pet_set_musica(Pet *p, int ativo);
+int  pet_com_fone(const Pet *p); /* ouvindo, ou no notebook com música tocando */
 int  detector_musica(DetectorMusica *d, float pico); /* uma leitura por segundo */
 int  pet_precisa_timer(const Pet *p); /* 0 = pode parar o timer rápido */
 

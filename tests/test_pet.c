@@ -357,6 +357,23 @@ static void test_trabalho_tem_prioridade_sobre_musica(void) {
     CHECK(p.est == E_OUVINDO);
 }
 
+static void test_fone_no_notebook(void) {
+    Pet p = novo(500, 976);
+    CHECK(pet_com_fone(&p) == 0);
+    pet_set_musica(&p, 1);
+    CHECK(pet_com_fone(&p) == 1);
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_TRABALHANDO);
+    CHECK(pet_com_fone(&p) == 1);
+    pet_set_musica(&p, 0);
+    CHECK(pet_com_fone(&p) == 0);
+    /* animação de clique não usa fone */
+    pet_set_musica(&p, 1);
+    rnd_fixo(0);
+    pet_clique(&p, rnd_seq);
+    CHECK(pet_com_fone(&p) == 0);
+}
+
 static void test_volta_a_ouvir_depois_de_clique_e_queda(void) {
     Pet p = novo(500, 976);
     pet_set_musica(&p, 1);
@@ -489,6 +506,7 @@ int main(void) {
     test_detector_limiar();
     test_ouvindo_musica();
     test_trabalho_tem_prioridade_sobre_musica();
+    test_fone_no_notebook();
     test_volta_a_ouvir_depois_de_clique_e_queda();
     test_timer();
     test_clique();

@@ -220,3 +220,7 @@ int detector_musica(DetectorMusica *d, float pico) {
 int pet_precisa_timer(const Pet *p) {
     return !(p->est == E_PARADO || p->est == E_SENTADO || p->est == E_DORMINDO);
 }
+
+int pet_com_fone(const Pet *p) {
+    return p->est == E_OUVINDO || (p->est == E_TRABALHANDO && p->musica);
+}
