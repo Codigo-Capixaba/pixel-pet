@@ -41,10 +41,11 @@ leve possível em RAM e CPU**.
 - Ocultar da barra de tarefas e do Alt+Tab (`WS_EX_TOOLWINDOW`), sempre no topo. Ícone da bandeja
   (`Shell_NotifyIcon`) gerado do sprite em runtime, sem .ico.
 - Uma instância só (mutex nomeado).
-- Sinal "Claude trabalhando": hooks do Claude Code (`UserPromptSubmit` cria
-  `%LOCALAPPDATA%\claude-pet\ativo\<session_id>`; `Stop` e `SessionEnd` apagam), via script
-  `hooks/claude-hook.js`. O pet vigia a pasta com `FindFirstChangeNotification` (sem polling) e
-  ignora arquivo com mais de 2 h (sessão que morreu no meio).
+- Sinal "Claude trabalhando": hooks do Claude Code chamam o próprio exe (`claude-pet.exe --hook
+  start|stop`, ~10 ms). `UserPromptSubmit` e `PreToolUse` criam/renovam
+  `%LOCALAPPDATA%\claude-pet\ativo\<session_id>`; `Stop` e `SessionEnd` apagam. O pet vigia a pasta
+  com `FindFirstChangeNotification` (sem polling) e ignora arquivo parado há mais de 15 min (sessão
+  interrompida com Esc ou que morreu no meio).
 
 ## Fora de escopo
 Som, vários bichos, integração com ntfy/notificações (fora o sinal de trabalho do Claude Code),
