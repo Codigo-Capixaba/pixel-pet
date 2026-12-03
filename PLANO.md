@@ -1,6 +1,7 @@
 # Pet do Claude — plano de implementação
 
-> **Para agentes:** usar superpowers:executing-plans. Passos com `- [ ]`.
+> Plano original de implementação, mantido como registro. O projeto foi além dele (várias telas,
+> arremesso, escalada, música); o comportamento atual está no README e no DESIGN.md.
 
 **Objetivo:** `.exe` nativo minúsculo com um bichinho em pixel art que anda pela tela, reage a clique
 e pode ser arrastado e solto com queda por gravidade.
@@ -11,15 +12,13 @@ enumeração de janelas; `sprites.h` guarda os quadros como strings de caractere
 
 **Stack:** C11, Win32 (user32, gdi32, dwmapi), `zig cc` (instalado via winget `zig.zig`).
 
-**Spec:** `C:\Users\antonio.vitor\tools\claude-pet\DESIGN.md`
+**Spec:** [DESIGN.md](DESIGN.md)
 
 ## Restrições globais
 - RAM alvo ≤ 3 MB de working set; CPU 0% parado/dormindo (timer parado).
 - Sem dependências em runtime; um `.exe` GUI (`-Wl,--subsystem,windows`).
-- Pasta: `C:\Users\antonio.vitor\tools\claude-pet\`, repo git pessoal (conta `T8ninho`).
-- Commits: gitmoji + conventional (`✨ feat(pet): ...`), **sem** trailer `Co-Authored-By` (projeto
-  fora da org Novo Seguros). `.gitignore` com `*.exe`, `zig-cache/`, `*.pdb`.
-- Só monitor principal. Uma instância (mutex `Local\claude-pet`).
+- Commits: gitmoji + conventional (`✨ feat(pet): ...`). `.gitignore` com `*.exe`, `zig-cache/`, `*.pdb`.
+- Uma instância (mutex `Local\claude-pet`).
 
 ## Foco de revisão
 1. Soltar o bicho fora da área útil (abaixo da barra de tarefas / fora da tela) → ele volta para
@@ -86,15 +85,14 @@ void pet_set_trabalhando(Pet *p, int ativo); /* sinal do Claude Code */
   mostra ≤ 3 MB e 0% parado.
 
 ### Tarefa 4b: Sinal "Claude trabalhando"
-- [ ] `hooks/claude-hook.js <start|stop>`: lê o JSON do stdin, pega `session_id`, cria/apaga
+- [ ] `claude-pet.exe --hook <start|stop>`: lê o JSON do stdin, pega `session_id`, cria/apaga
   `%LOCALAPPDATA%\claude-pet\ativo\<session_id>` (id saneado: só `[A-Za-z0-9_-]`). Nunca falha o hook.
 - [ ] `main.c`: `FindFirstChangeNotification` na pasta + `MsgWaitForMultipleObjects` no loop; ao
-  mudar, conta arquivos com mtime < 2 h → `pet_set_trabalhando`.
-- [ ] Hooks no `~/.claude/settings.json` (UserPromptSubmit → start; Stop e SessionEnd → stop).
+  mudar, conta arquivos com mtime < 15 min → `pet_set_trabalhando`.
+- [ ] Hooks no `~/.claude/settings.json` (UserPromptSubmit e PreToolUse → start; Stop e SessionEnd → stop).
 - [ ] Verificar: mandar um prompt numa sessão → ele digita; terminar → para.
 
 ### Tarefa 5: Repo no GitHub
 - [ ] `README.md`: o que é, gif/print, como compilar (`build.ps1`), consumo medido; aviso de que é
   projeto de fã, não oficial da Anthropic.
-- [ ] Confirmar com o Mestre Antonio nome e visibilidade antes de criar.
-- [ ] `gh repo create T8ninho/<nome> --<visibilidade> --source . --push`.
+- [ ] Licença e publicação do repositório.

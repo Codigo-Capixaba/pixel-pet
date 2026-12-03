@@ -31,7 +31,7 @@ leve possível em RAM e CPU**.
 - C# só com P/Invoke (.NET Framework) — ~10–15 MB RAM, sem instalar nada. Descartada: carrega o CLR.
 - Electron/HTML — ~150 MB. Descartada.
 
-## Decisões de implementação (calls do Zac)
+## Decisões de implementação
 - Um `main.c`, compilado com `zig cc` para um `.exe` GUI único, sem dependências.
 - Sprites desenhados em código (matriz de pixels por quadro, paleta pequena), escalados ×3–4 em
   bitmap 32-bit com alpha e exibidos via `UpdateLayeredWindow` (per-pixel alpha → clique passa
@@ -48,5 +48,5 @@ leve possível em RAM e CPU**.
   interrompida com Esc ou que morreu no meio).
 
 ## Fora de escopo
-Som, vários bichos, integração com ntfy/notificações (fora o sinal de trabalho do Claude Code),
+Som, vários bichos, integração com notificações (fora o sinal de trabalho do Claude Code),
 iniciar com o Windows (fica para depois).

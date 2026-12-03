@@ -1,0 +1,105 @@
+# pixel-pet
+
+Um bichinho de desktop em pixel art laranja que vive na sua tela do Windows: anda por cima das
+janelas, escala as bordas da tela, pode ser pego e arremessado com o mouse, digita num mini
+notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca música.
+
+![O pet: parado, andando, pensando, no notebook, no notebook de fone, ouvindo música, escalando e sendo pego](docs/preview.png)
+
+> **Projeto de fã, não oficial.** Inspirado no mascote do Claude Code, mas com personagem e sprites
+> desenhados do zero. Não é afiliado, patrocinado nem endossado pela Anthropic. "Claude" e
+> "Claude Code" são marcas da Anthropic.
+
+## O que ele faz
+
+- **Passeia sozinho:** anda, para, senta e cochila quando o PC fica 5 min sem uso.
+- **Usa as janelas como chão:** anda e pousa na borda de cima das janelas visíveis; se a janela
+  embaixo dele some ou se move, ele cai até a próxima superfície. Janela maximizada não conta.
+- **Clique:** sorteia uma animação: pensando (estrelinha girando e balão "Cerebrando…"), pulinho
+  ou aceno.
+- **Arrastar e arremessar:** pega pelo mouse; ao soltar ele voa na direção e na velocidade do
+  movimento, quica nas bordas e pousa.
+- **Escala parede:** às vezes, ao chegar na borda da tela, sobe por ela, fica pendurado no topo e
+  depois se solta.
+- **Várias telas:** anda e é arremessado entre monitores; cada tela tem o seu chão.
+- **Claude Code trabalhando:** senta e digita num mini notebook enquanto alguma sessão do Claude
+  Code está processando (veja [Integração com o Claude Code](#integração-com-o-claude-code)).
+- **Música:** quando sai som contínuo do PC, põe fone e balança soltando notinhas. Som curto (o
+  "plim" de uma notificação) não conta.
+- **Clique passa através:** fora dos pixels do bicho, o clique vai pra janela de trás.
+
+## Leve de verdade
+
+C puro com Win32/GDI e janela layered com transparência por pixel, sem runtime, sem framework e
+sem dependência:
+
+| | |
+|---|---|
+| Executável | ~100 KB, um arquivo só |
+| Memória privada | ~2 MB |
+| CPU parado | 0%: o timer desliga e o processo só acorda pra decidir a próxima ação |
+| CPU animando | timer de 10 fps; 30 fps só enquanto está sendo arrastado ou caindo |
+
+## Requisitos
+
+- Windows 10 ou 11, 64 bits.
+- Pra compilar: [Zig](https://ziglang.org/) (usado só como compilador C).
+
+## Compilar e rodar
+
+```powershell
+winget install -e --id zig.zig
+.\build.ps1          # gera claude-pet.exe
+.\build.ps1 test     # roda os testes da lógica
+.\claude-pet.exe
+```
+
+Ele aparece caindo do topo da tela onde está o mouse. Só uma instância roda por vez.
+
+## Menu
+
+Clique com o botão direito no bicho ou no ícone dele na bandeja do sistema:
+
+- **Dormir / Acordar**
+- **Chamar aqui:** traz o pet pra tela onde está o mouse
+- **Tamanho:** pequeno, médio ou grande
+- **Reagir ao Claude Code** (liga/desliga)
+- **Reagir a música** (liga/desliga)
+- **Fechar**
+
+As escolhas ficam em `%LOCALAPPDATA%\claude-pet\config.ini`.
+
+## Integração com o Claude Code
+
+O próprio executável funciona como hook do Claude Code. Cada sessão marca o início e o fim do
+trabalho em `%LOCALAPPDATA%\claude-pet\ativo\`, e o pet vigia essa pasta pelo Windows, sem
+polling. Adicione ao seu `~/.claude/settings.json`, trocando o caminho pelo de onde está o seu
+`claude-pet.exe`:
+
+```json
+"hooks": {
+  "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "C:/caminho/claude-pet.exe --hook start" }] }],
+  "PreToolUse":       [{ "matcher": "*", "hooks": [{ "type": "command", "command": "C:/caminho/claude-pet.exe --hook start" }] }],
+  "Stop":             [{ "hooks": [{ "type": "command", "command": "C:/caminho/claude-pet.exe --hook stop" }] }],
+  "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "C:/caminho/claude-pet.exe --hook stop" }] }]
+}
+```
+
+- O hook roda em ~10 ms e nunca falha a sessão.
+- Se você interromper o Claude com Esc, o `Stop` não dispara: o sinal expira sozinho em 15 min
+  sem atividade.
+- Se apagar ou mover o executável, remova os hooks; senão cada sessão mostra um erro de hook (não
+  bloqueia nada).
+
+## Como o código é organizado
+
+| Arquivo | Papel |
+|---|---|
+| `src/pet.c`, `src/pet.h` | Lógica pura, sem Win32: estados, física, escolha de superfície, telas, detector de música |
+| `src/main.c` | Janela layered, render, timers, mouse, bandeja, hooks e leitura do pico de áudio |
+| `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
+| `tests/test_pet.c` | Testes da lógica (`.\build.ps1 test`) |
+
+## Licença
+
+[GPL-3.0](LICENSE).
