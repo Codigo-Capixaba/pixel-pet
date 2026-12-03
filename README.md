@@ -4,7 +4,8 @@ Um bichinho de desktop em pixel art laranja que vive na sua tela do Windows: and
 janelas, escala as bordas da tela, pode ser pego e arremessado com o mouse, digita num mini
 notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca música.
 
-![O pet: parado, andando, pensando, no notebook, no notebook de fone, ouvindo música, escalando e sendo pego](docs/preview.png)
+![O pet: parado, andando, pensando, no notebook, acenando, pousando, escalando e sendo pego](docs/preview.png)
+![Com música: o mesmo pet de fone roxo em cada pose, e a dancinha com notinhas](docs/preview-fone.png)
 
 > **Projeto de fã, não oficial.** Inspirado no mascote do Claude Code, mas com personagem e sprites
 > desenhados do zero. Não é afiliado, patrocinado nem endossado pela Anthropic. "Claude" e
@@ -24,8 +25,9 @@ notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca
 - **Várias telas:** anda e é arremessado entre monitores; cada tela tem o seu chão.
 - **Claude Code trabalhando:** senta e digita num mini notebook enquanto alguma sessão do Claude
   Code está processando (veja [Integração com o Claude Code](#integração-com-o-claude-code)).
-- **Música:** quando sai som contínuo do PC, põe fone e balança soltando notinhas. Som curto (o
-  "plim" de uma notificação) não conta.
+- **Música:** quando sai som contínuo do PC ele põe fone e segue a vida normal (anda, escala, senta,
+  digita), com uma dancinha e notinhas de vez em quando. Som curto (o "plim" de uma notificação)
+  não conta.
 - **Clique passa através:** fora dos pixels do bicho, o clique vai pra janela de trás.
 
 ## Leve de verdade

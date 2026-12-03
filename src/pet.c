@@ -59,7 +59,7 @@ static void mudar(Pet *p, Estado e, int duracao) {
 }
 
 static void voltar_ao_normal(Pet *p) {
-    mudar(p, p->trabalhando ? E_TRABALHANDO : p->musica ? E_OUVINDO : E_PARADO, 0);
+    mudar(p, p->trabalhando ? E_TRABALHANDO : E_PARADO, 0);
 }
 
 static int ocioso(const Pet *p) {
@@ -127,7 +127,7 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
         else p->dir = -p->dir;
         if (p->tempo_estado >= p->duracao) voltar_ao_normal(p);
         break;
-    case E_POUSO: case E_PENSANDO: case E_PULO: case E_ACENO:
+    case E_POUSO: case E_PENSANDO: case E_PULO: case E_ACENO: case E_OUVINDO:
         if (p->tempo_estado >= p->duracao) voltar_ao_normal(p);
         break;
     default:
@@ -143,6 +143,8 @@ void pet_decidir(Pet *p, unsigned (*rnd)(void)) {
         mudar(p, E_ANDANDO, 20 + (int)(rnd() % 60));
     } else if (r < 7) {
         mudar(p, E_SENTADO, 0);
+    } else if (p->musica) {
+        mudar(p, E_OUVINDO, DANCA_MIN + (int)(rnd() % DANCA_VAR));
     } else {
         mudar(p, E_PARADO, 0);
     }
@@ -200,7 +202,7 @@ void pet_set_trabalhando(Pet *p, int ativo) {
 void pet_set_musica(Pet *p, int ativo) {
     p->musica = ativo != 0;
     if (ativo) {
-        if (!p->trabalhando && ocioso(p)) mudar(p, E_OUVINDO, 0);
+        if (!p->trabalhando && ocioso(p)) mudar(p, E_OUVINDO, DANCA_MIN + DANCA_VAR / 2); /* comemora o começo */
     } else if (p->est == E_OUVINDO) {
         mudar(p, E_PARADO, 0);
     }
@@ -222,5 +224,5 @@ int pet_precisa_timer(const Pet *p) {
 }
 
 int pet_com_fone(const Pet *p) {
-    return p->est == E_OUVINDO || (p->est == E_TRABALHANDO && p->musica);
+    return p->musica;
 }

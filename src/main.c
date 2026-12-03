@@ -297,35 +297,35 @@ static void render(void) {
     int t = p->tempo_estado, oy = 0, esp = p->dir < 0;
     const char *const *q;
 
+    int fone = pet_com_fone(p);
+/* com música, cada pose tem a variante de fone (mesma quantidade de quadros) */
+#define QUADRO(nome, i) (fone ? nome##_FONE[(i) % NQ(nome##_FONE)] : nome[(i) % NQ(nome)])
     switch (p->est) {
-    case E_ANDANDO:     q = SPR_ANDAR[(t / 2) % NQ(SPR_ANDAR)]; break;
-    case E_SENTADO:     q = SPR_SENTADO[0]; break;
-    case E_DORMINDO:    q = SPR_DORMINDO[g_fase_z & 1]; break;
-    case E_PEGO:        q = SPR_PEGO[(p->ticks / 3) % 2]; break;
-    case E_CAINDO:      q = SPR_CAINDO[0]; break;
-    case E_POUSO:       q = SPR_POUSO[0]; break;
-    case E_ACENO:       q = SPR_ACENO[t < p->duracao - 2 ? (t / 3) % 2 : 2]; break;
-    case E_TRABALHANDO:
-        q = pet_com_fone(p) ? SPR_TRABALHANDO_FONE[(p->ticks / 2) % NQ(SPR_TRABALHANDO_FONE)]
-                            : SPR_TRABALHANDO[(p->ticks / 2) % NQ(SPR_TRABALHANDO)];
-        break;
+    case E_ANDANDO:     q = QUADRO(SPR_ANDAR, t / 2); break;
+    case E_SENTADO:     q = QUADRO(SPR_SENTADO, 0); break;
+    case E_DORMINDO:    q = QUADRO(SPR_DORMINDO, g_fase_z & 1); break;
+    case E_PEGO:        q = QUADRO(SPR_PEGO, p->ticks / 3); break;
+    case E_CAINDO:      q = QUADRO(SPR_CAINDO, 0); break;
+    case E_POUSO:       q = QUADRO(SPR_POUSO, 0); break;
+    case E_ACENO:       q = QUADRO(SPR_ACENO, t < p->duracao - 2 ? (t / 3) % 2 : 2); break;
+    case E_TRABALHANDO: q = QUADRO(SPR_TRABALHANDO, p->ticks / 2); break;
     case E_PULO:
-        if (t < 2) q = SPR_PULO[0];
+        if (t < 2) q = QUADRO(SPR_PULO, 0);
         else if (t < 8) {
             float u = (t - 4.5f) / 3.5f;
-            q = SPR_PULO[1];
+            q = QUADRO(SPR_PULO, 1);
             oy = -(int)(g_esc * 7 * (1 - u * u));
-        } else q = SPR_PULO[2];
+        } else q = QUADRO(SPR_PULO, 2);
         break;
-    case E_ESCALANDO:   q = SPR_ESCALANDO[(t / 3) % 2]; esp = 0; break;
+    case E_ESCALANDO:   q = QUADRO(SPR_ESCALANDO, t / 3); esp = 0; break;
     case E_OUVINDO:     q = SPR_OUVINDO[(p->ticks / 3) % 2]; break;
-    case E_PENSANDO:    q = SPR_PARADO[0]; break;
-    default:            q = SPR_PARADO[0]; break;
+    default:            q = QUADRO(SPR_PARADO, 0); break;
     }
+#undef QUADRO
 
     desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt + oy, g_esc, esp);
 
-    if (pet_com_fone(p)) {
+    if (p->est == E_OUVINDO || (fone && p->est == E_TRABALHANDO)) {
         /* duas notinhas subindo, defasadas, uma de cada lado da cabeça */
         int s = (g_esc + 1) / 2;
         for (int k = 0; k < 2; k++) {

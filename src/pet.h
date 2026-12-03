@@ -26,6 +26,8 @@ typedef struct { int com_som, silencio, ativo; } DetectorMusica;
 #define LIMIAR_SOM      0.01f
 #define LEITURAS_LIGA   3
 #define LEITURAS_DESLIGA 5
+#define DANCA_MIN 30  /* dancinha: 3 a 7 s, depois segue a vida de fone */
+#define DANCA_VAR 40
 
 #define GRAVIDADE   4.0f
 #define VY_MAX      60.0f
@@ -51,7 +53,7 @@ void pet_dormir(Pet *p);
 void pet_acordar(Pet *p);
 void pet_set_trabalhando(Pet *p, int ativo);
 void pet_set_musica(Pet *p, int ativo);
-int  pet_com_fone(const Pet *p); /* ouvindo, ou no notebook com música tocando */
+int  pet_com_fone(const Pet *p); /* música tocando: fone em qualquer pose */
 int  detector_musica(DetectorMusica *d, float pico); /* uma leitura por segundo */
 int  pet_precisa_timer(const Pet *p); /* 0 = pode parar o timer rápido */
 

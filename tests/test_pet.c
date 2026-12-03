@@ -331,19 +331,55 @@ static void test_detector_limiar(void) {
     for (int i = 0; i < 10; i++) CHECK(detector_musica(&d, 0.005f) == 0); /* chiado não é música */
 }
 
-static void test_ouvindo_musica(void) {
+static void test_musica_comeca_com_dancinha_e_passa(void) {
     Pet p = novo(500, 976);
     pet_set_musica(&p, 1);
     CHECK(p.est == E_OUVINDO);
     CHECK(pet_precisa_timer(&p) == 1);
     float x0 = p.x;
-    for (int i = 0; i < 50; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
-    CHECK(p.x == x0 && p.est == E_OUVINDO);
+    int n = 0;
+    while (p.est == E_OUVINDO && n++ < 1000) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO); /* a dancinha acaba: música não prende ele */
+    CHECK(p.x == x0);
+    CHECK(pet_com_fone(&p) == 1);
+}
+
+static void test_com_musica_continua_andando_e_escalando(void) {
+    Pet p = novo(AREA.r - 90, 1040 - 64);
+    pet_set_musica(&p, 1);
+    p.est = E_PARADO;
+    rnd_fixo(0);
+    pet_decidir(&p, rnd_seq);
+    CHECK(p.est == E_ANDANDO);
+    p.dir = 1;
+    p.duracao = 1000;
+    for (int i = 0; i < 50 && p.est == E_ANDANDO; i++) passo(&p, &UMA);
+    CHECK(p.est == E_ESCALANDO);
+    CHECK(pet_com_fone(&p) == 1);
+}
+
+static void test_com_musica_as_vezes_dança(void) {
+    Pet p = novo(500, 976);
+    rnd_fixo(9);
+    pet_decidir(&p, rnd_seq);
+    CHECK(p.est == E_PARADO); /* sem música: fica parado */
+    pet_set_musica(&p, 1);
+    p.est = E_PARADO;
+    rnd_fixo(9);
+    pet_decidir(&p, rnd_seq);
+    CHECK(p.est == E_OUVINDO);
+    /* dançando não decide outra coisa por cima */
     rnd_fixo(0);
     pet_decidir(&p, rnd_seq);
     CHECK(p.est == E_OUVINDO);
+}
+
+static void test_musica_para_no_meio_da_dancinha(void) {
+    Pet p = novo(500, 976);
+    pet_set_musica(&p, 1);
     pet_set_musica(&p, 0);
     CHECK(p.est == E_PARADO);
+    CHECK(pet_com_fone(&p) == 0);
 }
 
 static void test_trabalho_tem_prioridade_sobre_musica(void) {
@@ -354,46 +390,42 @@ static void test_trabalho_tem_prioridade_sobre_musica(void) {
     pet_set_musica(&p, 1);
     CHECK(p.est == E_TRABALHANDO);
     pet_set_trabalhando(&p, 0);
-    CHECK(p.est == E_OUVINDO);
+    CHECK(p.est == E_PARADO);
+    CHECK(pet_com_fone(&p) == 1);
 }
 
-static void test_fone_no_notebook(void) {
+static void test_fone_em_tudo_com_musica(void) {
     Pet p = novo(500, 976);
     CHECK(pet_com_fone(&p) == 0);
     pet_set_musica(&p, 1);
     CHECK(pet_com_fone(&p) == 1);
     pet_set_trabalhando(&p, 1);
-    CHECK(p.est == E_TRABALHANDO);
     CHECK(pet_com_fone(&p) == 1);
-    pet_set_musica(&p, 0);
-    CHECK(pet_com_fone(&p) == 0);
-    /* animação de clique não usa fone */
-    pet_set_musica(&p, 1);
+    pet_set_trabalhando(&p, 0);
     rnd_fixo(0);
     pet_clique(&p, rnd_seq);
+    CHECK(pet_com_fone(&p) == 1); /* animação de clique também */
+    pet_pegar(&p);
+    CHECK(pet_com_fone(&p) == 1);
+    pet_dormir(&p);
+    pet_set_musica(&p, 0);
     CHECK(pet_com_fone(&p) == 0);
 }
 
-static void test_volta_a_ouvir_depois_de_clique_e_queda(void) {
+static void test_musica_nao_prende_depois_de_clique_e_queda(void) {
     Pet p = novo(500, 976);
     pet_set_musica(&p, 1);
     rnd_fixo(0);
     pet_clique(&p, rnd_seq);
-    CHECK(p.est != E_OUVINDO);
     int n = 0;
-    while (p.est != E_OUVINDO && n++ < 1000) pet_tick(&p, 1040, &UMA, rnd_seq);
-    CHECK(p.est == E_OUVINDO);
+    while (p.est != E_PARADO && n++ < 1000) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO);
     pet_pegar(&p);
     p.y = 100;
     pet_soltar(&p, &UMA, 0, 0);
     n = 0;
-    while (p.est != E_OUVINDO && n++ < 500) pet_tick(&p, 1040, &UMA, rnd_seq);
-    CHECK(p.est == E_OUVINDO);
-    /* música acorda */
-    pet_set_musica(&p, 0);
-    pet_dormir(&p);
-    pet_set_musica(&p, 1);
-    CHECK(p.est == E_OUVINDO);
+    while (p.est != E_PARADO && n++ < 500) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO);
 }
 
 static void test_timer(void) {
@@ -504,10 +536,13 @@ int main(void) {
     test_detector_ignora_som_curto();
     test_detector_aguenta_pausa_curta();
     test_detector_limiar();
-    test_ouvindo_musica();
+    test_musica_comeca_com_dancinha_e_passa();
+    test_com_musica_continua_andando_e_escalando();
+    test_com_musica_as_vezes_dança();
+    test_musica_para_no_meio_da_dancinha();
     test_trabalho_tem_prioridade_sobre_musica();
-    test_fone_no_notebook();
-    test_volta_a_ouvir_depois_de_clique_e_queda();
+    test_fone_em_tudo_com_musica();
+    test_musica_nao_prende_depois_de_clique_e_queda();
     test_timer();
     test_clique();
     test_trabalhando();
