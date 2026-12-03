@@ -44,6 +44,7 @@ static Medidor *g_medidor;
 static int g_reagir_claude = 1, g_claude_ativo, g_dormiu_manual, g_rapido, g_fase_z;
 static HDC g_memdc;
 static HBITMAP g_dib;
+static HGDIOBJ g_bmp_original;
 static unsigned *g_px;
 static HFONT g_fonte;
 static UINT g_msg_taskbar;
@@ -152,10 +153,13 @@ static int modo_hook(const char *acao) {
     buf[total] = 0;
 
     WCHAR sid[128], arq[MAX_PATH];
-    if (!extrair_session_id(buf, sid, 128)) return 0;
+    while (*acao == ' ' || *acao == '"') acao++;
+    int start = strncmp(acao, "start", 5) == 0 && strchr(" \"\r", acao[5]);
+    int stop = strncmp(acao, "stop", 4) == 0 && strchr(" \"\r", acao[4]);
+    if ((!start && !stop) || !extrair_session_id(buf, sid, 128)) return 0;
     montar_caminhos();
     wsprintfW(arq, L"%s\\%s", g_dir_ativo, sid);
-    if (strcmp(acao, "start") == 0) {
+    if (start) {
         HANDLE f = CreateFileW(arq, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
         if (f != INVALID_HANDLE_VALUE) {
             FILETIME agora;
@@ -259,7 +263,7 @@ static void desenhar_sprite(const char *const *linhas, int w, int h, int x0, int
 static void desenhar_balao(int x_cabeca, int y_base) {
     static const WCHAR txt[] = L"Cerebrando\x2026";
     SIZE t;
-    SelectObject(g_memdc, g_fonte);
+    HGDIOBJ fonte_antiga = SelectObject(g_memdc, g_fonte);
     GetTextExtentPoint32W(g_memdc, txt, lstrlenW(txt), &t);
     int pad = g_esc * 2, bw = t.cx + pad * 2, bh = t.cy + pad;
     int x = x_cabeca;
@@ -279,6 +283,7 @@ static void desenhar_balao(int x_cabeca, int y_base) {
     SetBkMode(g_memdc, TRANSPARENT);
     SetTextColor(g_memdc, RGB(0x2B, 0x1D, 0x17));
     TextOutW(g_memdc, x + pad, y + pad / 2, txt, lstrlenW(txt));
+    SelectObject(g_memdc, fonte_antiga);
     /* GDI zera o alpha do que escreve: o balão inteiro é opaco */
     for (int j = 1; j < bh - 1; j++)
         for (int i = 1; i < bw - 1; i++)
@@ -286,6 +291,7 @@ static void desenhar_balao(int x_cabeca, int y_base) {
 }
 
 static void render(void) {
+    if (!g_px) return;
     memset(g_px, 0, (size_t)g_ww * g_wh * 4);
     const Pet *p = &g_pet;
     int t = p->tempo_estado, oy = 0, esp = p->dir < 0;
@@ -357,7 +363,12 @@ static void criar_superficie(void) {
     g_wh = g_pet.h + g_mt;
 
     if (!g_memdc) g_memdc = CreateCompatibleDC(NULL);
-    if (g_dib) DeleteObject(g_dib);
+    if (g_dib) {
+        SelectObject(g_memdc, g_bmp_original); /* objeto selecionado num DC não pode ser apagado */
+        DeleteObject(g_dib);
+        g_dib = NULL;
+        g_px = NULL;
+    }
     BITMAPINFO bi = { 0 };
     bi.bmiHeader.biSize = sizeof bi.bmiHeader;
     bi.bmiHeader.biWidth = g_ww;
@@ -365,7 +376,11 @@ static void criar_superficie(void) {
     bi.bmiHeader.biPlanes = 1;
     bi.bmiHeader.biBitCount = 32;
     g_dib = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&g_px, NULL, 0);
-    SelectObject(g_memdc, g_dib);
+    if (!g_dib) g_px = NULL;
+    else {
+        HGDIOBJ antigo = SelectObject(g_memdc, g_dib);
+        if (!g_bmp_original) g_bmp_original = antigo;
+    }
 
     if (g_fonte) DeleteObject(g_fonte);
     g_fonte = CreateFontW(-MulDiv(9, dpi, 72), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
@@ -491,6 +506,8 @@ static void tick_lento(void) {
     if (g_pet.est == E_DORMINDO) {
         g_fase_z++;
         if (!ocioso && !g_dormiu_manual) pet_acordar(&g_pet);
+        atualizar_janelas();
+        pet_tick(&g_pet, chao_atual(), &g_telas, rnd); /* janela embaixo sumiu: cai */
     } else if (ocioso && !g_claude_ativo && !g_musica_ativa) {
         pet_dormir(&g_pet);
     } else {
@@ -702,7 +719,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     (void)prev; (void)show;
-    if (strncmp(cmd, "--hook ", 7) == 0) return modo_hook(cmd + 7);
+    /* qualquer "--hook ..." termina aqui: nunca abrir o pet a partir de um hook */
+    if (strncmp(cmd, "--hook", 6) == 0 && (cmd[6] == 0 || cmd[6] == ' ')) return modo_hook(cmd + 6);
 
     HANDLE mutex = CreateMutexW(NULL, TRUE, L"Local\\claude-pet");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
