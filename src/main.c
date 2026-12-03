@@ -24,7 +24,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
 
 static HWND g_wnd;
 static Pet g_pet;
-static Ret g_area;
+static Telas g_telas;
 static Ret g_janelas[MAX_JANELAS];
 static int g_njanelas;
 static int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel do sprite */
@@ -177,10 +177,24 @@ static int contar_sessoes_ativas(void) {
 
 /* ---------- área, janelas e superfície ---------- */
 
-static void atualizar_area(void) {
-    RECT r;
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0);
-    g_area = (Ret){ r.left, r.top, r.right, r.bottom };
+static BOOL CALLBACK enum_monitor(HMONITOR mon, HDC dc, LPRECT r, LPARAM l) {
+    (void)dc; (void)r; (void)l;
+    MONITORINFO mi = { .cbSize = sizeof mi };
+    if (g_telas.n < MAX_TELAS && GetMonitorInfoW(mon, &mi))
+        g_telas.r[g_telas.n++] = (Ret){ mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom };
+    return TRUE;
+}
+
+static void atualizar_telas(void) {
+    g_telas.n = 0;
+    EnumDisplayMonitors(NULL, NULL, enum_monitor, 0);
+}
+
+/* área útil da tela onde está o ponto (ou a principal) */
+static Ret tela_do_ponto(POINT p) {
+    MONITORINFO mi = { .cbSize = sizeof mi };
+    GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY), &mi);
+    return (Ret){ mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom };
 }
 
 static BOOL CALLBACK enum_janela(HWND h, LPARAM l) {
@@ -205,7 +219,7 @@ static void atualizar_janelas(void) {
 }
 
 static int chao_atual(void) {
-    return superficie_abaixo((int)g_pet.x + g_pet.w / 2, (int)g_pet.y + g_pet.h, g_janelas, g_njanelas, g_area);
+    return superficie_abaixo((int)g_pet.x + g_pet.w / 2, (int)g_pet.y + g_pet.h, g_janelas, g_njanelas, &g_telas);
 }
 
 /* ---------- render ---------- */
@@ -235,7 +249,8 @@ static void desenhar_balao(int x_cabeca, int y_base) {
     int pad = g_esc * 2, bw = t.cx + pad * 2, bh = t.cy + pad;
     int x = x_cabeca;
     /* sem espaço à direita na tela: balão vai pro lado esquerdo da cabeça */
-    if (g_pet.x + g_pet.w + bw > g_area.r) x = g_ml - bw + g_esc * 2;
+    POINT cabeca = { (LONG)g_pet.x + g_pet.w / 2, (LONG)g_pet.y };
+    if (g_pet.x + g_pet.w + bw > tela_do_ponto(cabeca).r) x = g_ml - bw + g_esc * 2;
     int y = y_base - bh;
     if (y < 0) y = 0;
     unsigned borda = cor('D'), fundo = 0xFFFFFFFFu;
@@ -371,7 +386,7 @@ static void tick_rapido(void) {
         return;
     }
     if (g_pet.est == E_CAINDO ? g_pet.ticks % 3 == 0 : g_pet.ticks % 20 == 0) atualizar_janelas();
-    pet_tick(&g_pet, chao_atual(), g_area, rnd);
+    pet_tick(&g_pet, chao_atual(), &g_telas, rnd);
     if (antes == E_CAINDO && g_pet.est != E_CAINDO) atualizar_janelas();
     if (g_claude_ativo && g_pet.ticks % 600 == 0) { g_claude_ativo = -1; aplicar_sinal_claude(); }
     render();
@@ -392,7 +407,7 @@ static void tick_lento(void) {
         pet_dormir(&g_pet);
     } else {
         atualizar_janelas();
-        pet_tick(&g_pet, chao_atual(), g_area, rnd); /* cai se a janela embaixo sumiu */
+        pet_tick(&g_pet, chao_atual(), &g_telas, rnd); /* cai se a janela embaixo sumiu */
         pet_decidir(&g_pet, rnd);
     }
     render();
@@ -445,15 +460,19 @@ static void mudar_tamanho(int t) {
     g_tamanho = t;
     salvar_config();
     criar_superficie();
-    pet_soltar(&g_pet, g_area, 0, 0);
+    pet_soltar(&g_pet, &g_telas, 0, 0);
     ligar_rapido();
 }
 
+/* cai no meio da tela onde está o mouse */
 static void chamar_aqui(void) {
-    g_pet.x = (float)((g_area.l + g_area.r - g_pet.w) / 2);
-    g_pet.y = (float)g_area.t;
+    POINT c;
+    GetCursorPos(&c);
+    Ret m = tela_do_ponto(c);
+    g_pet.x = (float)((m.l + m.r - g_pet.w) / 2);
+    g_pet.y = (float)m.t;
     g_dormiu_manual = 0;
-    pet_soltar(&g_pet, g_area, 0, 0);
+    pet_soltar(&g_pet, &g_telas, 0, 0);
     ligar_rapido();
 }
 
@@ -546,7 +565,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 float vx, vy;
                 velocidade_soltura(&vx, &vy);
                 atualizar_janelas();
-                pet_soltar(&g_pet, g_area, vx, vy);
+                pet_soltar(&g_pet, &g_telas, vx, vy);
             } else if (m == WM_LBUTTONUP) {
                 g_dormiu_manual = 0;
                 pet_clique(&g_pet, rnd);
@@ -568,8 +587,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE:
         if (m == WM_DISPLAYCHANGE || w == SPI_SETWORKAREA) {
-            atualizar_area();
-            pet_soltar(&g_pet, g_area, 0, 0);
+            atualizar_telas();
+            pet_soltar(&g_pet, &g_telas, 0, 0);
             ligar_rapido();
         }
         return 0;
@@ -596,7 +615,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     g_semente = GetTickCount() | 1;
     montar_caminhos();
     ler_config();
-    atualizar_area();
+    atualizar_telas();
 
     WNDCLASSW wc = { 0 };
     wc.lpfnWndProc = wndproc;
@@ -610,10 +629,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
 
     pet_init(&g_pet, SPR_W, SPR_H, 0, 0);
     criar_superficie();
-    g_pet.x = (float)((g_area.l + g_area.r - g_pet.w) / 2);
-    g_pet.y = (float)g_area.t;
-    pet_soltar(&g_pet, g_area, 0, 0); /* entra caindo do topo */
     atualizar_janelas();
+    chamar_aqui(); /* entra caindo do topo, na tela do mouse */
     render();
     ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
     adicionar_bandeja();

@@ -1,12 +1,43 @@
 #include "pet.h"
 
+#include <limits.h>
+
 static int cobre_x(const Ret *r, int x) { return x >= r->l && x < r->r; }
 
-int superficie_abaixo(int x_centro, int y_pes, const Ret *janelas, int n, Ret area) {
-    int chao = area.b;
+int tela_em(const Telas *t, int x, int y) {
+    for (int i = 0; i < t->n; i++) {
+        const Ret *r = &t->r[i];
+        if (x >= r->l && x < r->r && y >= r->t && y < r->b) return i;
+    }
+    return -1;
+}
+
+static int tela_mais_proxima(const Telas *t, int x, int y) {
+    int melhor = 0;
+    long long dmin = LLONG_MAX;
+    for (int i = 0; i < t->n; i++) {
+        const Ret *r = &t->r[i];
+        long long dx = x < r->l ? r->l - x : x >= r->r ? x - r->r + 1 : 0;
+        long long dy = y < r->t ? r->t - y : y >= r->b ? y - r->b + 1 : 0;
+        if (dx * dx + dy * dy < dmin) { dmin = dx * dx + dy * dy; melhor = i; }
+    }
+    return melhor;
+}
+
+int superficie_abaixo(int x_centro, int y_pes, const Ret *janelas, int n, const Telas *t) {
+    int chao = INT_MAX;
+    /* base de uma tela é chão só se não houver outra tela logo abaixo (telas empilhadas) */
+    for (int i = 0; i < t->n; i++) {
+        const Ret *m = &t->r[i];
+        if (cobre_x(m, x_centro) && m->b >= y_pes && m->b < chao && tela_em(t, x_centro, m->b) < 0) chao = m->b;
+    }
+    if (chao == INT_MAX) chao = t->r[tela_mais_proxima(t, x_centro, y_pes)].b;
+
     for (int i = 0; i < n; i++) {
         const Ret *w = &janelas[i];
-        if (!cobre_x(w, x_centro) || w->t <= area.t || w->t >= chao || w->t < y_pes) continue;
+        if (!cobre_x(w, x_centro) || w->t >= chao || w->t < y_pes) continue;
+        int k = tela_em(t, x_centro, w->t);
+        if (k < 0 || w->t <= t->r[k].t) continue; /* fora das telas ou maximizada */
         /* topo escondido atrás de uma janela mais acima na ordem z não é superfície */
         int coberto = 0;
         for (int j = 0; j < i && !coberto; j++)
@@ -14,6 +45,11 @@ int superficie_abaixo(int x_centro, int y_pes, const Ret *janelas, int n, Ret ar
         if (!coberto) chao = w->t;
     }
     return chao;
+}
+
+/* as duas pontas do corpo na altura y precisam estar em alguma tela (pode ser em telas diferentes) */
+static int cabe(const Telas *t, float x, int w, int y) {
+    return tela_em(t, (int)x, y) >= 0 && tela_em(t, (int)x + w - 1, y) >= 0;
 }
 
 static void mudar(Pet *p, Estado e, int duracao) {
@@ -28,7 +64,7 @@ void pet_init(Pet *p, int w, int h, float x, float y) {
     *p = (Pet){ .x = x, .y = y, .w = w, .h = h, .dir = 1, .est = E_PARADO };
 }
 
-void pet_tick(Pet *p, int chao_y, Ret area, unsigned (*rnd)(void)) {
+void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
     (void)rnd;
     p->ticks++;
     p->tempo_estado++;
@@ -37,12 +73,15 @@ void pet_tick(Pet *p, int chao_y, Ret area, unsigned (*rnd)(void)) {
     if (p->est == E_CAINDO) {
         p->vy += GRAVIDADE;
         if (p->vy > VY_MAX) p->vy = VY_MAX;
-        p->x += p->vx;
+        if (cabe(t, p->x + p->vx, p->w, (int)p->y + p->h / 2)) p->x += p->vx;
+        else p->vx = -p->vx * QUIQUE; /* borda da tela ou vão entre monitores */
         p->vx *= ATRITO_AR;
-        if (p->x < area.l) { p->x = (float)area.l; p->vx = -p->vx * QUIQUE; }
-        if (p->x + p->w > area.r) { p->x = (float)(area.r - p->w); p->vx = -p->vx * QUIQUE; }
+        if (p->vy < 0 && !cabe(t, p->x, p->w, (int)(p->y + p->vy))) {
+            int k = tela_em(t, (int)p->x + p->w / 2, (int)p->y);
+            if (k >= 0) p->y = (float)t->r[k].t;
+            p->vy = 0;
+        }
         p->y += p->vy;
-        if (p->y < area.t) { p->y = (float)area.t; if (p->vy < 0) p->vy = 0; }
         /* só pousa descendo: subindo ele atravessa topo de janela */
         if (p->vy >= 0 && p->y + p->h >= chao_y) {
             p->y = (float)(chao_y - p->h);
@@ -61,9 +100,8 @@ void pet_tick(Pet *p, int chao_y, Ret area, unsigned (*rnd)(void)) {
 
     switch (p->est) {
     case E_ANDANDO:
-        p->x += p->dir * VEL_ANDAR;
-        if (p->x < area.l) { p->x = (float)area.l; p->dir = 1; }
-        if (p->x + p->w > area.r) { p->x = (float)(area.r - p->w); p->dir = -1; }
+        if (cabe(t, p->x + p->dir * VEL_ANDAR, p->w, (int)p->y + p->h - 1)) p->x += p->dir * VEL_ANDAR;
+        else p->dir = -p->dir; /* sem tela ao lado, ou o chão de lá é mais alto */
         if (p->tempo_estado >= p->duracao) voltar_ao_normal(p);
         break;
     case E_POUSO: case E_PENSANDO: case E_PULO: case E_ACENO:
@@ -104,11 +142,15 @@ void pet_pegar(Pet *p) {
 
 static float limitar(float v) { return v > VY_MAX ? VY_MAX : v < -VY_MAX ? -VY_MAX : v; }
 
-void pet_soltar(Pet *p, Ret area, float vx, float vy) {
-    if (p->x < area.l) p->x = (float)area.l;
-    if (p->x + p->w > area.r) p->x = (float)(area.r - p->w);
-    if (p->y < area.t) p->y = (float)area.t;
-    if (p->y + p->h > area.b) p->y = (float)(area.b - p->h);
+void pet_soltar(Pet *p, const Telas *t, float vx, float vy) {
+    int y0 = (int)p->y, y1 = (int)p->y + p->h - 1;
+    if (!cabe(t, p->x, p->w, y0) || !cabe(t, p->x, p->w, y1)) {
+        const Ret *m = &t->r[tela_mais_proxima(t, (int)p->x + p->w / 2, (int)p->y + p->h / 2)];
+        if (p->x < m->l) p->x = (float)m->l;
+        if (p->x + p->w > m->r) p->x = (float)(m->r - p->w);
+        if (p->y < m->t) p->y = (float)m->t;
+        if (p->y + p->h > m->b) p->y = (float)(m->b - p->h);
+    }
     p->vx = limitar(vx);
     p->vy = limitar(vy);
     mudar(p, E_CAINDO, 0);

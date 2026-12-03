@@ -16,6 +16,9 @@ leve possível em RAM e CPU**.
 - **Claude trabalhando:** enquanto alguma sessão do Claude Code estiver processando um pedido, ele
   senta e digita num mini notebook (tela piscando); quando todas terminam, fecha o notebook e volta
   ao normal. Clique e arrasto continuam valendo (ao pousar, volta a digitar).
+- **Várias telas:** anda, cai e é arremessado por todos os monitores. Cada tela tem seu chão (área
+  útil); com telas empilhadas ele atravessa pra de baixo; tela vizinha com chão mais alto ou vão
+  sem monitor viram parede. Soltar fora de qualquer tela puxa pra mais próxima.
 - **Botão direito / ícone na bandeja:** enquanto o pet roda, fica um ícone (o próprio bicho) na área de
   notificação. O menu tem: Dormir/Acordar, Chamar aqui (volta pro meio da tela), Tamanho
   (P/M/G), Reagir ao Claude Code (liga/desliga) e Fechar. Config salva em
@@ -44,5 +47,5 @@ leve possível em RAM e CPU**.
   ignora arquivo com mais de 2 h (sessão que morreu no meio).
 
 ## Fora de escopo
-Som, vários bichos, múltiplos monitores (só o principal), integração com ntfy/notificações (fora o sinal de trabalho do Claude Code),
+Som, vários bichos, integração com ntfy/notificações (fora o sinal de trabalho do Claude Code),
 iniciar com o Windows (fica para depois).

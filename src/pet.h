@@ -3,6 +3,10 @@
 
 typedef struct { int l, t, r, b; } Ret;
 
+/* área útil de cada monitor (sem a barra de tarefas), em pixels físicos */
+#define MAX_TELAS 8
+typedef struct { Ret r[MAX_TELAS]; int n; } Telas;
+
 typedef enum {
     E_PARADO, E_ANDANDO, E_SENTADO, E_DORMINDO, E_PEGO, E_CAINDO, E_POUSO,
     E_PENSANDO, E_PULO, E_ACENO, E_TRABALHANDO
@@ -23,15 +27,17 @@ typedef struct {
 #define QUIQUE      0.6f  /* fração do vx que sobra ao bater na borda */
 #define ATRITO_AR   0.99f
 
+int  tela_em(const Telas *t, int x, int y); /* índice da tela que contém o ponto, ou -1 */
+
 /* janelas em ordem z (de cima para baixo), como EnumWindows entrega. Retorna o y do chão. */
-int  superficie_abaixo(int x_centro, int y_pes, const Ret *janelas, int n, Ret area);
+int  superficie_abaixo(int x_centro, int y_pes, const Ret *janelas, int n, const Telas *t);
 
 void pet_init(Pet *p, int w, int h, float x, float y);
-void pet_tick(Pet *p, int chao_y, Ret area, unsigned (*rnd)(void));
+void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void));
 void pet_decidir(Pet *p, unsigned (*rnd)(void)); /* timer lento: próxima ação quando parado */
 void pet_clique(Pet *p, unsigned (*rnd)(void));
 void pet_pegar(Pet *p);
-void pet_soltar(Pet *p, Ret area, float vx, float vy); /* velocidade do arremesso, px/tick */
+void pet_soltar(Pet *p, const Telas *t, float vx, float vy); /* velocidade do arremesso, px/tick */
 void pet_dormir(Pet *p);
 void pet_acordar(Pet *p);
 void pet_set_trabalhando(Pet *p, int ativo);

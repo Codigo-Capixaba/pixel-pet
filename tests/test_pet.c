@@ -9,52 +9,53 @@ static unsigned seq[16], seq_i;
 static unsigned rnd_seq(void) { return seq[seq_i++ % 16]; }
 static void rnd_fixo(unsigned v) { for (int i = 0; i < 16; i++) seq[i] = v; seq_i = 0; }
 
-static const Ret AREA = { 0, 0, 1920, 1040 };
+static const Telas UMA = { { { 0, 0, 1920, 1040 } }, 1 };
+#define AREA (UMA.r[0])
 
 static Pet novo(float x, float y) { Pet p; pet_init(&p, 80, 64, x, y); return p; }
 
 static void test_superficie(void) {
     Ret j[3] = { { 100, 500, 900, 800 }, { 0, 0, 1920, 1040 }, { 1000, 300, 1500, 700 } };
     /* sem janela embaixo: chão */
-    CHECK(superficie_abaixo(50, 200, NULL, 0, AREA) == 1040);
+    CHECK(superficie_abaixo(50, 200, NULL, 0, &UMA) == 1040);
     /* topo de janela abaixo dos pés */
-    CHECK(superficie_abaixo(400, 200, j, 1, AREA) == 500);
+    CHECK(superficie_abaixo(400, 200, j, 1, &UMA) == 500);
     /* janela que não cobre x_centro é ignorada */
-    CHECK(superficie_abaixo(950, 200, j, 1, AREA) == 1040);
+    CHECK(superficie_abaixo(950, 200, j, 1, &UMA) == 1040);
     /* maximizada (topo <= area.t) é ignorada */
-    CHECK(superficie_abaixo(1200, 200, j + 1, 1, AREA) == 1040);
+    CHECK(superficie_abaixo(1200, 200, j + 1, 1, &UMA) == 1040);
     /* escolhe o topo mais alto entre as que estão abaixo */
     Ret k[2] = { { 0, 700, 800, 900 }, { 0, 400, 800, 600 } };
-    CHECK(superficie_abaixo(300, 100, k, 2, AREA) == 400);
+    CHECK(superficie_abaixo(300, 100, k, 2, &UMA) == 400);
     /* janela cujo topo está acima dos pés não serve */
-    CHECK(superficie_abaixo(300, 450, k, 2, AREA) == 700);
+    CHECK(superficie_abaixo(300, 450, k, 2, &UMA) == 700);
     /* em pé exatamente no topo conta como em cima */
-    CHECK(superficie_abaixo(300, 400, k, 2, AREA) == 400);
+    CHECK(superficie_abaixo(300, 400, k, 2, &UMA) == 400);
     /* topo coberto por janela acima na ordem z não serve */
     Ret z[2] = { { 0, 300, 600, 800 }, { 0, 500, 800, 900 } };
-    CHECK(superficie_abaixo(300, 100, z, 2, AREA) == 300);
-    CHECK(superficie_abaixo(300, 350, z, 2, AREA) == 1040);
-    CHECK(superficie_abaixo(700, 350, z, 2, AREA) == 500);
+    CHECK(superficie_abaixo(300, 100, z, 2, &UMA) == 300);
+    CHECK(superficie_abaixo(300, 350, z, 2, &UMA) == 1040);
+    CHECK(superficie_abaixo(700, 350, z, 2, &UMA) == 500);
 }
 
 static void test_queda(void) {
     Pet p = novo(500, 100);
     pet_pegar(&p);
     CHECK(p.est == E_PEGO);
-    pet_soltar(&p, AREA, 0, 0);
+    pet_soltar(&p, &UMA, 0, 0);
     CHECK(p.est == E_CAINDO);
     float y0 = p.y;
-    pet_tick(&p, 1040, AREA, rnd_seq);
+    pet_tick(&p, 1040, &UMA, rnd_seq);
     CHECK(p.y > y0);
     int n = 0;
     while (p.est == E_CAINDO && n++ < 500) {
         CHECK(p.vy <= VY_MAX);
-        pet_tick(&p, 1040, AREA, rnd_seq);
+        pet_tick(&p, 1040, &UMA, rnd_seq);
     }
     CHECK(p.est == E_POUSO);
     CHECK((int)p.y + p.h == 1040);
     n = 0;
-    while (p.est == E_POUSO && n++ < 100) pet_tick(&p, 1040, AREA, rnd_seq);
+    while (p.est == E_POUSO && n++ < 100) pet_tick(&p, 1040, &UMA, rnd_seq);
     CHECK(p.est == E_PARADO);
 }
 
@@ -62,20 +63,20 @@ static void test_queda(void) {
 static void test_queda_rapida(void) {
     Pet p = novo(500, 76);
     pet_pegar(&p);
-    pet_soltar(&p, AREA, 0, 0);
+    pet_soltar(&p, &UMA, 0, 0);
     int n = 0;
-    while (p.est == E_CAINDO && n < 1000) { pet_tick(&p, 1040, AREA, rnd_seq); n++; }
+    while (p.est == E_CAINDO && n < 1000) { pet_tick(&p, 1040, &UMA, rnd_seq); n++; }
     CHECK(n <= 30);
 }
 
 static void test_arremesso_lateral(void) {
     Pet p = novo(500, 300);
     pet_pegar(&p);
-    pet_soltar(&p, AREA, 25, 0);
-    pet_tick(&p, 1040, AREA, rnd_seq);
+    pet_soltar(&p, &UMA, 25, 0);
+    pet_tick(&p, 1040, &UMA, rnd_seq);
     CHECK(p.x > 500);
     int n = 0;
-    while (p.est == E_CAINDO && n++ < 500) pet_tick(&p, 1040, AREA, rnd_seq);
+    while (p.est == E_CAINDO && n++ < 500) pet_tick(&p, 1040, &UMA, rnd_seq);
     CHECK(p.est == E_POUSO);
     CHECK(p.x > 600);
     CHECK(p.vx == 0);
@@ -84,22 +85,22 @@ static void test_arremesso_lateral(void) {
 static void test_arremesso_pra_cima(void) {
     Pet p = novo(500, 600);
     pet_pegar(&p);
-    pet_soltar(&p, AREA, 0, -30);
-    pet_tick(&p, 1040, AREA, rnd_seq);
+    pet_soltar(&p, &UMA, 0, -30);
+    pet_tick(&p, 1040, &UMA, rnd_seq);
     CHECK(p.y < 600);
     CHECK(p.est == E_CAINDO);
     /* subindo não pousa num topo de janela que ele atravessa */
-    pet_tick(&p, (int)p.y + p.h - 5, AREA, rnd_seq);
+    pet_tick(&p, (int)p.y + p.h - 5, &UMA, rnd_seq);
     CHECK(p.est == E_CAINDO);
 }
 
 static void test_arremesso_quica_na_parede(void) {
     Pet p = novo(AREA.r - 100, 300);
     pet_pegar(&p);
-    pet_soltar(&p, AREA, 40, 0);
+    pet_soltar(&p, &UMA, 40, 0);
     int quicou = 0;
     for (int i = 0; i < 500 && p.est == E_CAINDO; i++) {
-        pet_tick(&p, 1040, AREA, rnd_seq);
+        pet_tick(&p, 1040, &UMA, rnd_seq);
         CHECK(p.x >= AREA.l && p.x + p.w <= AREA.r);
         if (p.vx < 0) quicou = 1;
     }
@@ -109,9 +110,9 @@ static void test_arremesso_quica_na_parede(void) {
 static void test_arremesso_teto(void) {
     Pet p = novo(500, 30);
     pet_pegar(&p);
-    pet_soltar(&p, AREA, 0, -60);
+    pet_soltar(&p, &UMA, 0, -60);
     for (int i = 0; i < 500 && p.est == E_CAINDO; i++) {
-        pet_tick(&p, 1040, AREA, rnd_seq);
+        pet_tick(&p, 1040, &UMA, rnd_seq);
         CHECK(p.y >= AREA.t);
     }
 }
@@ -119,20 +120,20 @@ static void test_arremesso_teto(void) {
 static void test_soltar_fora(void) {
     Pet p = novo(3000, 2000);
     pet_pegar(&p);
-    pet_soltar(&p, AREA, 0, 0);
+    pet_soltar(&p, &UMA, 0, 0);
     CHECK(p.x >= AREA.l && p.x + p.w <= AREA.r);
     CHECK(p.y >= AREA.t && p.y + p.h <= AREA.b);
     p = novo(-500, -300);
     pet_pegar(&p);
-    pet_soltar(&p, AREA, 0, 0);
+    pet_soltar(&p, &UMA, 0, 0);
     CHECK(p.x >= AREA.l && p.y >= AREA.t);
 }
 
 static void test_cai_se_chao_some(void) {
     Pet p = novo(500, 500 - 64);
-    pet_tick(&p, 500, AREA, rnd_seq);
+    pet_tick(&p, 500, &UMA, rnd_seq);
     CHECK(p.est == E_PARADO);
-    pet_tick(&p, 1040, AREA, rnd_seq);
+    pet_tick(&p, 1040, &UMA, rnd_seq);
     CHECK(p.est == E_CAINDO);
 }
 
@@ -144,11 +145,107 @@ static void test_andar_borda(void) {
     p.dir = 1;
     int inverteu = 0;
     for (int i = 0; i < 200 && p.est == E_ANDANDO; i++) {
-        pet_tick(&p, 1040, AREA, rnd_seq);
+        pet_tick(&p, 1040, &UMA, rnd_seq);
         CHECK(p.x >= AREA.l && p.x + p.w <= AREA.r);
         if (p.dir < 0) inverteu = 1;
     }
     CHECK(inverteu);
+}
+
+/* ---------- várias telas ----------
+   A: principal com barra embaixo; B: à direita, mais alta e sem barra; C: em cima de A. */
+static const Telas AB = { { { 0, 0, 1920, 1040 }, { 1920, -200, 3200, 824 } }, 2 };
+static const Telas AC = { { { 0, 0, 1920, 1040 }, { 0, -1080, 1920, 0 } }, 2 };
+
+static int passo(Pet *p, const Telas *t) {
+    pet_tick(p, superficie_abaixo((int)p->x + p->w / 2, (int)p->y + p->h, NULL, 0, t), t, rnd_seq);
+    return p->est;
+}
+
+static int dentro_de_alguma(const Telas *t, int x, int y) { return tela_em(t, x, y) >= 0; }
+
+static void test_superficie_varias_telas(void) {
+    CHECK(superficie_abaixo(500, 100, NULL, 0, &AB) == 1040);
+    CHECK(superficie_abaixo(2500, 100, NULL, 0, &AB) == 824);
+    /* base de C não é chão: A continua logo abaixo */
+    CHECK(superficie_abaixo(500, -800, NULL, 0, &AC) == 1040);
+    /* maximizada em B é ignorada; janela comum em B vale */
+    Ret maxB = { 1920, -200, 3200, 824 }, comumB = { 2000, -100, 2800, 600 };
+    CHECK(superficie_abaixo(2500, -150, &maxB, 1, &AB) == 824);
+    CHECK(superficie_abaixo(2500, -150, &comumB, 1, &AB) == -100);
+}
+
+static void test_andar_ate_tela_mais_alta_vira_parede(void) {
+    Pet p = novo(1920 - 90, 1040 - 64);
+    rnd_fixo(0);
+    pet_decidir(&p, rnd_seq);
+    p.dir = 1;
+    p.duracao = 1000;
+    int inverteu = 0;
+    for (int i = 0; i < 100; i++) {
+        passo(&p, &AB);
+        CHECK(p.x + p.w <= 1920);
+        if (p.dir < 0) inverteu = 1;
+    }
+    CHECK(inverteu);
+}
+
+static void test_andar_pra_tela_mais_baixa_cai(void) {
+    Pet p = novo(1925, 824 - 64);
+    rnd_fixo(0);
+    pet_decidir(&p, rnd_seq);
+    p.dir = -1;
+    p.duracao = 1000;
+    int caiu = 0;
+    for (int i = 0; i < 300 && !caiu; i++) caiu = passo(&p, &AB) == E_CAINDO;
+    CHECK(caiu);
+    for (int i = 0; i < 300 && p.est == E_CAINDO; i++) passo(&p, &AB);
+    CHECK((int)p.y + p.h == 1040);
+}
+
+static void test_cai_da_tela_de_cima(void) {
+    Pet p = novo(500, -700);
+    pet_pegar(&p);
+    pet_soltar(&p, &AC, 0, 0);
+    CHECK(p.y < 0);
+    for (int i = 0; i < 300 && p.est == E_CAINDO; i++) passo(&p, &AC);
+    CHECK((int)p.y + p.h == 1040);
+}
+
+static void test_arremesso_pra_outra_tela(void) {
+    Pet p = novo(1700, 300);
+    pet_pegar(&p);
+    pet_soltar(&p, &AB, 40, 0);
+    for (int i = 0; i < 300 && p.est == E_CAINDO; i++) passo(&p, &AB);
+    CHECK(p.x > 1920);
+    CHECK((int)p.y + p.h == 824);
+}
+
+static void test_arremesso_nao_entra_no_vao(void) {
+    /* x > 1920 e y > 824 não é tela nenhuma */
+    Pet p = novo(1700, 900);
+    pet_pegar(&p);
+    pet_soltar(&p, &AB, 30, 0);
+    for (int i = 0; i < 300 && p.est == E_CAINDO; i++) {
+        passo(&p, &AB);
+        CHECK(dentro_de_alguma(&AB, (int)p.x, (int)p.y + p.h / 2));
+        CHECK(dentro_de_alguma(&AB, (int)p.x + p.w - 1, (int)p.y + p.h / 2));
+    }
+    CHECK(p.x + p.w <= 1920);
+}
+
+static void test_soltar_no_vao_puxa_pra_tela(void) {
+    Pet p = novo(2500, 950);
+    pet_pegar(&p);
+    pet_soltar(&p, &AB, 0, 0);
+    int k = tela_em(&AB, (int)p.x, (int)p.y);
+    CHECK(k >= 0);
+    CHECK(k == tela_em(&AB, (int)p.x + p.w - 1, (int)p.y + p.h - 1));
+    /* atravessando a divisa entre telas não mexe */
+    p = novo(1900, 300);
+    pet_pegar(&p);
+    pet_soltar(&p, &AB, 0, 0);
+    CHECK(p.x == 1900 && p.y == 300);
 }
 
 static void test_timer(void) {
@@ -170,7 +267,7 @@ static void test_clique(void) {
     CHECK(p.est == E_PENSANDO || p.est == E_PULO || p.est == E_ACENO);
     CHECK(pet_precisa_timer(&p) == 1);
     int n = 0;
-    while (p.est != E_PARADO && n++ < 1000) pet_tick(&p, 1040, AREA, rnd_seq);
+    while (p.est != E_PARADO && n++ < 1000) pet_tick(&p, 1040, &UMA, rnd_seq);
     CHECK(p.est == E_PARADO);
     /* todas as três aparecem */
     int visto[16] = { 0 };
@@ -193,7 +290,7 @@ static void test_trabalhando(void) {
     CHECK(p.est == E_TRABALHANDO);
     CHECK(pet_precisa_timer(&p) == 1);
     float x0 = p.x;
-    for (int i = 0; i < 50; i++) pet_tick(&p, 1040, AREA, rnd_seq);
+    for (int i = 0; i < 50; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
     CHECK(p.x == x0 && p.est == E_TRABALHANDO);
     rnd_fixo(0);
     pet_decidir(&p, rnd_seq);
@@ -213,9 +310,9 @@ static void test_trabalhando(void) {
     pet_set_trabalhando(&p, 1);
     CHECK(p.est == E_PEGO);
     p.y = 100;
-    pet_soltar(&p, AREA, 0, 0);
+    pet_soltar(&p, &UMA, 0, 0);
     int n = 0;
-    while (p.est != E_TRABALHANDO && n++ < 500) pet_tick(&p, 1040, AREA, rnd_seq);
+    while (p.est != E_TRABALHANDO && n++ < 500) pet_tick(&p, 1040, &UMA, rnd_seq);
     CHECK(p.est == E_TRABALHANDO);
     CHECK((int)p.y + p.h == 1040);
 
@@ -223,7 +320,7 @@ static void test_trabalhando(void) {
     pet_clique(&p, rnd_seq);
     CHECK(p.est != E_TRABALHANDO);
     n = 0;
-    while (p.est != E_TRABALHANDO && n++ < 1000) pet_tick(&p, 1040, AREA, rnd_seq);
+    while (p.est != E_TRABALHANDO && n++ < 1000) pet_tick(&p, 1040, &UMA, rnd_seq);
     CHECK(p.est == E_TRABALHANDO);
 
     /* dormindo + sinal: acorda para trabalhar */
@@ -244,6 +341,13 @@ int main(void) {
     test_soltar_fora();
     test_cai_se_chao_some();
     test_andar_borda();
+    test_superficie_varias_telas();
+    test_andar_ate_tela_mais_alta_vira_parede();
+    test_andar_pra_tela_mais_baixa_cai();
+    test_cai_da_tela_de_cima();
+    test_arremesso_pra_outra_tela();
+    test_arremesso_nao_entra_no_vao();
+    test_soltar_no_vao_puxa_pra_tela();
     test_timer();
     test_clique();
     test_trabalhando();
