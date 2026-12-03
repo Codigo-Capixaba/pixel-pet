@@ -1,22 +1,645 @@
 #define WIN32_LEAN_AND_MEAN
+#define UNICODE
+#define _UNICODE
 #include <windows.h>
+#include <shellapi.h>
+#include <dwmapi.h>
+#include <stdlib.h>
+#include <string.h>
 #include "pet.h"
+#include "sprites.h"
+
+#ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+#define DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ((DPI_AWARENESS_CONTEXT)-4)
+#endif
+
+enum { ID_RAPIDO = 1, ID_LENTO = 2 };
+enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_FECHAR };
+#define WM_BANDEJA      (WM_APP + 1)
+#define TICK_MS         100
+#define TICK_QUEDA_MS   33
+#define OCIOSO_MS       (5 * 60 * 1000)
+#define VALIDADE_SINAL  (15ULL * 60 * 10000000) /* 15 min em unidades de FILETIME */
+#define MAX_JANELAS     256
+
+static HWND g_wnd;
+static Pet g_pet;
+static Ret g_area;
+static Ret g_janelas[MAX_JANELAS];
+static int g_njanelas;
+static int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel do sprite */
+static int g_reagir_claude = 1, g_claude_ativo, g_dormiu_manual, g_rapido, g_fase_z;
+static HDC g_memdc;
+static HBITMAP g_dib;
+static unsigned *g_px;
+static HFONT g_fonte;
+static UINT g_msg_taskbar;
+static NOTIFYICONDATAW g_nid;
+static WCHAR g_dir_cfg[MAX_PATH], g_ini[MAX_PATH], g_dir_ativo[MAX_PATH];
+#define N_AMOSTRAS 8
+static struct {
+    int ativo, arrastando, n;
+    POINT inicio, off;
+    struct { POINT p; ULONGLONG t; } amostra[N_AMOSTRAS]; /* rastro recente do arrasto */
+} g_mouse;
+
+static void registrar_amostra(POINT c) {
+    g_mouse.amostra[g_mouse.n % N_AMOSTRAS].p = c;
+    g_mouse.amostra[g_mouse.n % N_AMOSTRAS].t = GetTickCount64();
+    g_mouse.n++;
+}
+
+/* velocidade do arremesso em px por tick de queda, medida nos últimos ~80 ms */
+static void velocidade_soltura(float *vx, float *vy) {
+    *vx = *vy = 0;
+    if (g_mouse.n < 2) return;
+    ULONGLONG agora = GetTickCount64();
+    int ult = (g_mouse.n - 1) % N_AMOSTRAS;
+    if (agora - g_mouse.amostra[ult].t > 60) return; /* parou o mouse antes de soltar */
+    int ref = ult;
+    for (int k = 1; k < N_AMOSTRAS && k < g_mouse.n; k++) {
+        int i = (g_mouse.n - 1 - k) % N_AMOSTRAS;
+        ref = i;
+        if (agora - g_mouse.amostra[i].t >= 80) break;
+    }
+    ULONGLONG dt = g_mouse.amostra[ult].t - g_mouse.amostra[ref].t;
+    if (!dt) return;
+    *vx = (float)(g_mouse.amostra[ult].p.x - g_mouse.amostra[ref].p.x) * TICK_QUEDA_MS / (float)dt;
+    *vy = (float)(g_mouse.amostra[ult].p.y - g_mouse.amostra[ref].p.y) * TICK_QUEDA_MS / (float)dt;
+}
+
+static unsigned g_semente;
+static unsigned rnd(void) {
+    g_semente ^= g_semente << 13; g_semente ^= g_semente >> 17; g_semente ^= g_semente << 5;
+    return g_semente;
+}
+
+static unsigned cor(char c) {
+    for (int i = 0; i < NQ(PALETA); i++)
+        if (PALETA[i].c == c) return 0xFF000000u | PALETA[i].rgb;
+    return 0;
+}
+
+/* ---------- caminhos e config ---------- */
+
+static void montar_caminhos(void) {
+    WCHAR base[MAX_PATH];
+    if (!GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH)) lstrcpyW(base, L".");
+    wsprintfW(g_dir_cfg, L"%s\\claude-pet", base);
+    wsprintfW(g_ini, L"%s\\config.ini", g_dir_cfg);
+    wsprintfW(g_dir_ativo, L"%s\\ativo", g_dir_cfg);
+    CreateDirectoryW(g_dir_cfg, NULL);
+    CreateDirectoryW(g_dir_ativo, NULL);
+}
+
+static void ler_config(void) {
+    g_tamanho = GetPrivateProfileIntW(L"pet", L"tamanho", 4, g_ini);
+    if (g_tamanho < 3 || g_tamanho > 5) g_tamanho = 4;
+    g_reagir_claude = GetPrivateProfileIntW(L"pet", L"claude", 1, g_ini) != 0;
+}
+
+static void salvar_config(void) {
+    WCHAR v[8];
+    wsprintfW(v, L"%d", g_tamanho);
+    WritePrivateProfileStringW(L"pet", L"tamanho", v, g_ini);
+    WritePrivateProfileStringW(L"pet", L"claude", g_reagir_claude ? L"1" : L"0", g_ini);
+}
+
+/* ---------- modo hook: claude-pet.exe --hook start|stop (stdin = JSON do Claude Code) ---------- */
+
+static int extrair_session_id(const char *json, WCHAR *out, int max) {
+    const char *p = strstr(json, "\"session_id\"");
+    if (!p) return 0;
+    p = strchr(p + 12, '"');
+    if (!p) return 0;
+    int n = 0;
+    for (p++; *p && *p != '"' && n < max - 1; p++) {
+        char c = *p;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
+            out[n++] = (WCHAR)c;
+    }
+    out[n] = 0;
+    return n > 0;
+}
+
+static int modo_hook(const char *acao) {
+    static char buf[8192];
+    DWORD lidos, total = 0;
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    char lixo[4096];
+    /* drena o stdin todo (o JSON do PreToolUse pode ser grande); guarda só o começo */
+    while (in && in != INVALID_HANDLE_VALUE) {
+        char *dst = total < sizeof buf - 1 ? buf + total : lixo;
+        DWORD cap = total < sizeof buf - 1 ? (DWORD)(sizeof buf - 1 - total) : sizeof lixo;
+        if (!ReadFile(in, dst, cap, &lidos, NULL) || !lidos) break;
+        if (dst == buf + total) total += lidos;
+    }
+    buf[total] = 0;
+
+    WCHAR sid[128], arq[MAX_PATH];
+    if (!extrair_session_id(buf, sid, 128)) return 0;
+    montar_caminhos();
+    wsprintfW(arq, L"%s\\%s", g_dir_ativo, sid);
+    if (strcmp(acao, "start") == 0) {
+        HANDLE f = CreateFileW(arq, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (f != INVALID_HANDLE_VALUE) {
+            FILETIME agora;
+            GetSystemTimeAsFileTime(&agora);
+            SetFileTime(f, NULL, NULL, &agora);
+            CloseHandle(f);
+        }
+    } else {
+        DeleteFileW(arq);
+    }
+    return 0;
+}
+
+/* ---------- sinal do Claude Code ---------- */
+
+static int contar_sessoes_ativas(void) {
+    WCHAR padrao[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    wsprintfW(padrao, L"%s\\*", g_dir_ativo);
+    HANDLE h = FindFirstFileW(padrao, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    FILETIME agora_ft;
+    GetSystemTimeAsFileTime(&agora_ft);
+    ULONGLONG agora = ((ULONGLONG)agora_ft.dwHighDateTime << 32) | agora_ft.dwLowDateTime;
+    int n = 0;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        ULONGLONG t = ((ULONGLONG)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
+        if (agora - t < VALIDADE_SINAL) n++; /* sessão que morreu sem Stop expira sozinha */
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return n;
+}
+
+/* ---------- área, janelas e superfície ---------- */
+
+static void atualizar_area(void) {
+    RECT r;
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0);
+    g_area = (Ret){ r.left, r.top, r.right, r.bottom };
+}
+
+static BOOL CALLBACK enum_janela(HWND h, LPARAM l) {
+    (void)l;
+    if (h == g_wnd || !IsWindowVisible(h) || IsIconic(h)) return TRUE;
+    LONG ex = GetWindowLongW(h, GWL_EXSTYLE);
+    if (ex & WS_EX_TRANSPARENT) return TRUE;
+    if ((ex & WS_EX_TOOLWINDOW) && GetWindowTextLengthW(h) == 0) return TRUE;
+    DWORD cloaked = 0;
+    DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+    if (cloaked) return TRUE;
+    RECT r;
+    if (FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof r))) GetWindowRect(h, &r);
+    if (r.right - r.left < 100 || r.bottom - r.top < 40) return TRUE;
+    if (g_njanelas < MAX_JANELAS) g_janelas[g_njanelas++] = (Ret){ r.left, r.top, r.right, r.bottom };
+    return TRUE;
+}
+
+static void atualizar_janelas(void) {
+    g_njanelas = 0;
+    EnumWindows(enum_janela, 0);
+}
+
+static int chao_atual(void) {
+    return superficie_abaixo((int)g_pet.x + g_pet.w / 2, (int)g_pet.y + g_pet.h, g_janelas, g_njanelas, g_area);
+}
+
+/* ---------- render ---------- */
+
+static void ponto(int x, int y, unsigned c) {
+    if (x >= 0 && y >= 0 && x < g_ww && y < g_wh) g_px[y * g_ww + x] = c;
+}
+
+static void bloco(int x, int y, int s, unsigned c) {
+    for (int j = 0; j < s; j++)
+        for (int i = 0; i < s; i++) ponto(x + i, y + j, c);
+}
+
+static void desenhar_sprite(const char *const *linhas, int w, int h, int x0, int y0, int s, int espelhar) {
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            char c = linhas[y][espelhar ? w - 1 - x : x];
+            if (c != '.') bloco(x0 + x * s, y0 + y * s, s, cor(c));
+        }
+}
+
+static void desenhar_balao(int x_cabeca, int y_base) {
+    static const WCHAR txt[] = L"Cerebrando\x2026";
+    SIZE t;
+    SelectObject(g_memdc, g_fonte);
+    GetTextExtentPoint32W(g_memdc, txt, lstrlenW(txt), &t);
+    int pad = g_esc * 2, bw = t.cx + pad * 2, bh = t.cy + pad;
+    int x = x_cabeca;
+    /* sem espaço à direita na tela: balão vai pro lado esquerdo da cabeça */
+    if (g_pet.x + g_pet.w + bw > g_area.r) x = g_ml - bw + g_esc * 2;
+    int y = y_base - bh;
+    if (y < 0) y = 0;
+    unsigned borda = cor('D'), fundo = 0xFFFFFFFFu;
+    for (int j = 0; j < bh; j++)
+        for (int i = 0; i < bw; i++) {
+            int canto = (i == 0 || i == bw - 1) && (j == 0 || j == bh - 1);
+            if (canto) continue;
+            int b = i == 0 || j == 0 || i == bw - 1 || j == bh - 1;
+            ponto(x + i, y + j, b ? borda : fundo);
+        }
+    SetBkMode(g_memdc, TRANSPARENT);
+    SetTextColor(g_memdc, RGB(0x2B, 0x1D, 0x17));
+    TextOutW(g_memdc, x + pad, y + pad / 2, txt, lstrlenW(txt));
+    /* GDI zera o alpha do que escreve: o balão inteiro é opaco */
+    for (int j = 1; j < bh - 1; j++)
+        for (int i = 1; i < bw - 1; i++)
+            if (x + i >= 0 && x + i < g_ww && y + j >= 0 && y + j < g_wh) g_px[(y + j) * g_ww + x + i] |= 0xFF000000u;
+}
+
+static void render(void) {
+    memset(g_px, 0, (size_t)g_ww * g_wh * 4);
+    const Pet *p = &g_pet;
+    int t = p->tempo_estado, oy = 0, esp = p->dir < 0;
+    const char *const *q;
+
+    switch (p->est) {
+    case E_ANDANDO:     q = SPR_ANDAR[(t / 2) % NQ(SPR_ANDAR)]; break;
+    case E_SENTADO:     q = SPR_SENTADO[0]; break;
+    case E_DORMINDO:    q = SPR_DORMINDO[g_fase_z & 1]; break;
+    case E_PEGO:        q = SPR_PEGO[(p->ticks / 3) % 2]; break;
+    case E_CAINDO:      q = SPR_CAINDO[0]; break;
+    case E_POUSO:       q = SPR_POUSO[0]; break;
+    case E_ACENO:       q = SPR_ACENO[t < p->duracao - 2 ? (t / 3) % 2 : 2]; break;
+    case E_TRABALHANDO: q = SPR_TRABALHANDO[(p->ticks / 2) % NQ(SPR_TRABALHANDO)]; break;
+    case E_PULO:
+        if (t < 2) q = SPR_PULO[0];
+        else if (t < 8) {
+            float u = (t - 4.5f) / 3.5f;
+            q = SPR_PULO[1];
+            oy = -(int)(g_esc * 7 * (1 - u * u));
+        } else q = SPR_PULO[2];
+        break;
+    case E_PENSANDO:    q = SPR_PARADO[0]; break;
+    default:            q = SPR_PARADO[0]; break;
+    }
+
+    desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt + oy, g_esc, esp);
+
+    if (p->est == E_PENSANDO) {
+        int s = g_esc;
+        int ex = g_ml + g_pet.w / 2 - EST_T * s / 2, ey = g_mt - EST_T * s - s;
+        desenhar_sprite(SPR_ESTRELA[(t / 2) % NQ(SPR_ESTRELA)], EST_T, EST_T, ex, ey, s, 0);
+        desenhar_balao(g_ml + g_pet.w - g_esc * 3, ey + EST_T * s / 2);
+    }
+
+    POINT pos = { (LONG)p->x - g_ml, (LONG)p->y - g_mt }, zero = { 0, 0 };
+    SIZE tam = { g_ww, g_wh };
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    UpdateLayeredWindow(g_wnd, NULL, &pos, &tam, g_memdc, &zero, 0, &bf, ULW_ALPHA);
+}
+
+static void criar_superficie(void) {
+    UINT dpi = GetDpiForWindow(g_wnd);
+    if (!dpi) dpi = 96;
+    g_esc = MulDiv(g_tamanho, dpi, 96);
+    if (g_esc < 2) g_esc = 2;
+    g_ml = 32 * g_esc;
+    g_mt = 14 * g_esc;
+    int pes = (int)g_pet.y + g_pet.h;
+    g_pet.w = SPR_W * g_esc;
+    g_pet.h = SPR_H * g_esc;
+    g_pet.y = (float)(pes - g_pet.h);
+    g_ww = g_pet.w + 2 * g_ml;
+    g_wh = g_pet.h + g_mt;
+
+    if (!g_memdc) g_memdc = CreateCompatibleDC(NULL);
+    if (g_dib) DeleteObject(g_dib);
+    BITMAPINFO bi = { 0 };
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = g_ww;
+    bi.bmiHeader.biHeight = -g_wh;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    g_dib = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&g_px, NULL, 0);
+    SelectObject(g_memdc, g_dib);
+
+    if (g_fonte) DeleteObject(g_fonte);
+    g_fonte = CreateFontW(-MulDiv(9, dpi, 72), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
+                          CLEARTYPE_QUALITY, 0, L"Segoe UI");
+}
+
+/* ---------- timers ---------- */
+
+static void agendar_lento(void) {
+    SetTimer(g_wnd, ID_LENTO, g_pet.est == E_DORMINDO ? 1000 : 3000 + rnd() % 5000, NULL);
+}
+
+/* 30 fps só com o bicho na mão ou caindo; o resto se vira com 10 fps. */
+static int intervalo_desejado(void) {
+    return g_pet.est == E_CAINDO || g_pet.est == E_PEGO ? TICK_QUEDA_MS : TICK_MS;
+}
+
+static void ligar_rapido(void) {
+    int iv = intervalo_desejado();
+    if (g_rapido == iv) return;
+    KillTimer(g_wnd, ID_LENTO);
+    SetTimer(g_wnd, ID_RAPIDO, iv, NULL);
+    g_rapido = iv;
+}
+
+static void parar_rapido_se_pode(void) {
+    if (!g_rapido || pet_precisa_timer(&g_pet)) return;
+    KillTimer(g_wnd, ID_RAPIDO);
+    g_rapido = 0;
+    agendar_lento();
+}
+
+static void aplicar_sinal_claude(void) {
+    int ativo = g_reagir_claude && contar_sessoes_ativas() > 0;
+    if (ativo == g_claude_ativo) return;
+    g_claude_ativo = ativo;
+    pet_set_trabalhando(&g_pet, ativo);
+    if (pet_precisa_timer(&g_pet)) ligar_rapido();
+    render();
+    parar_rapido_se_pode();
+}
+
+static void tick_rapido(void) {
+    Estado antes = g_pet.est;
+    if (g_pet.est == E_PEGO) {
+        g_pet.ticks++;
+        render();
+        return;
+    }
+    if (g_pet.est == E_CAINDO ? g_pet.ticks % 3 == 0 : g_pet.ticks % 20 == 0) atualizar_janelas();
+    pet_tick(&g_pet, chao_atual(), g_area, rnd);
+    if (antes == E_CAINDO && g_pet.est != E_CAINDO) atualizar_janelas();
+    if (g_claude_ativo && g_pet.ticks % 600 == 0) { g_claude_ativo = -1; aplicar_sinal_claude(); }
+    render();
+    parar_rapido_se_pode();
+    if (g_rapido) ligar_rapido();
+}
+
+static void tick_lento(void) {
+    KillTimer(g_wnd, ID_LENTO);
+    LASTINPUTINFO li = { sizeof li, 0 };
+    GetLastInputInfo(&li);
+    int ocioso = GetTickCount() - li.dwTime > OCIOSO_MS;
+
+    if (g_pet.est == E_DORMINDO) {
+        g_fase_z++;
+        if (!ocioso && !g_dormiu_manual) pet_acordar(&g_pet);
+    } else if (ocioso && !g_claude_ativo) {
+        pet_dormir(&g_pet);
+    } else {
+        atualizar_janelas();
+        pet_tick(&g_pet, chao_atual(), g_area, rnd); /* cai se a janela embaixo sumiu */
+        pet_decidir(&g_pet, rnd);
+    }
+    render();
+    if (pet_precisa_timer(&g_pet)) ligar_rapido();
+    else agendar_lento();
+}
+
+/* ---------- bandeja e menu ---------- */
+
+static HICON criar_icone(void) {
+    int s = GetSystemMetrics(SM_CXSMICON);
+    int k = s / 16 > 0 ? s / 16 : 1, off = (s - 16 * k) / 2;
+    BITMAPINFO bi = { 0 };
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = s;
+    bi.bmiHeader.biHeight = -s;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    unsigned *px;
+    HBITMAP cores = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&px, NULL, 0);
+    memset(px, 0, (size_t)s * s * 4);
+    /* corpo sem as pontas dos braços: colunas 2..17 = 16x16 */
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) {
+            char c = SPR_PARADO[0][y][x + 2];
+            if (c == '.') continue;
+            for (int j = 0; j < k; j++)
+                for (int i = 0; i < k; i++) px[(off + y * k + j) * s + off + x * k + i] = cor(c);
+        }
+    HBITMAP mascara = CreateBitmap(s, s, 1, 1, NULL);
+    ICONINFO ii = { TRUE, 0, 0, mascara, cores };
+    HICON ic = CreateIconIndirect(&ii);
+    DeleteObject(cores);
+    DeleteObject(mascara);
+    return ic;
+}
+
+static void adicionar_bandeja(void) {
+    g_nid.cbSize = sizeof g_nid;
+    g_nid.hWnd = g_wnd;
+    g_nid.uID = 1;
+    g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    g_nid.uCallbackMessage = WM_BANDEJA;
+    if (!g_nid.hIcon) g_nid.hIcon = criar_icone();
+    lstrcpyW(g_nid.szTip, L"Pet do Claude");
+    Shell_NotifyIconW(NIM_ADD, &g_nid);
+}
+
+static void mudar_tamanho(int t) {
+    g_tamanho = t;
+    salvar_config();
+    criar_superficie();
+    pet_soltar(&g_pet, g_area, 0, 0);
+    ligar_rapido();
+}
+
+static void chamar_aqui(void) {
+    g_pet.x = (float)((g_area.l + g_area.r - g_pet.w) / 2);
+    g_pet.y = (float)g_area.t;
+    g_dormiu_manual = 0;
+    pet_soltar(&g_pet, g_area, 0, 0);
+    ligar_rapido();
+}
+
+static void abrir_menu(void) {
+    HMENU m = CreatePopupMenu(), tam = CreatePopupMenu();
+    int dormindo = g_pet.est == E_DORMINDO;
+    AppendMenuW(m, MF_STRING, IDM_DORMIR, dormindo ? L"Acordar" : L"Dormir");
+    AppendMenuW(m, MF_STRING, IDM_CHAMAR, L"Chamar aqui");
+    AppendMenuW(tam, MF_STRING | (g_tamanho == 3 ? MF_CHECKED : 0), IDM_TAM_P, L"Pequeno");
+    AppendMenuW(tam, MF_STRING | (g_tamanho == 4 ? MF_CHECKED : 0), IDM_TAM_M, L"M\x00e9" L"dio");
+    AppendMenuW(tam, MF_STRING | (g_tamanho == 5 ? MF_CHECKED : 0), IDM_TAM_G, L"Grande");
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)tam, L"Tamanho");
+    AppendMenuW(m, MF_STRING | (g_reagir_claude ? MF_CHECKED : 0), IDM_CLAUDE, L"Reagir ao Claude Code");
+    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(m, MF_STRING, IDM_FECHAR, L"Fechar");
+
+    POINT pt;
+    GetCursorPos(&pt);
+    SetForegroundWindow(g_wnd); /* sem isso o menu não fecha ao clicar fora */
+    int id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, g_wnd, NULL);
+    PostMessageW(g_wnd, WM_NULL, 0, 0);
+    DestroyMenu(m);
+
+    switch (id) {
+    case IDM_DORMIR:
+        if (dormindo) { g_dormiu_manual = 0; pet_acordar(&g_pet); }
+        else { g_dormiu_manual = 1; pet_dormir(&g_pet); }
+        render();
+        if (pet_precisa_timer(&g_pet)) ligar_rapido();
+        else { KillTimer(g_wnd, ID_RAPIDO); g_rapido = 0; agendar_lento(); }
+        break;
+    case IDM_CHAMAR: chamar_aqui(); break;
+    case IDM_TAM_P: mudar_tamanho(3); break;
+    case IDM_TAM_M: mudar_tamanho(4); break;
+    case IDM_TAM_G: mudar_tamanho(5); break;
+    case IDM_CLAUDE:
+        g_reagir_claude = !g_reagir_claude;
+        salvar_config();
+        g_claude_ativo = -1;
+        aplicar_sinal_claude();
+        break;
+    case IDM_FECHAR: DestroyWindow(g_wnd); break;
+    }
+}
+
+/* ---------- janela ---------- */
 
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
-    if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
+    switch (m) {
+    case WM_TIMER:
+        if (w == ID_RAPIDO) tick_rapido(); else if (w == ID_LENTO) tick_lento();
+        return 0;
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+    case WM_LBUTTONDOWN:
+        SetCapture(h);
+        GetCursorPos(&g_mouse.inicio);
+        g_mouse.ativo = 1;
+        g_mouse.arrastando = 0;
+        g_mouse.n = 0;
+        g_mouse.off.x = g_mouse.inicio.x - (LONG)g_pet.x;
+        g_mouse.off.y = g_mouse.inicio.y - (LONG)g_pet.y;
+        return 0;
+    case WM_MOUSEMOVE:
+        if (g_mouse.ativo) {
+            POINT c;
+            GetCursorPos(&c);
+            if (!g_mouse.arrastando && (abs(c.x - g_mouse.inicio.x) > 4 || abs(c.y - g_mouse.inicio.y) > 4)) {
+                g_mouse.arrastando = 1;
+                g_dormiu_manual = 0;
+                pet_pegar(&g_pet);
+                ligar_rapido();
+            }
+            if (g_mouse.arrastando) {
+                registrar_amostra(c);
+                g_pet.x = (float)(c.x - g_mouse.off.x);
+                g_pet.y = (float)(c.y - g_mouse.off.y);
+                render();
+            }
+        }
+        return 0;
+    case WM_LBUTTONUP:
+    case WM_CAPTURECHANGED:
+        if (g_mouse.ativo) {
+            int arrastou = g_mouse.arrastando;
+            g_mouse.ativo = 0;
+            g_mouse.arrastando = 0;
+            if (m == WM_LBUTTONUP) ReleaseCapture();
+            if (arrastou) {
+                float vx, vy;
+                velocidade_soltura(&vx, &vy);
+                atualizar_janelas();
+                pet_soltar(&g_pet, g_area, vx, vy);
+            } else if (m == WM_LBUTTONUP) {
+                g_dormiu_manual = 0;
+                pet_clique(&g_pet, rnd);
+            }
+            render();
+            ligar_rapido();
+        }
+        return 0;
+    case WM_RBUTTONUP:
+        abrir_menu();
+        return 0;
+    case WM_BANDEJA:
+        if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_LBUTTONUP) abrir_menu();
+        return 0;
+    case WM_DPICHANGED:
+        criar_superficie();
+        render();
+        return 0;
+    case WM_DISPLAYCHANGE:
+    case WM_SETTINGCHANGE:
+        if (m == WM_DISPLAYCHANGE || w == SPI_SETWORKAREA) {
+            atualizar_area();
+            pet_soltar(&g_pet, g_area, 0, 0);
+            ligar_rapido();
+        }
+        return 0;
+    case WM_DESTROY:
+        Shell_NotifyIconW(NIM_DELETE, &g_nid);
+        PostQuitMessage(0);
+        return 0;
+    }
+    if (m == g_msg_taskbar && m) {
+        adicionar_bandeja(); /* Explorer reiniciou */
+        return 0;
+    }
     return DefWindowProcW(h, m, w, l);
 }
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
-    (void)prev; (void)cmd; (void)show;
+    (void)prev; (void)show;
+    if (strncmp(cmd, "--hook ", 7) == 0) return modo_hook(cmd + 7);
+
+    HANDLE mutex = CreateMutexW(NULL, TRUE, L"Local\\claude-pet");
+    if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    g_semente = GetTickCount() | 1;
+    montar_caminhos();
+    ler_config();
+    atualizar_area();
+
     WNDCLASSW wc = { 0 };
     wc.lpfnWndProc = wndproc;
     wc.hInstance = inst;
+    wc.hCursor = LoadCursorW(NULL, IDC_HAND);
     wc.lpszClassName = L"claude-pet";
     RegisterClassW(&wc);
-    CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-                    wc.lpszClassName, L"claude-pet", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
+    g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                            wc.lpszClassName, L"Pet do Claude", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
+    g_msg_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
+
+    pet_init(&g_pet, SPR_W, SPR_H, 0, 0);
+    criar_superficie();
+    g_pet.x = (float)((g_area.l + g_area.r - g_pet.w) / 2);
+    g_pet.y = (float)g_area.t;
+    pet_soltar(&g_pet, g_area, 0, 0); /* entra caindo do topo */
+    atualizar_janelas();
+    render();
+    ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
+    adicionar_bandeja();
+    g_claude_ativo = -1;
+    aplicar_sinal_claude();
+    ligar_rapido();
+
+    HANDLE vigia = FindFirstChangeNotificationW(g_dir_ativo, FALSE,
+                                                FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
+    int n = vigia != INVALID_HANDLE_VALUE ? 1 : 0;
     MSG msg;
-    while (GetMessageW(&msg, NULL, 0, 0) > 0) DispatchMessageW(&msg);
-    return 0;
+    for (;;) {
+        DWORD r = MsgWaitForMultipleObjects(n, &vigia, FALSE, INFINITE, QS_ALLINPUT);
+        if (n && r == WAIT_OBJECT_0) {
+            aplicar_sinal_claude();
+            FindNextChangeNotification(vigia);
+            continue;
+        }
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) {
+                if (n) FindCloseChangeNotification(vigia);
+                ReleaseMutex(mutex);
+                return 0;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
 }

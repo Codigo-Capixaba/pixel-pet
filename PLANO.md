@@ -80,7 +80,7 @@ void pet_set_trabalhando(Pet *p, int ativo); /* sinal do Claude Code */
   bounds via `DWMWA_EXTENDED_FRAME_BOUNDS`) só ao cair/pousar e a cada 2 s andando.
 - [ ] Ícone na bandeja (`Shell_NotifyIcon`, ícone gerado do sprite) e botão direito no pet abrem o
   mesmo menu: Dormir/Acordar, Chamar aqui, Tamanho P/M/G (×3/×4/×5), Reagir ao Claude Code, Fechar.
-  Config em `%LOCALAPPDATA%claude-petconfig.ini`. Recriar o ícone em `TaskbarCreated`.
+  Config em `%LOCALAPPDATA%\claude-pet\config.ini`. Recriar o ícone em `TaskbarCreated`.
 - [ ] Verificar manual: arrastar e soltar sobre VS Code (pousa na barra de título), sobre janela
   maximizada (vai pro chão), fora da tela (volta); clique sorteia animação; Gerenciador de Tarefas
   mostra ≤ 3 MB e 0% parado.

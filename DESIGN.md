@@ -19,7 +19,7 @@ leve possível em RAM e CPU**.
 - **Botão direito / ícone na bandeja:** enquanto o pet roda, fica um ícone (o próprio bicho) na área de
   notificação. O menu tem: Dormir/Acordar, Chamar aqui (volta pro meio da tela), Tamanho
   (P/M/G), Reagir ao Claude Code (liga/desliga) e Fechar. Config salva em
-  `%LOCALAPPDATA%claude-petconfig.ini`.
+  `%LOCALAPPDATA%\claude-pet\config.ini`.
 - Fora dos pixels do bicho, o clique passa para as janelas de trás.
 
 ## Abordagens consideradas
