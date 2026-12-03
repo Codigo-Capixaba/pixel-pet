@@ -3,3 +3,4 @@ zig-cache/
 .zig-cache/
 *.pdb
 *.obj
+src/pet.ico
