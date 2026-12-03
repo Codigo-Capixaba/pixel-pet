@@ -374,6 +374,20 @@ static void test_com_musica_as_vezes_dança(void) {
     CHECK(p.est == E_OUVINDO);
 }
 
+/* de fone as notinhas estão sempre subindo: o timer não pode parar */
+static void test_com_musica_timer_nao_para(void) {
+    Pet p = novo(500, 976);
+    pet_set_musica(&p, 1);
+    p.est = E_PARADO;
+    CHECK(pet_precisa_timer(&p) == 1);
+    p.est = E_SENTADO;
+    CHECK(pet_precisa_timer(&p) == 1);
+    p.est = E_DORMINDO;
+    CHECK(pet_precisa_timer(&p) == 1);
+    pet_set_musica(&p, 0);
+    CHECK(pet_precisa_timer(&p) == 0);
+}
+
 static void test_musica_para_no_meio_da_dancinha(void) {
     Pet p = novo(500, 976);
     pet_set_musica(&p, 1);
@@ -539,6 +553,7 @@ int main(void) {
     test_musica_comeca_com_dancinha_e_passa();
     test_com_musica_continua_andando_e_escalando();
     test_com_musica_as_vezes_dança();
+    test_com_musica_timer_nao_para();
     test_musica_para_no_meio_da_dancinha();
     test_trabalho_tem_prioridade_sobre_musica();
     test_fone_em_tudo_com_musica();

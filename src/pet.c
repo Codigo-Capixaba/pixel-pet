@@ -220,6 +220,7 @@ int detector_musica(DetectorMusica *d, float pico) {
 }
 
 int pet_precisa_timer(const Pet *p) {
+    if (p->musica) return 1; /* de fone as notinhas estão sempre subindo */
     return !(p->est == E_PARADO || p->est == E_SENTADO || p->est == E_DORMINDO);
 }
 

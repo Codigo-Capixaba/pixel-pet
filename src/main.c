@@ -325,7 +325,7 @@ static void render(void) {
 
     desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt + oy, g_esc, esp);
 
-    if (p->est == E_OUVINDO || (fone && p->est == E_TRABALHANDO)) {
+    if (fone) {
         /* duas notinhas subindo, defasadas, uma de cada lado da cabeça */
         int s = (g_esc + 1) / 2;
         for (int k = 0; k < 2; k++) {
@@ -401,7 +401,6 @@ static int intervalo_desejado(void) {
 static void ligar_rapido(void) {
     int iv = intervalo_desejado();
     if (g_rapido == iv) return;
-    KillTimer(g_wnd, ID_LENTO);
     SetTimer(g_wnd, ID_RAPIDO, iv, NULL);
     g_rapido = iv;
 }
@@ -497,8 +496,9 @@ static void tick_rapido(void) {
     if (g_rapido) ligar_rapido();
 }
 
+/* Roda sempre (3–8 s, ou 1 s dormindo), mesmo com o timer rápido ligado: com música o rápido
+   não para, e é aqui que ele decide a próxima ação. A física fica com o rápido quando ligado. */
 static void tick_lento(void) {
-    KillTimer(g_wnd, ID_LENTO);
     LASTINPUTINFO li = { sizeof li, 0 };
     GetLastInputInfo(&li);
     int ocioso = GetTickCount() - li.dwTime > OCIOSO_MS;
@@ -506,18 +506,22 @@ static void tick_lento(void) {
     if (g_pet.est == E_DORMINDO) {
         g_fase_z++;
         if (!ocioso && !g_dormiu_manual) pet_acordar(&g_pet);
-        atualizar_janelas();
-        pet_tick(&g_pet, chao_atual(), &g_telas, rnd); /* janela embaixo sumiu: cai */
+        if (!g_rapido) {
+            atualizar_janelas();
+            pet_tick(&g_pet, chao_atual(), &g_telas, rnd); /* janela embaixo sumiu: cai */
+        }
     } else if (ocioso && !g_claude_ativo && !g_musica_ativa) {
         pet_dormir(&g_pet);
     } else {
-        atualizar_janelas();
-        pet_tick(&g_pet, chao_atual(), &g_telas, rnd); /* cai se a janela embaixo sumiu */
+        if (!g_rapido) {
+            atualizar_janelas();
+            pet_tick(&g_pet, chao_atual(), &g_telas, rnd); /* cai se a janela embaixo sumiu */
+        }
         pet_decidir(&g_pet, rnd);
     }
     render();
+    agendar_lento();
     if (pet_precisa_timer(&g_pet)) ligar_rapido();
-    else agendar_lento();
 }
 
 /* ---------- bandeja e menu ---------- */
@@ -752,6 +756,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     g_claude_ativo = -1;
     aplicar_sinal_claude();
     configurar_audio();
+    agendar_lento();
     ligar_rapido();
 
     HANDLE vigia = FindFirstChangeNotificationW(g_dir_ativo, FALSE,
