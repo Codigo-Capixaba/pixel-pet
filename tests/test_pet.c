@@ -1309,7 +1309,7 @@ static int tem_cor(const Bicho *b, char c) {
 
 /* todo bicho tem todas as poses, com quadros 20x16 e letras com cor */
 static void test_bichos(void) {
-    CHECK(N_BICHOS == 9);
+    CHECK(N_BICHOS == 10);
     for (int b = 0; b < N_BICHOS; b++)
         for (int f = 0; f < 2; f++)
             for (int p = 0; p < N_POSES; p++) {

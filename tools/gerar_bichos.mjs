@@ -47,38 +47,45 @@ function escalada(q, xe, xd) {
   });
 }
 
+// gato: o mesmo desenho serve pro cinza e pro laranja (que ganha listras 'T' por cima)
+const GATO_LADO = [
+  '....................', '....................', '.............D....D.', '.D..........DOD..DOD',
+  'DOD.........DOODDOOD', 'DOD.........DOOOOKOD', '.DOD........DOOOOOrD', '..DOD.......DOOOOOOD',
+  '...DODDDDDDDDOOOOOD.', '....DOOOOOOOOOOOOD..', '....DOOOOOOOOOOOOD..', '....DOOLLLLLLLOOOD..',
+  '....DDDDDDDDDDDDDD..', '', '', '',
+];
+const GATO_COSTAS = [
+  '....................', '......D......D......', '.....DOD....DOD.....', '.....DOODDDDOOD.....',
+  '.....DOOOOOOOOD.....', '.....DOOOOOOOOD.....', '......DOOOOOOD......', '.....DOOOOOOOOD.....',
+  '....DOOOOOOOOOOD....', '....DOOOOOOOOOOD....', '....DOOOOOOOOOOD....', '....DOOOOOOOOOOD....',
+  '....DDOOOOOOOODD....', '...DOD..DOD...DOD...', '...DD...DOD....DD...', '.........DD.........',
+];
+const GATO_FRENTE = [
+  '....................', '...D..........D.....', '..DOD........DOD....', '..DOOD......DOOD....',
+  '..DOOODDDDDDOOOD....', '..DOOOOOOOOOOOOD....', '..DOKKOOOOOOKKOD....', '..DOKWOOOOOOKWOD....',
+  'bbDOOOOOrrOOOOODbb..', '..DOOOOOOOOOOOOD...D', '...DOOLLLLLLOOD...DO', '..DOOLLLLLLLLOOD.DOD',
+  '..DOOLLLLLLLLOODDOD.', '..DOOOLLLLLLOOODOD..', '...DDOODDDDOODDD....', '....DDD....DDD......',
+];
+
+// pinta 'T' nos pontos [y, x] que ainda são corpo ('O')
+const listras = (linhas, pontos) => linhas.map((l, y) =>
+  [...l].map((c, x) => (c === 'O' && pontos.some(([py, px]) => py === y && px === x) ? 'T' : c)).join(''));
+
+function gato(id, nome, cores, riscos = { lado: [], costas: [], frente: [] }) {
+  return {
+    id, nome, olhos: [6, 7], olho: 'KW', pes: 14,
+    manual: {
+      ANDAR: { olhos: [5], cabeca: [12, 19], quadros: passada(listras(GATO_LADO, riscos.lado), [13, 14, 15], 4, 14) },
+      ESCALANDO: { olhos: [4], cabeca: [5, 14], quadros: escalada(listras(GATO_COSTAS, riscos.costas), 2, 15) },
+    },
+    cores,
+    px: listras(GATO_FRENTE, riscos.frente),
+  };
+}
+
 // olho: letras do olho; fechado: letra da pálpebra; pes: 1ª linha dos pés; passo 'onda' = sem pé
 const BICHOS = [
-  {
-    id: 'GATO', nome: 'Gato', olhos: [6, 7], olho: 'KW', pes: 14,
-    manual: {
-      ANDAR: {
-        olhos: [5], cabeca: [12, 19],
-        quadros: passada([
-          '....................', '....................', '.............D....D.', '.D..........DOD..DOD',
-          'DOD.........DOODDOOD', 'DOD.........DOOOOKOD', '.DOD........DOOOOOrD', '..DOD.......DOOOOOOD',
-          '...DODDDDDDDDOOOOOD.', '....DOOOOOOOOOOOOD..', '....DOOOOOOOOOOOOD..', '....DOOLLLLLLLOOOD..',
-          '....DDDDDDDDDDDDDD..', '', '', '',
-        ], [13, 14, 15], 4, 14),
-      },
-      ESCALANDO: {
-        olhos: [4], cabeca: [5, 14],
-        quadros: escalada([
-          '....................', '......D......D......', '.....DOD....DOD.....', '.....DOODDDDOOD.....',
-          '.....DOOOOOOOOD.....', '.....DOOOOOOOOD.....', '......DOOOOOOD......', '.....DOOOOOOOOD.....',
-          '....DOOOOOOOOOOD....', '....DOOOOOOOOOOD....', '....DOOOOOOOOOOD....', '....DOOOOOOOOOOD....',
-          '....DDOOOOOOOODD....', '...DOD..DOD...DOD...', '...DD...DOD....DD...', '.........DD.........',
-        ], 2, 15),
-      },
-    },
-    cores: { O: 0x7C8190, D: 0x3A3D48, L: 0xDCDFE6, K: 0x1E1E24, W: 0xFFFFFF, r: 0xF29BB5, b: 0xB8BCC6 },
-    px: [
-      '....................', '...D..........D.....', '..DOD........DOD....', '..DOOD......DOOD....',
-      '..DOOODDDDDDOOOD....', '..DOOOOOOOOOOOOD....', '..DOKKOOOOOOKKOD....', '..DOKWOOOOOOKWOD....',
-      'bbDOOOOOrrOOOOODbb..', '..DOOOOOOOOOOOOD...D', '...DOOLLLLLLOOD...DO', '..DOOLLLLLLLLOOD.DOD',
-      '..DOOLLLLLLLLOODDOD.', '..DOOOLLLLLLOOODOD..', '...DDOODDDDOODDD....', '....DDD....DDD......',
-    ],
-  },
+  gato('GATO', 'Gato', { O: 0x7C8190, D: 0x3A3D48, L: 0xDCDFE6, K: 0x1E1E24, W: 0xFFFFFF, r: 0xF29BB5, b: 0xB8BCC6 }),
   {
     id: 'SAPO', nome: 'Sapo', olhos: [4, 5], olho: 'K', pes: 14,
     manual: {
@@ -217,6 +224,15 @@ const BICHOS = [
       '........VVVV........', '........VVVV........', '.........VV.........', '.........VV.........'
     ],
   },
+  // no fim da lista: o config.ini guarda o índice, então quem já escolheu um bicho não muda
+  gato('GATO_LARANJA', 'Gatinho laranja',
+    { O: 0xF29A3E, D: 0x7A3A12, T: 0xC4621C, L: 0xFFE9CF, K: 0x2B1A0E, W: 0xFFFFFF, r: 0xF29BB5, b: 0xF5D7B0 },
+    {
+      // listras de malhado: costas e rabo de lado; faixas nas costas de quem escala; "M" na testa
+      lado: [[9, 6], [10, 6], [9, 9], [10, 9], [9, 12], [5, 1], [7, 3]],
+      costas: [[4, 9], [4, 10], [5, 9], [5, 10], [8, 5], [8, 14], [10, 5], [10, 14], [14, 9]],
+      frente: [[5, 6], [5, 8], [5, 9], [5, 11], [12, 3], [12, 14], [11, 18], [13, 16]],
+    }),
 ];
 
 const POSES = ['PARADO', 'ANDAR', 'SENTADO', 'DORMINDO', 'PEGO', 'CAINDO', 'POUSO', 'PULO',

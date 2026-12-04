@@ -10,11 +10,13 @@ notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca
 Todas as poses, com e sem fone, a bola e a plataforma: [docs/variantes.png](docs/variantes.png).
 
 Além do original, dá pra trocar o bicho pelo menu **Bichinho**: gato, sapo, fantasminha, pinguim,
-robozinho, gotinha, o Chico (cachorro salsicha) e o Gemini (estrelinha). Todos fazem as mesmas coisas; as poses de cada um:
+robozinho, gotinha, o Chico (cachorro salsicha), o Gemini (estrelinha) e o gatinho laranja (malhado).
+Todos fazem as mesmas coisas; as poses de cada um:
 [gato](docs/variantes-gato.png), [sapo](docs/variantes-sapo.png),
 [fantasminha](docs/variantes-fantasminha.png), [pinguim](docs/variantes-pinguim.png),
 [robozinho](docs/variantes-robozinho.png), [gotinha](docs/variantes-gotinha.png),
-[Chico](docs/variantes-chico.png), [Gemini](docs/variantes-gemini.png).
+[Chico](docs/variantes-chico.png), [Gemini](docs/variantes-gemini.png),
+[gatinho laranja](docs/variantes-gato-laranja.png).
 
 > **Projeto de fã, não oficial.** Inspirado no mascote do Claude Code, mas com personagem e sprites
 > desenhados do zero. Não é afiliado, patrocinado nem endossado pela Anthropic. "Claude" e
