@@ -1,4 +1,4 @@
-param([ValidateSet('app', 'test')] [string]$Alvo = 'app')
+param([ValidateSet('app', 'test', 'install')] [string]$Alvo = 'app')
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -25,7 +25,18 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & .\gerar_icone.exe src/pet.ico
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-& $zig cc @comum -s src/main.c src/pet.c src/pet.rc -o claude-pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -lole32 '-Wl,--subsystem,windows'
+& $zig cc @comum -s src/main.c src/pet.c src/pet.rc -o pixel-pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -lole32 '-Wl,--subsystem,windows'
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-$kb = [math]::Round((Get-Item claude-pet.exe).Length / 1KB, 1)
-"claude-pet.exe: $kb KB"
+$kb = [math]::Round((Get-Item pixel-pet.exe).Length / 1KB, 1)
+"pixel-pet.exe: $kb KB"
+
+if ($Alvo -eq 'install') {
+    # Mesmo caminho dos hooks do README; o exe em uso fica travado, então o pet é fechado antes.
+    $destino = "$env:USERPROFILE\tools\pixel-pet"
+    Get-Process pixel-pet, claude-pet -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Milliseconds 300
+    New-Item -ItemType Directory -Force $destino | Out-Null
+    Copy-Item pixel-pet.exe "$destino\pixel-pet.exe" -Force
+    Start-Process "$destino\pixel-pet.exe"
+    "instalado em $destino\pixel-pet.exe"
+}

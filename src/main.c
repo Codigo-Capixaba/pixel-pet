@@ -113,7 +113,10 @@ static unsigned cor(char c) {
 static void montar_caminhos(void) {
     WCHAR base[MAX_PATH];
     if (!GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH)) lstrcpyW(base, L".");
-    wsprintfW(g_dir_cfg, L"%s\\claude-pet", base);
+    WCHAR antigo[MAX_PATH];
+    wsprintfW(g_dir_cfg, L"%s\\pixel-pet", base);
+    wsprintfW(antigo, L"%s\\claude-pet", base);
+    MoveFileW(antigo, g_dir_cfg); /* leva a config do nome antigo; falha à toa se já migrou */
     wsprintfW(g_ini, L"%s\\config.ini", g_dir_cfg);
     wsprintfW(g_dir_ativo, L"%s\\ativo", g_dir_cfg);
     CreateDirectoryW(g_dir_cfg, NULL);
@@ -147,7 +150,7 @@ static void salvar_config(void) {
     WritePrivateProfileStringW(L"pet", L"dormir_sozinho", g_dormir_sozinho ? L"1" : L"0", g_ini);
 }
 
-/* ---------- modo hook: claude-pet.exe --hook start|stop (stdin = JSON do Claude Code) ---------- */
+/* ---------- modo hook: pixel-pet.exe --hook start|stop (stdin = JSON do Claude Code) ---------- */
 
 static int extrair_session_id(const char *json, WCHAR *out, int max) {
     const char *p = strstr(json, "\"session_id\"");
@@ -390,7 +393,7 @@ static void sincronizar_plataformas(void) {
         int quer = escada_visivel(e, i) && g_plat_px;
         if (quer && !g_wplat[i]) {
             g_wplat[i] = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-                                         L"claude-pet-plat", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL,
+                                         L"pixel-pet-plat", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL,
                                          GetModuleHandleW(NULL), NULL);
             if (!g_wplat[i]) continue;
             POINT pos = { e->r[i].l, e->r[i].t }, zero = { 0, 0 };
@@ -783,7 +786,7 @@ static void adicionar_bandeja(void) {
     g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     g_nid.uCallbackMessage = WM_BANDEJA;
     if (!g_nid.hIcon) g_nid.hIcon = criar_icone();
-    lstrcpyW(g_nid.szTip, L"Pet do Claude");
+    lstrcpyW(g_nid.szTip, L"Pixel Pet");
     Shell_NotifyIconW(NIM_ADD, &g_nid);
 }
 
@@ -811,7 +814,7 @@ static void soltar_bola_perto_do_pet(void) {
 static void mostrar_bola(int sim) {
     if (sim && !g_wbola) {
         g_wbola = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-                                  L"claude-pet-bola", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL,
+                                  L"pixel-pet-bola", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL,
                                   GetModuleHandleW(NULL), NULL);
         if (!g_wbola) return;
         bola_init(&g_bola, BOLA_T * g_esc, 0, 0);
@@ -1072,7 +1075,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     /* qualquer "--hook ..." termina aqui: nunca abrir o pet a partir de um hook */
     if (strncmp(cmd, "--hook", 6) == 0 && (cmd[6] == 0 || cmd[6] == ' ')) return modo_hook(cmd + 6);
 
-    HANDLE mutex = CreateMutexW(NULL, TRUE, L"Local\\claude-pet");
+    HANDLE mutex = CreateMutexW(NULL, TRUE, L"Local\\pixel-pet");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1086,15 +1089,15 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     wc.lpfnWndProc = wndproc;
     wc.hInstance = inst;
     wc.hCursor = LoadCursorW(NULL, IDC_HAND);
-    wc.lpszClassName = L"claude-pet";
+    wc.lpszClassName = L"pixel-pet";
     RegisterClassW(&wc);
-    wc.lpszClassName = L"claude-pet-bola";
+    wc.lpszClassName = L"pixel-pet-bola";
     RegisterClassW(&wc);
-    wc.lpszClassName = L"claude-pet-plat";
+    wc.lpszClassName = L"pixel-pet-plat";
     RegisterClassW(&wc);
-    wc.lpszClassName = L"claude-pet";
+    wc.lpszClassName = L"pixel-pet";
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-                            wc.lpszClassName, L"Pet do Claude", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
+                            wc.lpszClassName, L"Pixel Pet", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
     g_msg_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
 
     pet_init(&g_pet, SPR_W, SPR_H, 0, 0);

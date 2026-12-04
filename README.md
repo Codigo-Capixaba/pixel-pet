@@ -53,7 +53,7 @@ sem dependência:
 
 ## Baixar pronto
 
-Pegue o `claude-pet.exe` da [última release](https://github.com/Codigo-Capixaba/pixel-pet/releases/latest)
+Pegue o `pixel-pet.exe` da [última release](https://github.com/Codigo-Capixaba/pixel-pet/releases/latest)
 e rode. Não precisa instalar nada: é um arquivo só, Windows 10 ou 11 de 64 bits.
 
 O exe não é assinado, então na primeira vez o Windows pode mostrar "O Windows protegeu o
@@ -70,9 +70,10 @@ do código, como abaixo; a release é gerada pelo GitHub Actions a partir da tag
 
 ```powershell
 winget install -e --id zig.zig
-.\build.ps1          # gera claude-pet.exe
+.\build.ps1          # gera pixel-pet.exe
 .\build.ps1 test     # roda os testes da lógica
-.\claude-pet.exe
+.\pixel-pet.exe
+.\build.ps1 install  # compila, copia pra %USERPROFILE%\tools\pixel-pet e reinicia o pet
 ```
 
 Ele aparece caindo do topo da tela onde está o mouse. Só uma instância roda por vez.
@@ -89,23 +90,23 @@ Clique com o botão direito no bicho ou no ícone dele na bandeja do sistema:
   O sorteio só escolhe entre as ligadas; desligando tudo, ele fica parado ou sentado.
 - **Fechar**
 
-As escolhas ficam em `%LOCALAPPDATA%\claude-pet\config.ini`.
+As escolhas ficam em `%LOCALAPPDATA%\pixel-pet\config.ini`.
 
 O menu segue o tema do Windows (escuro ou claro) e troca junto quando você muda o tema.
 
 ## Integração com o Claude Code
 
 O próprio executável funciona como hook do Claude Code. Cada sessão marca o início e o fim do
-trabalho em `%LOCALAPPDATA%\claude-pet\ativo\`, e o pet vigia essa pasta pelo Windows, sem
-polling. Adicione ao seu `~/.claude/settings.json`, trocando o caminho pelo de onde está o seu
-`claude-pet.exe`:
+trabalho em `%LOCALAPPDATA%\pixel-pet\ativo\`, e o pet vigia essa pasta pelo Windows, sem
+polling. Adicione ao seu `~/.claude/settings.json`, trocando `<voce>` pelo seu usuário (é onde o
+`.\build.ps1 install` coloca o exe; se usar outro lugar, troque o caminho):
 
 ```json
 "hooks": {
-  "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "C:/caminho/claude-pet.exe --hook start" }] }],
-  "PreToolUse":       [{ "matcher": "*", "hooks": [{ "type": "command", "command": "C:/caminho/claude-pet.exe --hook start" }] }],
-  "Stop":             [{ "hooks": [{ "type": "command", "command": "C:/caminho/claude-pet.exe --hook stop" }] }],
-  "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "C:/caminho/claude-pet.exe --hook stop" }] }]
+  "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook start" }] }],
+  "PreToolUse":       [{ "matcher": "*", "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook start" }] }],
+  "Stop":             [{ "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook stop" }] }],
+  "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook stop" }] }]
 }
 ```
 

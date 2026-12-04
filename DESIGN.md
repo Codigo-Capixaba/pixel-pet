@@ -1,4 +1,4 @@
-# Pet do Claude — desenho
+# Pixel Pet — desenho
 
 ## Intenção
 Bichinho de desktop (gênero Desktop Goose, personagem próprio) em pixel art laranja inspirado no
@@ -28,7 +28,7 @@ leve possível em RAM e CPU**.
 - **Botão direito / ícone na bandeja:** enquanto o pet roda, fica um ícone (o próprio bicho) na área de
   notificação. O menu tem: Dormir/Acordar, Chamar aqui (volta pro meio da tela), Tamanho
   (P/M/G), Reagir ao Claude Code (liga/desliga) e Fechar. Config salva em
-  `%LOCALAPPDATA%\claude-pet\config.ini`.
+  `%LOCALAPPDATA%\pixel-pet\config.ini`.
 - Fora dos pixels do bicho, o clique passa para as janelas de trás.
 
 ## Abordagens consideradas
@@ -48,9 +48,9 @@ leve possível em RAM e CPU**.
   (`Shell_NotifyIcon`) gerado do sprite em runtime; o ícone do exe sai do mesmo sprite
   (`tools/gerar_icone.c` gera o `.ico` no build).
 - Uma instância só (mutex nomeado).
-- Sinal "Claude trabalhando": hooks do Claude Code chamam o próprio exe (`claude-pet.exe --hook
+- Sinal "Claude trabalhando": hooks do Claude Code chamam o próprio exe (`pixel-pet.exe --hook
   start|stop`, ~10 ms). `UserPromptSubmit` e `PreToolUse` criam/renovam
-  `%LOCALAPPDATA%\claude-pet\ativo\<session_id>`; `Stop` e `SessionEnd` apagam. O pet vigia a pasta
+  `%LOCALAPPDATA%\pixel-pet\ativo\<session_id>`; `Stop` e `SessionEnd` apagam. O pet vigia a pasta
   com `FindFirstChangeNotification` (sem polling) e ignora arquivo parado há mais de 15 min (sessão
   interrompida com Esc). O arquivo guarda o PID do `claude.exe` dono da sessão: se o processo
   morreu (chat fechado no meio do turno), o pet apaga o arquivo na hora.
