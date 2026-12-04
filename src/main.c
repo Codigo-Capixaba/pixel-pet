@@ -788,6 +788,7 @@ static void tick_rapido(void) {
         g_pet.ticks++;
     } else if (passo_pet) {
         Estado antes = g_pet.est;
+        pet_ver_tabua(&g_pet, &g_uplat);
         pet_tick(&g_pet, chao_atual(), &g_telas, rnd);
         if ((antes == E_CAINDO || antes == E_SALTO) && !no_ar()) atualizar_janelas();
         if (g_wbola) pet_com_bola(&g_pet, &g_bola, &g_telas, rnd);
@@ -801,6 +802,7 @@ static void tick_rapido(void) {
 /* com o timer rápido desligado, ninguém percebe a janela de baixo sumir */
 static void checar_chao(void) {
     atualizar_janelas();
+    pet_ver_tabua(&g_pet, &g_uplat);
     pet_tick(&g_pet, chao_atual(), &g_telas, rnd);
     if (g_wbola && g_bola.est == BOLA_PARADA) bola_tick(&g_bola, chao_bola(), &g_telas);
 }
@@ -821,6 +823,7 @@ static void tick_lento(void) {
         pet_dormir(&g_pet);
     } else {
         if (!g_rapido) checar_chao();
+        pet_ver_tabua(&g_pet, &g_uplat);
         pet_decidir(&g_pet, &g_telas, rnd);
     }
     render();
@@ -1102,7 +1105,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (g_mouse.na_uplat >= 0) {
                 if (passou) g_mouse.arrastando = 1;
                 if (g_mouse.arrastando) {
-                    plat_mover(&g_uplat, g_mouse.na_uplat, c.x - g_mouse.off.x, c.y - g_mouse.off.y, &g_telas, &g_pet);
+                    float vx, vy;
+                    registrar_amostra(c);
+                    velocidade_soltura(&vx, &vy);
+                    plat_mover(&g_uplat, g_mouse.na_uplat, c.x - g_mouse.off.x, c.y - g_mouse.off.y, &g_telas, &g_pet, vx, vy);
+                    if (no_ar()) ligar_rapido();
                     render();
                 }
                 return 0;

@@ -35,6 +35,7 @@ typedef struct {
     int plataformas; /* ligadas no menu */
     int andar, escalar, dancar; /* ações ligadas no menu (pet_init liga) */
     int sono_pendente; /* mandaram dormir lá no alto: dorme ao pousar */
+    int na_tabua; Ret tabua; /* em cima de plataforma do usuário: não sai dela andando nem escala */
     Escada escada;
 } Pet;
 
@@ -87,9 +88,12 @@ typedef struct {
 } PlatUsuario;
 int  plat_criar(PlatUsuario *u, int cx, int cy, const Pet *p, const Telas *t); /* devolve o slot; cheio = troca a mais antiga */
 void plat_remover(PlatUsuario *u, int i);
-void plat_mover(PlatUsuario *u, int i, int l, int topo, const Telas *t, Pet *p); /* pet em cima vai junto */
+/* pet em cima vai junto; puxão rápido (vx,vy da tábua em px/tick) tira a tábua de baixo e ele cai */
+#define PUXAO_RAPIDO 1.0f /* fração da largura do pet por tick */
+void plat_mover(PlatUsuario *u, int i, int l, int topo, const Telas *t, Pet *p, float vx, float vy);
 int  plat_vivas(const PlatUsuario *u, Ret *out);
 int  pet_em_cima(const Pet *p, const Ret *r);
+void pet_ver_tabua(Pet *p, const PlatUsuario *u); /* antes de pet_tick e pet_decidir */
 
 /* tábua clicada racha em pedaços que caem, pousam, esperam e somem com fade */
 #define MAX_CACOS 25

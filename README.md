@@ -46,8 +46,9 @@ robozinho, gotinha e o Chico (cachorro salsicha). Todos fazem as mesmas coisas; 
   some, e ele cai. Clicar numa tábua quebra ela em pedaços que caem até bater em algo e somem (se ele
   estiver nela, cai). Desliga pelo menu.
 - **Sua plataforma:** "Criar plataforma" no menu põe uma tábua embaixo do mouse (até 4; a quinta
-  substitui a mais antiga). Segure e arraste pra mover, e se o pet estiver em cima ele vai junto.
-  Um clique quebra a tábua em pedaços. Coloque o pet lá pegando e soltando ele em cima.
+  substitui a mais antiga). Segure e arraste pra mover, e se o pet estiver em cima ele vai junto;
+  num puxão bem rápido (de lado ou pra baixo) a tábua escapa e ele cai. Em cima dela ele anda de
+  ponta a ponta sem cair nem escalar, e não puxa a escada de plataformas. Um clique quebra a tábua em pedaços. Coloque o pet lá pegando e soltando ele em cima.
 - **Clique passa através:** fora dos pixels do bicho, o clique vai pra janela de trás.
 
 ## Leve de verdade

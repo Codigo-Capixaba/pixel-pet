@@ -236,10 +236,32 @@ int pet_em_cima(const Pet *p, const Ret *r) {
     return p->est != E_CAINDO && p->est != E_SALTO && p->est != E_PEGO && (int)p->y + p->h == r->t && cobre_x(r, cx);
 }
 
-void plat_mover(PlatUsuario *u, int i, int l, int topo, const Telas *t, Pet *p) {
+void pet_ver_tabua(Pet *p, const PlatUsuario *u) {
+    p->na_tabua = 0;
+    for (int i = 0; i < MAX_PLAT_USUARIO && !p->na_tabua; i++)
+        if (u->viva[i] && pet_em_cima(p, &u->r[i])) { p->na_tabua = 1; p->tabua = u->r[i]; }
+}
+
+/* andando pra fora da tábua; já pendurado na ponta ainda pode voltar pro meio */
+static int sai_da_tabua(const Pet *p, float dx) {
+    if (!p->na_tabua) return 0;
+    float nx = p->x + dx;
+    return (dx < 0 && nx < p->tabua.l) || (dx > 0 && nx + p->w > p->tabua.r);
+}
+
+void plat_mover(PlatUsuario *u, int i, int l, int topo, const Telas *t, Pet *p, float vx, float vy) {
     if (i < 0 || i >= MAX_PLAT_USUARIO || !u->viva[i]) return;
     Ret antes = u->r[i];
     int levar = pet_em_cima(p, &antes);
+    /* pra cima a tábua empurra ele; de lado ou pra baixo, rápido demais, ela escapa */
+    float limite = PUXAO_RAPIDO * p->w;
+    if (levar && (vx > limite || vx < -limite || vy > limite)) {
+        levar = 0;
+        p->sono_pendente = 0;
+        p->vx = vx * 0.3f; /* o atrito ainda arrasta um pouco */
+        p->vy = 0;
+        mudar(p, E_CAINDO, 0);
+    }
     u->r[i] = plat_na_tela(l, topo, antes.r - antes.l, antes.b - antes.t, p->h, t);
     if (levar) {
         p->x += (float)(u->r[i].l - antes.l);
@@ -378,7 +400,8 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
 
     switch (p->est) {
     case E_ANDANDO:
-        if (cabe(t, p->x + p->dir * VEL_ANDAR, p->w, (int)p->y + p->h - 1)) p->x += p->dir * VEL_ANDAR;
+        if (sai_da_tabua(p, p->dir * VEL_ANDAR)) p->dir = -p->dir;
+        else if (cabe(t, p->x + p->dir * VEL_ANDAR, p->w, (int)p->y + p->h - 1)) p->x += p->dir * VEL_ANDAR;
         /* parede (sem tela ao lado, ou chão de lá mais alto): às vezes escala, senão vira */
         else if (p->escalar && rnd() % 100 < CHANCE_ESCALAR) { mudar(p, E_ESCALANDO, 60 + (int)(rnd() % 200)); break; }
         else p->dir = -p->dir;
@@ -418,7 +441,7 @@ void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
     unsigned peso[N_ACOES] = {
         [BOLA] = p->bola ? 2 : 0,
         [ANDAR] = p->andar ? 2 : 0,
-        [PLAT] = p->plataformas && !p->trabalhando ? 1 : 0,
+        [PLAT] = p->plataformas && !p->trabalhando && !p->na_tabua ? 1 : 0,
         [DANCAR] = p->musica && p->dancar ? 1 : 0,
     };
     unsigned soma = 0;
@@ -596,6 +619,6 @@ void pet_com_bola(Pet *p, Bola *b, const Telas *t, unsigned (*rnd)(void)) {
         return;
     }
     if (dx > -2 && dx < 2) return; /* bola no ar bem em cima: espera cair */
-    if (cabe(t, p->x + p->dir * VEL_CORRER, p->w, pes - 1)) p->x += p->dir * VEL_CORRER;
+    if (!sai_da_tabua(p, p->dir * VEL_CORRER) && cabe(t, p->x + p->dir * VEL_CORRER, p->w, pes - 1)) p->x += p->dir * VEL_CORRER;
     else desistir(p);
 }

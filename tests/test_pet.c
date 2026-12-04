@@ -1093,6 +1093,63 @@ static void test_plat_usuario(void) {
     CHECK(plat_vivas(&u, v) == 3);
 }
 
+static void test_tabua_prende_o_pet(void) {
+    PlatUsuario u = { 0 };
+    Pet p = novo(500, 100);
+    int i = plat_criar(&u, 960, 500, &p, &UMA); /* tábua 880..1040, topo 500 */
+    p.x = 900; p.y = 500 - 64;
+    p.est = E_ANDANDO; p.duracao = 1000; p.dir = -1;
+    rnd_fixo(0); /* escalaria sempre, se pudesse */
+    int virou = 0;
+    for (int k = 0; k < 200; k++) {
+        pet_ver_tabua(&p, &u);
+        int d = p.dir;
+        pet_tick(&p, 500, &UMA, rnd_seq);
+        virou += p.dir != d;
+        CHECK(p.est == E_ANDANDO);
+        CHECK(p.x >= 880 && p.x + p.w <= 1040);
+    }
+    CHECK(virou >= 2);
+
+    /* lá em cima não puxa a escada de plataformas */
+    p.est = E_PARADO; p.plataformas = 1; p.bola = 0; p.musica = 0;
+    pet_ver_tabua(&p, &u);
+    for (unsigned r = 0; r < 8; r++) {
+        rnd_vals(r, 0, 0);
+        p.est = E_PARADO;
+        pet_decidir(&p, &UMA, rnd_seq);
+        CHECK(!p.escada.ativa);
+    }
+
+    /* tábua quebrou: volta a ser pet normal */
+    plat_remover(&u, i);
+    pet_ver_tabua(&p, &u);
+    CHECK(!p.na_tabua);
+}
+
+static void test_puxao_rapido_derruba(void) {
+    PlatUsuario u = { 0 };
+    Pet p = novo(500, 100);
+    int i = plat_criar(&u, 960, 500, &p, &UMA);
+    p.x = 920; p.y = 500 - 64; p.est = E_PARADO;
+
+    /* devagar leva junto */
+    plat_mover(&u, i, 890, 500, &UMA, &p, 70, 0);
+    CHECK(p.est == E_PARADO && (int)p.x == 930);
+
+    /* puxão de lado: a tábua sai, ele fica e cai com um pouco do embalo */
+    plat_mover(&u, i, 1300, 500, &UMA, &p, 90, 0);
+    CHECK(p.est == E_CAINDO && (int)p.x == 930 && p.vx > 0);
+
+    /* puxão pra baixo também derruba; pra cima rápido ele vai junto */
+    p.x = 1340; p.y = 500 - 64; p.est = E_PARADO;
+    plat_mover(&u, i, 1300, 700, &UMA, &p, 0, 90);
+    CHECK(p.est == E_CAINDO && (int)p.y + p.h == 500);
+    p.y = 700 - 64; p.est = E_PARADO;
+    plat_mover(&u, i, 1300, 300, &UMA, &p, 0, -90);
+    CHECK(p.est == E_PARADO && (int)p.y + p.h == 300);
+}
+
 static void test_plat_usuario_vira_chao(void) {
     Pet p = novo(500, 100);
     PlatUsuario u = { 0 };
@@ -1110,7 +1167,7 @@ static void test_plat_usuario_leva_o_pet(void) {
     p.est = E_ANDANDO;
     CHECK(pet_em_cima(&p, &u.r[i]));
 
-    plat_mover(&u, i, 1000, 300, &UMA, &p);
+    plat_mover(&u, i, 1000, 300, &UMA, &p, 0, 0);
     CHECK(u.r[i].l == 1000 && u.r[i].t == 300);
     CHECK((int)p.y + p.h == 300);
     CHECK((int)p.x == 500 + (1000 - 460));
@@ -1118,18 +1175,18 @@ static void test_plat_usuario_leva_o_pet(void) {
     /* sem o pet em cima, só a tábua anda */
     p.x = 100;
     float y0 = p.y;
-    plat_mover(&u, i, 1200, 400, &UMA, &p);
+    plat_mover(&u, i, 1200, 400, &UMA, &p, 0, 0);
     CHECK((int)p.x == 100 && p.y == y0);
 
     /* destino fora da tela é preso */
-    plat_mover(&u, i, -50, -50, &UMA, &p);
+    plat_mover(&u, i, -50, -50, &UMA, &p, 0, 0);
     CHECK(u.r[i].l == 0 && u.r[i].t == 64);
 
     /* elevador até a borda: tábua presa na tela, pet inteiro dentro dela e ainda em cima */
-    plat_mover(&u, i, 1000, 500, &UMA, &p);
+    plat_mover(&u, i, 1000, 500, &UMA, &p, 0, 0);
     p.x = 1110;
     p.y = 500 - 64;
-    plat_mover(&u, i, 1900, 500, &UMA, &p);
+    plat_mover(&u, i, 1900, 500, &UMA, &p, 0, 0);
     CHECK(u.r[i].l == 1760);
     CHECK(p.x + p.w <= 1920);
     CHECK(pet_em_cima(&p, &u.r[i]));
@@ -1317,6 +1374,8 @@ int main(void) {
     test_clique();
     test_trabalhando();
     test_plat_usuario();
+    test_tabua_prende_o_pet();
+    test_puxao_rapido_derruba();
     test_plat_usuario_vira_chao();
     test_plat_usuario_leva_o_pet();
     test_cacos_quebrar();

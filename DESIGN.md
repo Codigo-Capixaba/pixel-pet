@@ -15,7 +15,9 @@ leve possível em RAM e CPU**.
   [docs/superpowers/specs/2026-12-03-plataformas-design.md](docs/superpowers/specs/2026-12-03-plataformas-design.md).
 - **Plataformas do usuário:** "Criar plataforma" no menu; até 4 em slots fixos (`PlatUsuario`), a
   mais antiga é trocada. Mesma janela e sprite das tábuas da escada, mas arrastar move (com o pet junto
-  se ele estiver em cima) e só o clique quebra. Topo fica ao menos uma altura do pet abaixo do topo
+  se ele estiver em cima; acima de `PUXAO_RAPIDO` larguras do pet por tick, de lado ou pra baixo,
+  ele fica e cai) e só o clique quebra. Em cima de uma (`pet_ver_tabua`, antes de cada tick e
+  decisão) ele vira na ponta em vez de cair ou escalar, e a escada não é sorteada. Topo fica ao menos uma altura do pet abaixo do topo
   da tela. Somem ao mudar o tamanho. Spec:
   [docs/superpowers/specs/2026-12-04-plataforma-manual-design.md](docs/superpowers/specs/2026-12-04-plataforma-manual-design.md).
 - **Tábua quebrando:** só no clique (dele ou da escada), a tábua vira 5 pedaços (`Cacos`, pool de 25),
