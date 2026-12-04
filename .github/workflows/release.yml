@@ -26,7 +26,11 @@ jobs:
 
       - name: Build
         shell: pwsh
-        run: ./build.ps1
+        run: |
+          $versao = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'dev' }
+          ./build.ps1 -Versao $versao
+          # o app só instala a atualização se o hash bater
+          (Get-FileHash pixel-pet.exe -Algorithm SHA256).Hash.ToLower() | Set-Content pixel-pet.exe.sha256 -NoNewline -Encoding ascii
 
       - uses: actions/upload-artifact@v7
         with:
@@ -38,4 +42,4 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME pixel-pet.exe --title $env:GITHUB_REF_NAME --generate-notes
+        run: gh release create $env:GITHUB_REF_NAME pixel-pet.exe pixel-pet.exe.sha256 --title $env:GITHUB_REF_NAME --generate-notes

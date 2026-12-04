@@ -73,6 +73,11 @@ computador": clique em **Mais informações → Executar assim mesmo**. Quem pre
 do código, como abaixo; a release é gerada pelo GitHub Actions a partir da tag
 (`.github/workflows/release.yml`).
 
+**Atualiza sozinho.** O exe da release confere a última versão no GitHub 1 minuto depois de abrir e
+depois uma vez por dia. Achando uma nova, baixa, confere o SHA-256 publicado junto e, na próxima vez
+que o pet estiver parado, sentado ou dormindo, troca o próprio arquivo e reabre. A versão aparece no
+menu. Compilado na mão (`dev`) não se atualiza.
+
 ## Requisitos pra compilar
 
 - Windows 10 ou 11, 64 bits.
@@ -86,6 +91,7 @@ winget install -e --id zig.zig
 .\build.ps1 test     # roda os testes da lógica
 .\pixel-pet.exe
 .\build.ps1 install  # compila, copia pra %USERPROFILE%\tools\pixel-pet e reinicia o pet
+.\build.ps1 install -Versao v1.6.0  # grava a versão no exe; só assim ele se atualiza depois
 ```
 
 Ele aparece caindo do topo da tela onde está o mouse. Só uma instância roda por vez.
@@ -139,6 +145,7 @@ polling. Adicione ao seu `~/.claude/settings.json`, trocando `<voce>` pelo seu u
 | `src/pet.c`, `src/pet.h` | Lógica pura, sem Win32: estados, física, escolha de superfície, telas, detector de música |
 | `src/main.c` | Janela layered, render, timers, mouse, bandeja, hooks e leitura do pico de áudio |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
+| `src/versao.c`, `src/atualizar.c` | Versão gravada no build e atualização automática (WinHTTP, SHA-256, troca do exe) |
 | `tools/gerar_icone.c` | Gera o `.ico` do exe a partir do sprite, no build |
 | `tests/test_pet.c` | Testes da lógica (`.\build.ps1 test`) |
 

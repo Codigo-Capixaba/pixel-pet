@@ -12,6 +12,8 @@
 #include "pet.h"
 #include "sprites.h"
 #include "bichos.h"
+#include "versao.h"
+#include "atualizar.h"
 
 #ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 #define DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ((DPI_AWARENESS_CONTEXT)-4)
@@ -28,6 +30,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
 #define MAX_JANELAS     256
 
 static HWND g_wnd, g_wbola;
+static HANDLE g_mutex;
 static Pet g_pet;
 static Bola g_bola;
 static int g_usar_bola, g_usar_plat = 1, g_quadros;
@@ -809,10 +812,39 @@ static void checar_chao(void) {
 
 /* Roda sempre (3–8 s, ou 1 s dormindo), mesmo com o timer rápido ligado: com música o rápido
    não para, e é aqui que ele decide a próxima ação. A física fica com o rápido quando ligado. */
+/* o novo abre e entra caindo do topo, como em qualquer abertura */
+static void aplicar_atualizacao(void) {
+    const WCHAR *exe = atualizacao_trocar();
+    if (!exe) return;
+    salvar_config();
+    ReleaseMutex(g_mutex); /* o novo desiste se achar o mutex de pé */
+    CloseHandle(g_mutex);
+    STARTUPINFOW si = { .cb = sizeof si };
+    PROCESS_INFORMATION pi;
+    WCHAR cmd[MAX_PATH + 2];
+    wsprintfW(cmd, L"\"%s\"", exe);
+    if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        g_mutex = NULL;
+        DestroyWindow(g_wnd);
+        return;
+    }
+    atualizacao_desfazer();
+    g_mutex = CreateMutexW(NULL, TRUE, L"Local\\pixel-pet");
+}
+
 static void tick_lento(void) {
     LASTINPUTINFO li = { sizeof li, 0 };
     GetLastInputInfo(&li);
     int ocioso = GetTickCount() - li.dwTime > OCIOSO_MS;
+
+    /* troca silenciosa só com ele à toa e ninguém arrastando nada */
+    if (atualizacao_pronta() && !g_mouse.ativo
+        && (g_pet.est == E_PARADO || g_pet.est == E_SENTADO || g_pet.est == E_DORMINDO)) {
+        aplicar_atualizacao();
+        return;
+    }
 
     if (g_pet.est == E_DORMINDO) {
         if (++g_fase_z % 5 == 0) {
@@ -998,6 +1030,9 @@ static void abrir_menu(void) {
     AppendMenuW(acoes, MF_STRING | (g_reagir_musica ? MF_CHECKED : 0), IDM_MUSICA, L"Reagir a m\x00fasica");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)acoes, L"A\x00e7\x00f5" L"es autom\x00e1ticas");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    WCHAR versao[48];
+    wsprintfW(versao, L"Vers\x00e3o %S", VERSAO_ATUAL);
+    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, versao);
     AppendMenuW(m, MF_STRING, IDM_FECHAR, L"Fechar");
 
     POINT pt;
@@ -1216,7 +1251,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     /* qualquer "--hook ..." termina aqui: nunca abrir o pet a partir de um hook */
     if (strncmp(cmd, "--hook", 6) == 0 && (cmd[6] == 0 || cmd[6] == ' ')) return modo_hook(cmd + 6);
 
-    HANDLE mutex = CreateMutexW(NULL, TRUE, L"Local\\pixel-pet");
+    g_mutex = CreateMutexW(NULL, TRUE, L"Local\\pixel-pet");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1256,6 +1291,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     if (g_usar_bola) mostrar_bola(1);
     agendar_lento();
     ligar_rapido();
+    atualizacao_iniciar();
 
     HANDLE vigia = FindFirstChangeNotificationW(g_dir_ativo, FALSE,
                                                 FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
@@ -1271,7 +1307,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
         while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) {
                 if (n) FindCloseChangeNotification(vigia);
-                ReleaseMutex(mutex);
+                if (g_mutex) ReleaseMutex(g_mutex);
                 return 0;
             }
             TranslateMessage(&msg);

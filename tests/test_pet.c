@@ -3,6 +3,7 @@
 #include "../src/pet.h"
 #include "../src/sprites.h"
 #include "../src/bichos.h"
+#include "../src/versao.h"
 
 static int falhas, total;
 #define CHECK(cond) do { total++; if (!(cond)) { falhas++; \
@@ -1150,6 +1151,32 @@ static void test_puxao_rapido_derruba(void) {
     CHECK(p.est == E_PARADO && (int)p.y + p.h == 300);
 }
 
+static void test_versao(void) {
+    int v[3];
+    CHECK(versao_ler("v1.6.0", v) && v[0] == 1 && v[1] == 6 && v[2] == 0);
+    CHECK(!versao_ler("dev", v) && !versao_ler("1.6.0", v) && !versao_ler("v1.6", v) && !versao_ler("v1.6.0-rc", v));
+    CHECK(versao_mais_nova("v1.5.0", "v1.6.0"));
+    CHECK(versao_mais_nova("v1.9.9", "v1.10.0")); /* número, não texto */
+    CHECK(versao_mais_nova("v1.5.0", "v2.0.0"));
+    CHECK(!versao_mais_nova("v1.6.0", "v1.6.0"));
+    CHECK(!versao_mais_nova("v1.6.0", "v1.5.9"));
+    CHECK(!versao_mais_nova("dev", "v9.0.0")); /* build local nunca se atualiza */
+    CHECK(!versao_mais_nova("v1.5.0", "lixo"));
+    CHECK(strcmp(VERSAO_ATUAL, "dev") == 0);
+
+    char tag[32];
+    CHECK(json_tag("{\"url\":\"x\",\"tag_name\": \"v1.6.0\",\"name\":\"y\"}", tag, sizeof tag) && strcmp(tag, "v1.6.0") == 0);
+    CHECK(!json_tag("{\"name\":\"v1.6.0\"}", tag, sizeof tag));
+    CHECK(!json_tag("{\"tag_name\":\"vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\"}", tag, sizeof tag));
+
+    unsigned char h[32];
+    const char *ok = "\xEF\xBB\xBF  9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\r\n";
+    CHECK(sha_hex(ok, h) && h[0] == 0x9f && h[31] == 0x08);
+    CHECK(sha_hex("9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08", h));
+    CHECK(!sha_hex("9f86d0", h));
+    CHECK(!sha_hex("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08ff", h));
+}
+
 static void test_plat_usuario_vira_chao(void) {
     Pet p = novo(500, 100);
     PlatUsuario u = { 0 };
@@ -1374,6 +1401,7 @@ int main(void) {
     test_clique();
     test_trabalhando();
     test_plat_usuario();
+    test_versao();
     test_tabua_prende_o_pet();
     test_puxao_rapido_derruba();
     test_plat_usuario_vira_chao();

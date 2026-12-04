@@ -1,4 +1,8 @@
-param([ValidateSet('app', 'test', 'install')] [string]$Alvo = 'app')
+param(
+    [ValidateSet('app', 'test', 'install')] [string]$Alvo = 'app',
+    # tag da release (o workflow passa); 'dev' nunca se atualiza sozinho
+    [ValidatePattern('^(dev|v\d+\.\d+\.\d+)$')] [string]$Versao = 'dev'
+)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -13,7 +17,7 @@ if (-not $zig) { throw 'zig não encontrado: winget install -e --id zig.zig' }
 $comum = @('-O2', '-std=c11', '-Wall', '-Wextra', '-target', 'x86_64-windows-gnu')
 
 if ($Alvo -eq 'test') {
-    & $zig cc @comum tests/test_pet.c src/pet.c -o test_pet.exe
+    & $zig cc @comum tests/test_pet.c src/pet.c src/versao.c -o test_pet.exe
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     & .\test_pet.exe
     exit $LASTEXITCODE
@@ -25,10 +29,10 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & .\gerar_icone.exe src/pet.ico
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-& $zig cc @comum -s src/main.c src/pet.c src/pet.rc -o pixel-pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -lole32 '-Wl,--subsystem,windows'
+& $zig cc @comum -s "-DVERSAO=$Versao" src/main.c src/pet.c src/versao.c src/atualizar.c src/pet.rc -o pixel-pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -lole32 -lwinhttp -lbcrypt '-Wl,--subsystem,windows'
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $kb = [math]::Round((Get-Item pixel-pet.exe).Length / 1KB, 1)
-"pixel-pet.exe: $kb KB"
+"pixel-pet.exe ($Versao): $kb KB"
 
 if ($Alvo -eq 'install') {
     # Mesmo caminho dos hooks do README; o exe em uso fica travado, então o pet é fechado antes.

@@ -49,6 +49,13 @@ leve possível em RAM e CPU**.
   `src/bichos.h` (commitado; o build não roda Node). Cada bicho tem paleta própria; fone e notebook
   usam a `PALETA` global, por isso `P/p/G/g` são reservadas. Spec:
   [docs/superpowers/specs/2026-12-04-bichinhos-design.md](docs/superpowers/specs/2026-12-04-bichinhos-design.md).
+- **Atualização automática (silenciosa):** o build grava a tag (`-Versao`, padrão `dev`); só exe
+  com `vA.B.C` confere `releases/latest` numa thread (1 min após abrir, depois a cada 24 h). Versão
+  maior → baixa `pixel-pet.exe.sha256` e o exe, exige `MZ` e hash igual, grava `pixel-pet.exe.new`.
+  No tick lento, com o pet parado/sentado/dormindo e sem arrasto: renomeia o exe em uso pra `.old`
+  (Windows deixa renomear, não sobrescrever), põe o novo no lugar, solta o mutex, abre o novo e
+  fecha; falhou ao abrir → desfaz. O `.old` é apagado pela thread da próxima execução.
+  Release sem `.sha256` nunca é instalada.
 - Fora dos pixels do bicho, o clique passa para as janelas de trás.
 
 ## Abordagens consideradas
