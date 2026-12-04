@@ -18,7 +18,7 @@
 
 enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3 };
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
-       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_FECHAR };
+       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_FECHAR };
 #define WM_BANDEJA      (WM_APP + 1)
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
@@ -32,6 +32,10 @@ static Bola g_bola;
 static int g_usar_bola, g_usar_plat = 1, g_quadros;
 static int g_usar_andar = 1, g_usar_escalar = 1, g_usar_dancar = 1, g_dormir_sozinho = 1;
 static HWND g_wplat[MAX_PLAT];
+static PlatUsuario g_uplat;
+static HWND g_wuplat[MAX_PLAT_USUARIO];
+static Cacos g_cacos;
+static HWND g_wcaco[MAX_CACOS];
 static Telas g_telas;
 static Ret g_janelas[MAX_JANELAS];
 static int g_njanelas;
@@ -67,6 +71,7 @@ static WCHAR g_dir_cfg[MAX_PATH], g_ini[MAX_PATH], g_dir_ativo[MAX_PATH];
 #define N_AMOSTRAS 8
 static struct {
     int ativo, arrastando, n, na_bola; /* na_bola: o arrasto é da bola, não do pet */
+    int na_uplat; /* slot da plataforma do usuário sendo arrastada, -1 = nenhuma */
     POINT inicio, off;
     struct { POINT p; ULONGLONG t; } amostra[N_AMOSTRAS]; /* rastro recente do arrasto */
 } g_mouse;
@@ -298,9 +303,15 @@ static int indice_plataforma(HWND h) {
     return -1;
 }
 
+static int indice_plat_usuario(HWND h) {
+    for (int i = 0; i < MAX_PLAT_USUARIO; i++)
+        if (h && g_wuplat[i] == h) return i;
+    return -1;
+}
+
 static BOOL CALLBACK enum_janela(HWND h, LPARAM l) {
     (void)l;
-    if (h == g_wnd || h == g_wbola || indice_plataforma(h) >= 0 || !IsWindowVisible(h) || IsIconic(h)) return TRUE;
+    if (h == g_wnd || h == g_wbola || indice_plataforma(h) >= 0 || indice_plat_usuario(h) >= 0 || !IsWindowVisible(h) || IsIconic(h)) return TRUE;
     LONG ex = GetWindowLongW(h, GWL_EXSTYLE);
     if (ex & WS_EX_TRANSPARENT) return TRUE;
     if ((ex & WS_EX_TOOLWINDOW) && GetWindowTextLengthW(h) == 0) return TRUE;
@@ -320,11 +331,16 @@ static void atualizar_janelas(void) {
 }
 
 /* plataformas vivas na frente: estão acima de tudo na ordem z */
-static int chao_atual(void) {
-    static Ret sup[MAX_PLAT + MAX_JANELAS];
+static int chao_em(int x_centro, int y_pes) {
+    static Ret sup[MAX_PLAT + MAX_PLAT_USUARIO + MAX_JANELAS];
     int k = escada_vivas(&g_pet.escada, sup);
+    k += plat_vivas(&g_uplat, sup + k);
     memcpy(sup + k, g_janelas, (size_t)g_njanelas * sizeof *sup);
-    return superficie_abaixo((int)g_pet.x + g_pet.w / 2, (int)g_pet.y + g_pet.h, sup, k + g_njanelas, &g_telas);
+    return superficie_abaixo(x_centro, y_pes, sup, k + g_njanelas, &g_telas);
+}
+
+static int chao_atual(void) {
+    return chao_em((int)g_pet.x + g_pet.w / 2, (int)g_pet.y + g_pet.h);
 }
 
 static int chao_bola(void) {
@@ -386,26 +402,61 @@ static void desenhar_balao(int x_cabeca, int y_base) {
             if (x + i >= 0 && x + i < g_ww && y + j >= 0 && y + j < g_wh) g_px[(y + j) * g_ww + x + i] |= 0xFF000000u;
 }
 
-static void sincronizar_plataformas(void) {
-    const Escada *e = &g_pet.escada;
-    int w = PLAT_SW * g_esc, hh = PLAT_SH * g_esc;
-    for (int i = 0; i < MAX_PLAT; i++) {
-        int quer = escada_visivel(e, i) && g_plat_px;
-        if (quer && !g_wplat[i]) {
-            g_wplat[i] = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-                                         L"pixel-pet-plat", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL,
-                                         GetModuleHandleW(NULL), NULL);
-            if (!g_wplat[i]) continue;
-            POINT pos = { e->r[i].l, e->r[i].t }, zero = { 0, 0 };
-            SIZE tam = { w, hh };
-            BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-            UpdateLayeredWindow(g_wplat[i], NULL, &pos, &tam, g_plat_dc, &zero, 0, &bf, ULW_ALPHA);
-            ShowWindow(g_wplat[i], SW_SHOWNOACTIVATE);
-        } else if (!quer && g_wplat[i]) {
-            DestroyWindow(g_wplat[i]);
-            g_wplat[i] = NULL;
-        }
+/* cria, posiciona ou destrói a janela de uma tábua; todas usam a mesma DIB */
+static void sincronizar_tabua(HWND *wnd, int quer, const Ret *r) {
+    quer = quer && g_plat_px;
+    if (quer && !*wnd) {
+        *wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                               L"pixel-pet-plat", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+        if (!*wnd) return;
+        POINT pos = { r->l, r->t }, zero = { 0, 0 };
+        SIZE tam = { PLAT_SW * g_esc, PLAT_SH * g_esc };
+        BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+        UpdateLayeredWindow(*wnd, NULL, &pos, &tam, g_plat_dc, &zero, 0, &bf, ULW_ALPHA);
+        ShowWindow(*wnd, SW_SHOWNOACTIVATE);
+    } else if (quer) {
+        RECT atual;
+        GetWindowRect(*wnd, &atual);
+        if (atual.left != r->l || atual.top != r->t)
+            SetWindowPos(*wnd, NULL, r->l, r->t, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    } else if (*wnd) {
+        DestroyWindow(*wnd);
+        *wnd = NULL;
     }
+}
+
+/* cada pedaço é uma fatia da mesma DIB da tábua, lida com deslocamento na origem */
+static void render_cacos(void) {
+    for (int i = 0; i < MAX_CACOS; i++) {
+        const Caco *c = &g_cacos.c[i];
+        int alpha = caco_alpha(c);
+        if (!alpha || !g_plat_px) {
+            if (g_wcaco[i]) { DestroyWindow(g_wcaco[i]); g_wcaco[i] = NULL; }
+            continue;
+        }
+        if (!g_wcaco[i]) {
+            g_wcaco[i] = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                                         L"pixel-pet-plat", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+            if (!g_wcaco[i]) continue;
+            ShowWindow(g_wcaco[i], SW_SHOWNOACTIVATE);
+        }
+        POINT pos = { (LONG)c->x, (LONG)c->y }, src = { c->sx, 0 };
+        SIZE tam = { c->w, c->h };
+        BLENDFUNCTION bf = { AC_SRC_OVER, 0, (BYTE)alpha, AC_SRC_ALPHA };
+        UpdateLayeredWindow(g_wcaco[i], NULL, &pos, &tam, g_plat_dc, &src, 0, &bf, ULW_ALPHA);
+    }
+}
+
+static void quebrar_tabua(const Ret *r) {
+    cacos_quebrar(&g_cacos, r, g_esc, rnd);
+    render_cacos();
+}
+
+static void sincronizar_plataformas(void) {
+    for (int i = 0; i < MAX_PLAT; i++)
+        sincronizar_tabua(&g_wplat[i], escada_visivel(&g_pet.escada, i), &g_pet.escada.r[i]);
+    for (int i = 0; i < MAX_PLAT_USUARIO; i++)
+        sincronizar_tabua(&g_wuplat[i], g_uplat.viva[i], &g_uplat.r[i]);
 }
 
 static void render(void) {
@@ -527,6 +578,8 @@ static void criar_superficie_bola(void) {
 /* uma DIB só, desenhada uma vez: todas as plataformas são iguais */
 static void criar_superficie_plat(void) {
     int w = PLAT_SW * g_esc, h = PLAT_SH * g_esc;
+    g_cacos = (Cacos){ 0 }; /* a fatia de cada pedaço aponta pra DIB na escala antiga */
+    render_cacos();
     if (!g_plat_dc) g_plat_dc = CreateCompatibleDC(NULL);
     if (g_plat_dib) {
         SelectObject(g_plat_dc, g_plat_orig);
@@ -556,6 +609,9 @@ static void criar_superficie_plat(void) {
 
 static void criar_superficie(void) {
     escada_encerrar(&g_pet); /* escala nova: as plataformas teriam outro tamanho */
+    /* destruir a tábua com a captura dispara WM_CAPTURECHANGED no meio do sincronizar */
+    if (g_mouse.ativo && g_mouse.na_uplat >= 0) { g_mouse.ativo = 0; g_mouse.na_uplat = -1; }
+    g_uplat = (PlatUsuario){ 0 };
     sincronizar_plataformas();
     UINT dpi = GetDpiForWindow(g_wnd);
     if (!dpi) dpi = 96;
@@ -606,11 +662,11 @@ static void agendar_lento(void) {
 
 /* 30 fps só com o bicho (ou a bola) na mão ou no ar; o resto se vira com 10 fps. */
 static int intervalo_desejado(void) {
-    return no_ar() || g_pet.est == E_PEGO || bola_ativa() ? TICK_QUEDA_MS : TICK_MS;
+    return no_ar() || g_pet.est == E_PEGO || bola_ativa() || cacos_ativos(&g_cacos) ? TICK_QUEDA_MS : TICK_MS;
 }
 
 static int precisa_timer(void) {
-    return pet_precisa_timer(&g_pet) || bola_ativa();
+    return pet_precisa_timer(&g_pet) || bola_ativa() || cacos_ativos(&g_cacos);
 }
 
 static void ligar_rapido(void) {
@@ -702,6 +758,13 @@ static void tick_rapido(void) {
         int parada = g_bola.est == BOLA_PARADA;
         bola_tick(&g_bola, chao_bola(), &g_telas);
         if (!parada || g_bola.est != BOLA_PARADA) render_bola();
+    }
+    if (cacos_ativos(&g_cacos)) {
+        for (int i = 0; i < MAX_CACOS; i++) {
+            Caco *c = &g_cacos.c[i];
+            if (c->viva) caco_tick(c, chao_em((int)c->x + c->w / 2, (int)c->y + c->h), &g_telas);
+        }
+        render_cacos();
     }
     /* timer a 30 fps só por causa da bola: o pet segue no passo dele, de 10 fps */
     int passo_pet = g_rapido != TICK_QUEDA_MS || no_ar() || g_pet.est == E_PEGO || g_quadros % 3 == 0;
@@ -887,6 +950,7 @@ static void abrir_menu(void) {
     int dormindo = g_pet.est == E_DORMINDO;
     AppendMenuW(m, MF_STRING, IDM_DORMIR, dormindo ? L"Acordar" : L"Dormir");
     AppendMenuW(m, MF_STRING, IDM_CHAMAR, L"Chamar aqui");
+    AppendMenuW(m, MF_STRING, IDM_CRIAR_PLAT, L"Criar plataforma");
     AppendMenuW(tam, MF_STRING | (g_tamanho == 3 ? MF_CHECKED : 0), IDM_TAM_P, L"Pequeno");
     AppendMenuW(tam, MF_STRING | (g_tamanho == 4 ? MF_CHECKED : 0), IDM_TAM_M, L"M\x00e9" L"dio");
     AppendMenuW(tam, MF_STRING | (g_tamanho == 5 ? MF_CHECKED : 0), IDM_TAM_G, L"Grande");
@@ -920,6 +984,16 @@ static void abrir_menu(void) {
         else { KillTimer(g_wnd, ID_RAPIDO); g_rapido = 0; agendar_lento(); }
         break;
     case IDM_CHAMAR: chamar_aqui(); break;
+    case IDM_CRIAR_PLAT:
+        /* pela bandeja o cursor está na barra de tarefas: colada no chão a tábua não serviria */
+        if (tela_em(&g_telas, pt.x, pt.y) < 0) {
+            pt.x = (LONG)g_pet.x + g_pet.w / 2;
+            pt.y = (LONG)g_pet.y - g_pet.h;
+        }
+        plat_criar(&g_uplat, pt.x, pt.y, &g_pet, &g_telas);
+        render();
+        ligar_rapido();
+        break;
     case IDM_TAM_P: mudar_tamanho(3); break;
     case IDM_TAM_M: mudar_tamanho(4); break;
     case IDM_TAM_G: mudar_tamanho(5); break;
@@ -967,6 +1041,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return MA_NOACTIVATE;
     case WM_LBUTTONDOWN:
         if (indice_plataforma(h) >= 0) {
+            quebrar_tabua(&g_pet.escada.r[indice_plataforma(h)]);
             pet_plataforma_clicada(&g_pet, indice_plataforma(h));
             render();
             ligar_rapido();
@@ -978,6 +1053,12 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         g_mouse.arrastando = 0;
         g_mouse.n = 0;
         g_mouse.na_bola = h == g_wbola;
+        g_mouse.na_uplat = indice_plat_usuario(h);
+        if (g_mouse.na_uplat >= 0) {
+            g_mouse.off.x = g_mouse.inicio.x - g_uplat.r[g_mouse.na_uplat].l;
+            g_mouse.off.y = g_mouse.inicio.y - g_uplat.r[g_mouse.na_uplat].t;
+            return 0;
+        }
         g_mouse.off.x = g_mouse.inicio.x - (LONG)(g_mouse.na_bola ? g_bola.x : g_pet.x);
         g_mouse.off.y = g_mouse.inicio.y - (LONG)(g_mouse.na_bola ? g_bola.y : g_pet.y);
         return 0;
@@ -985,7 +1066,16 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (g_mouse.ativo) {
             POINT c;
             GetCursorPos(&c);
-            if (!g_mouse.arrastando && (abs(c.x - g_mouse.inicio.x) > 4 || abs(c.y - g_mouse.inicio.y) > 4)) {
+            int passou = abs(c.x - g_mouse.inicio.x) > 4 || abs(c.y - g_mouse.inicio.y) > 4;
+            if (g_mouse.na_uplat >= 0) {
+                if (passou) g_mouse.arrastando = 1;
+                if (g_mouse.arrastando) {
+                    plat_mover(&g_uplat, g_mouse.na_uplat, c.x - g_mouse.off.x, c.y - g_mouse.off.y, &g_telas, &g_pet);
+                    render();
+                }
+                return 0;
+            }
+            if (!g_mouse.arrastando && passou) {
                 g_mouse.arrastando = 1;
                 if (g_mouse.na_bola) bola_pegar(&g_bola);
                 else { g_dormiu_manual = 0; pet_pegar(&g_pet); }
@@ -1012,6 +1102,17 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             g_mouse.ativo = 0;
             g_mouse.arrastando = 0;
             if (m == WM_LBUTTONUP) ReleaseCapture();
+            if (g_mouse.na_uplat >= 0) {
+                /* clique sem arrastar quebra; se o pet estava em cima, o rápido faz ele cair */
+                if (!arrastou && m == WM_LBUTTONUP) {
+                    quebrar_tabua(&g_uplat.r[g_mouse.na_uplat]);
+                    plat_remover(&g_uplat, g_mouse.na_uplat);
+                }
+                g_mouse.na_uplat = -1;
+                render();
+                ligar_rapido();
+                return 0;
+            }
             float vx = 0, vy = 0;
             if (arrastou) {
                 velocidade_soltura(&vx, &vy);
@@ -1046,6 +1147,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (h != g_wnd) return 0; /* bola e plataformas seguem a escala do pet */
         criar_superficie();
         render();
+        ligar_rapido(); /* a tábua embaixo dele pode ter sumido */
         return 0;
     case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE:

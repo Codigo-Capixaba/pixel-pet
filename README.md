@@ -36,7 +36,11 @@ Todas as poses, com e sem fone, a bola e a plataforma: [docs/variantes.png](docs
   alguns chutes. Se a bola parar em cima de outra janela, ele desiste.
 - **Plataformas:** de vez em quando ele sobe uma escada de 3 a 6 tábuas em zigue-zague, pulando de
   uma pra outra: cada tábua surge quando ele pousa na anterior, e a de duas etapas atrás some. Lá no alto acena, senta um pouco e tudo
-  some, e ele cai. Clicar numa tábua faz ela sumir (se ele estiver nela, cai). Desliga pelo menu.
+  some, e ele cai. Clicar numa tábua quebra ela em pedaços que caem até bater em algo e somem (se ele
+  estiver nela, cai). Desliga pelo menu.
+- **Sua plataforma:** "Criar plataforma" no menu põe uma tábua embaixo do mouse (até 4; a quinta
+  substitui a mais antiga). Segure e arraste pra mover, e se o pet estiver em cima ele vai junto.
+  Um clique quebra a tábua em pedaços. Coloque o pet lá pegando e soltando ele em cima.
 - **Clique passa através:** fora dos pixels do bicho, o clique vai pra janela de trás.
 
 ## Leve de verdade
@@ -84,6 +88,7 @@ Clique com o botão direito no bicho ou no ícone dele na bandeja do sistema:
 
 - **Dormir / Acordar**
 - **Chamar aqui:** traz o pet pra tela onde está o mouse
+- **Criar plataforma:** uma tábua sua, embaixo do mouse (veja "Sua plataforma" acima)
 - **Tamanho:** pequeno, médio ou grande
 - **Ações automáticas:** liga/desliga cada coisa que ele faz sozinho: andar, escalar a borda,
   plataformas, bola, dançar com música, dormir sozinho, reagir ao Claude Code e reagir a música.

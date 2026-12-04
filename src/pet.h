@@ -79,6 +79,34 @@ int  escada_vivas(const Escada *e, Ret *out); /* copia as visíveis, em ordem; d
 /* pulo balístico que pousa no meio do alvo, com os pés passando 1 altura acima dele */
 void pet_saltar_para(Pet *p, const Ret *alvo);
 
+/* plataformas que o usuário cria pelo menu; slots fixos pra janela de cada uma não trocar de índice */
+#define MAX_PLAT_USUARIO 4
+typedef struct {
+    Ret r[MAX_PLAT_USUARIO];
+    int viva[MAX_PLAT_USUARIO], idade[MAX_PLAT_USUARIO], relogio;
+} PlatUsuario;
+int  plat_criar(PlatUsuario *u, int cx, int cy, const Pet *p, const Telas *t); /* devolve o slot; cheio = troca a mais antiga */
+void plat_remover(PlatUsuario *u, int i);
+void plat_mover(PlatUsuario *u, int i, int l, int topo, const Telas *t, Pet *p); /* pet em cima vai junto */
+int  plat_vivas(const PlatUsuario *u, Ret *out);
+int  pet_em_cima(const Pet *p, const Ret *r);
+
+/* tábua clicada racha em pedaços que caem, pousam, esperam e somem com fade */
+#define MAX_CACOS 25
+#define CACOS_POR_TABUA 5
+#define CACO_PARADO_TICKS 30 /* 1 s a 30 fps */
+#define CACO_FADE_TICKS 15
+typedef struct {
+    float x, y, vx, vy;
+    int w, h, sx; /* sx: deslocamento da fatia dentro da tábua, pra desenhar */
+    int viva, pousou, parado, ordem;
+} Caco;
+typedef struct { Caco c[MAX_CACOS]; int relogio; } Cacos;
+void cacos_quebrar(Cacos *k, const Ret *tabua, int px, unsigned (*rnd)(void)); /* px: tamanho do pixel do sprite */
+void caco_tick(Caco *c, int chao_y, const Telas *t);
+int  caco_alpha(const Caco *c); /* 255 até o fade começar */
+int  cacos_ativos(const Cacos *k);
+
 void pet_init(Pet *p, int w, int h, float x, float y);
 void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void));
 void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)); /* timer lento: próxima ação quando parado */

@@ -13,6 +13,16 @@ leve possível em RAM e CPU**.
   e some a `i-2`. Pula de uma pra outra com arco calculado. No topo acena, senta e tudo some. Pegar, Claude trabalhando, dormir, mudar
   tamanho/tela ou desligar no menu encerram o evento. Spec:
   [docs/superpowers/specs/2026-12-03-plataformas-design.md](docs/superpowers/specs/2026-12-03-plataformas-design.md).
+- **Plataformas do usuário:** "Criar plataforma" no menu; até 4 em slots fixos (`PlatUsuario`), a
+  mais antiga é trocada. Mesma janela e sprite das tábuas da escada, mas arrastar move (com o pet junto
+  se ele estiver em cima) e só o clique quebra. Topo fica ao menos uma altura do pet abaixo do topo
+  da tela. Somem ao mudar o tamanho. Spec:
+  [docs/superpowers/specs/2026-12-04-plataforma-manual-design.md](docs/superpowers/specs/2026-12-04-plataforma-manual-design.md).
+- **Tábua quebrando:** só no clique (dele ou da escada), a tábua vira 5 pedaços (`Cacos`, pool de 25),
+  cada um uma janela layered com `WS_EX_TRANSPARENT` desenhada da DIB da tábua com deslocamento na
+  origem. Física da bola com um quique baixo; pousou, espera 1 s e some em fade de 0,5 s. Timer a
+  30 fps só enquanto houver pedaço. Spec:
+  [docs/superpowers/specs/2026-12-04-tabua-quebrando-design.md](docs/superpowers/specs/2026-12-04-tabua-quebrando-design.md).
 - **Superfícies:** anda no chão (topo da área de trabalho útil = acima da barra de tarefas) e em cima
   da borda superior de janelas visíveis.
 - **Clique:** sorteia uma animação — "pensando" (estrelinha `· ✢ ✳ ✶ ✻ ✽` girando sobre a cabeça,
@@ -26,7 +36,7 @@ leve possível em RAM e CPU**.
   útil); com telas empilhadas ele atravessa pra de baixo; tela vizinha com chão mais alto ou vão
   sem monitor viram parede. Soltar fora de qualquer tela puxa pra mais próxima.
 - **Botão direito / ícone na bandeja:** enquanto o pet roda, fica um ícone (o próprio bicho) na área de
-  notificação. O menu tem: Dormir/Acordar, Chamar aqui (volta pro meio da tela), Tamanho
+  notificação. O menu tem: Dormir/Acordar, Chamar aqui (volta pro meio da tela), Criar plataforma, Tamanho
   (P/M/G), Reagir ao Claude Code (liga/desliga) e Fechar. Config salva em
   `%LOCALAPPDATA%\pixel-pet\config.ini`.
 - Fora dos pixels do bicho, o clique passa para as janelas de trás.

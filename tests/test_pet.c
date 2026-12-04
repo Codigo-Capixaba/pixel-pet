@@ -1062,6 +1062,158 @@ static void test_trabalhando(void) {
     CHECK(p.est == E_TRABALHANDO);
 }
 
+static void test_plat_usuario(void) {
+    Pet p = novo(500, 976);
+    PlatUsuario u = { 0 };
+    Ret v[MAX_PLAT_USUARIO];
+
+    int i = plat_criar(&u, 960, 500, &p, &UMA);
+    CHECK(u.viva[i]);
+    CHECK(u.r[i].l == 880 && u.r[i].t == 500 && u.r[i].r == 1040 && u.r[i].b == 516);
+
+    /* presa na tela, e o topo deixa espaço pro pet acima */
+    i = plat_criar(&u, 5, 0, &p, &UMA);
+    CHECK(u.r[i].l == 0 && u.r[i].t == 64);
+    i = plat_criar(&u, 1915, 1040, &p, &UMA);
+    CHECK(u.r[i].r == 1920 && u.r[i].b == 1040);
+
+    /* a quinta ocupa o lugar da mais antiga */
+    int primeira = 0;
+    plat_criar(&u, 300, 300, &p, &UMA);
+    CHECK(plat_vivas(&u, v) == 4);
+    i = plat_criar(&u, 700, 700, &p, &UMA);
+    CHECK(i == primeira && u.r[i].t == 700);
+    CHECK(plat_vivas(&u, v) == 4);
+
+    plat_remover(&u, i);
+    CHECK(!u.viva[i]);
+    CHECK(plat_vivas(&u, v) == 3);
+}
+
+static void test_plat_usuario_vira_chao(void) {
+    Pet p = novo(500, 100);
+    PlatUsuario u = { 0 };
+    Ret v[MAX_PLAT_USUARIO];
+    plat_criar(&u, 540, 500, &p, &UMA);
+    int n = plat_vivas(&u, v);
+    CHECK(superficie_abaixo(540, 164, v, n, &UMA) == 500);
+}
+
+static void test_plat_usuario_leva_o_pet(void) {
+    Pet p = novo(500, 100);
+    PlatUsuario u = { 0 };
+    int i = plat_criar(&u, 540, 500, &p, &UMA);
+    p.y = 500 - 64;
+    p.est = E_ANDANDO;
+    CHECK(pet_em_cima(&p, &u.r[i]));
+
+    plat_mover(&u, i, 1000, 300, &UMA, &p);
+    CHECK(u.r[i].l == 1000 && u.r[i].t == 300);
+    CHECK((int)p.y + p.h == 300);
+    CHECK((int)p.x == 500 + (1000 - 460));
+
+    /* sem o pet em cima, só a tábua anda */
+    p.x = 100;
+    float y0 = p.y;
+    plat_mover(&u, i, 1200, 400, &UMA, &p);
+    CHECK((int)p.x == 100 && p.y == y0);
+
+    /* destino fora da tela é preso */
+    plat_mover(&u, i, -50, -50, &UMA, &p);
+    CHECK(u.r[i].l == 0 && u.r[i].t == 64);
+
+    /* elevador até a borda: tábua presa na tela, pet inteiro dentro dela e ainda em cima */
+    plat_mover(&u, i, 1000, 500, &UMA, &p);
+    p.x = 1110;
+    p.y = 500 - 64;
+    plat_mover(&u, i, 1900, 500, &UMA, &p);
+    CHECK(u.r[i].l == 1760);
+    CHECK(p.x + p.w <= 1920);
+    CHECK(pet_em_cima(&p, &u.r[i]));
+
+    /* centro fora da tábua ou no ar não conta */
+    Ret r = { 0, 500, 160, 516 };
+    Pet q = novo(400, 436);
+    CHECK(!pet_em_cima(&q, &r));
+    q.x = 40;
+    CHECK(pet_em_cima(&q, &r));
+    q.est = E_CAINDO;
+    CHECK(!pet_em_cima(&q, &r));
+}
+
+static void test_cacos_quebrar(void) {
+    Cacos k = { 0 };
+    Ret tabua = { 800, 500, 960, 516 }; /* 40x4 do sprite com esc 4 */
+    rnd_fixo(7);
+    cacos_quebrar(&k, &tabua, 4, rnd_seq);
+    CHECK(cacos_ativos(&k) == CACOS_POR_TABUA);
+    int soma = 0, x_esperado = 800;
+    for (int i = 0; i < MAX_CACOS; i++) {
+        const Caco *c = &k.c[i];
+        if (!c->viva) continue;
+        CHECK((int)c->x == x_esperado); /* fatias lado a lado, da esquerda pra direita */
+        CHECK(c->sx == x_esperado - 800);
+        CHECK(c->w > 0 && c->w % 4 == 0);
+        CHECK(c->h == 16 && (int)c->y == 500);
+        CHECK(c->vy < 0);
+        int meio = (int)c->x + c->w / 2;
+        if (meio < 870) CHECK(c->vx < 0);
+        if (meio > 890) CHECK(c->vx > 0);
+        x_esperado += c->w;
+        soma += c->w;
+    }
+    CHECK(soma == 160);
+}
+
+static void test_caco_cai_pousa_e_some(void) {
+    Cacos k = { 0 };
+    Ret tabua = { 800, 500, 960, 516 };
+    rnd_fixo(7);
+    cacos_quebrar(&k, &tabua, 4, rnd_seq);
+    Caco *c = &k.c[0];
+    int n = 0;
+    while (!c->pousou && n++ < 300) caco_tick(c, 1040, &UMA);
+    CHECK(c->pousou);
+    CHECK((int)c->y + c->h == 1040);
+    CHECK(caco_alpha(c) == 255);
+    n = 0;
+    while (c->viva && caco_alpha(c) == 255 && n++ < 300) caco_tick(c, 1040, &UMA);
+    CHECK(c->viva && caco_alpha(c) < 255); /* começou o fade */
+    n = 0;
+    while (c->viva && n++ < 300) caco_tick(c, 1040, &UMA);
+    CHECK(!c->viva);
+    CHECK(n <= CACO_PARADO_TICKS + CACO_FADE_TICKS);
+}
+
+static void test_caco_chao_sumiu_e_parede(void) {
+    Caco c = { .x = 500, .y = 484, .w = 32, .h = 16, .viva = 1 };
+    caco_tick(&c, 500, &UMA);
+    CHECK(c.pousou && (int)c.y == 484);
+    caco_tick(&c, 1040, &UMA); /* janela de baixo sumiu */
+    int n = 0;
+    while ((int)c.y + c.h < 1040 && n++ < 300) caco_tick(&c, 1040, &UMA);
+    CHECK((int)c.y + c.h == 1040);
+
+    Caco d = { .x = 1880, .y = 300, .w = 32, .h = 16, .vx = 20, .viva = 1 };
+    for (n = 0; n < 100; n++) {
+        caco_tick(&d, 1040, &UMA);
+        CHECK(d.x >= 0 && d.x + d.w <= 1920);
+    }
+}
+
+static void test_cacos_pool_troca_os_mais_antigos(void) {
+    Cacos k = { 0 };
+    Ret a = { 0, 500, 160, 516 }, b = { 1000, 500, 1160, 516 };
+    rnd_fixo(7);
+    cacos_quebrar(&k, &a, 4, rnd_seq);
+    for (int i = 0; i < MAX_CACOS / CACOS_POR_TABUA; i++) cacos_quebrar(&k, &b, 4, rnd_seq);
+    CHECK(cacos_ativos(&k) == MAX_CACOS);
+    int da_a = 0;
+    for (int i = 0; i < MAX_CACOS; i++)
+        if (k.c[i].viva && k.c[i].x < 500) da_a++;
+    CHECK(da_a == 0);
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -1133,6 +1285,13 @@ int main(void) {
     test_timer();
     test_clique();
     test_trabalhando();
+    test_plat_usuario();
+    test_plat_usuario_vira_chao();
+    test_plat_usuario_leva_o_pet();
+    test_cacos_quebrar();
+    test_caco_cai_pousa_e_some();
+    test_caco_chao_sumiu_e_parede();
+    test_cacos_pool_troca_os_mais_antigos();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

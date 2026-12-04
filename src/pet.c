@@ -203,6 +203,122 @@ static int escada_passo(Pet *p, unsigned (*rnd)(void)) {
     return 1;
 }
 
+/* tábua inteira na tela, com espaço pro pet em cima (topo na borda seria ignorado como maximizada) */
+static Ret plat_na_tela(int l, int topo, int pw, int ph, int altura_pet, const Telas *t) {
+    int k = tela_em(t, l + pw / 2, topo);
+    const Ret *m = &t->r[k >= 0 ? k : tela_mais_proxima(t, l + pw / 2, topo)];
+    if (l + pw > m->r) l = m->r - pw;
+    if (l < m->l) l = m->l;
+    if (topo + ph > m->b) topo = m->b - ph;
+    if (topo < m->t + altura_pet) topo = m->t + altura_pet;
+    return (Ret){ l, topo, l + pw, topo + ph };
+}
+
+int plat_criar(PlatUsuario *u, int cx, int cy, const Pet *p, const Telas *t) {
+    int i = 0;
+    for (int k = 0; k < MAX_PLAT_USUARIO; k++) {
+        if (!u->viva[k]) { i = k; break; }
+        if (u->idade[k] < u->idade[i]) i = k;
+    }
+    int pw = 2 * p->w;
+    u->r[i] = plat_na_tela(cx - pw / 2, cy, pw, p->h / 4, p->h, t);
+    u->viva[i] = 1;
+    u->idade[i] = ++u->relogio;
+    return i;
+}
+
+void plat_remover(PlatUsuario *u, int i) {
+    if (i >= 0 && i < MAX_PLAT_USUARIO) u->viva[i] = 0;
+}
+
+int pet_em_cima(const Pet *p, const Ret *r) {
+    int cx = (int)p->x + p->w / 2;
+    return p->est != E_CAINDO && p->est != E_SALTO && p->est != E_PEGO && (int)p->y + p->h == r->t && cobre_x(r, cx);
+}
+
+void plat_mover(PlatUsuario *u, int i, int l, int topo, const Telas *t, Pet *p) {
+    if (i < 0 || i >= MAX_PLAT_USUARIO || !u->viva[i]) return;
+    Ret antes = u->r[i];
+    int levar = pet_em_cima(p, &antes);
+    u->r[i] = plat_na_tela(l, topo, antes.r - antes.l, antes.b - antes.t, p->h, t);
+    if (levar) {
+        p->x += (float)(u->r[i].l - antes.l);
+        p->y += (float)(u->r[i].t - antes.t);
+        /* centro na tábua não basta: meio corpo fora da tela trava o andar e o escalar */
+        const Ret *m = &t->r[tela_mais_proxima(t, u->r[i].l + (u->r[i].r - u->r[i].l) / 2, u->r[i].t)];
+        if (p->x + p->w > m->r) p->x = (float)(m->r - p->w);
+        if (p->x < m->l) p->x = (float)m->l;
+    }
+}
+
+int plat_vivas(const PlatUsuario *u, Ret *out) {
+    int k = 0;
+    for (int i = 0; i < MAX_PLAT_USUARIO; i++)
+        if (u->viva[i]) out[k++] = u->r[i];
+    return k;
+}
+
+static Caco *caco_livre(Cacos *k) {
+    Caco *velho = &k->c[0];
+    for (int i = 0; i < MAX_CACOS; i++) {
+        if (!k->c[i].viva) return &k->c[i];
+        if (k->c[i].ordem < velho->ordem) velho = &k->c[i];
+    }
+    return velho;
+}
+
+void cacos_quebrar(Cacos *k, const Ret *tabua, int px, unsigned (*rnd)(void)) {
+    int colunas = (tabua->r - tabua->l) / px, meio = (tabua->l + tabua->r) / 2, ini = 0;
+    for (int i = 0; i < CACOS_POR_TABUA; i++) {
+        /* cortes no grid do sprite, com um pouco de variação pra não parecer régua */
+        int fim = colunas * (i + 1) / CACOS_POR_TABUA;
+        if (i < CACOS_POR_TABUA - 1) fim += (int)(rnd() % 3) - 1;
+        if (fim <= ini) fim = ini + 1;
+        if (i == CACOS_POR_TABUA - 1 || fim > colunas) fim = colunas;
+        if (fim <= ini) break;
+        Caco *c = caco_livre(k);
+        int l = tabua->l + ini * px, w = (fim - ini) * px, lado = l + w / 2 < meio ? -1 : 1;
+        if (l + w / 2 == meio) lado = (rnd() & 1) ? 1 : -1;
+        *c = (Caco){ .x = (float)l, .y = (float)tabua->t, .w = w, .h = tabua->b - tabua->t, .sx = l - tabua->l,
+                     .vx = (float)lado * (1.0f + (float)(rnd() % 30) / 10.0f), .vy = -4.0f - (float)(rnd() % 5),
+                     .viva = 1, .ordem = ++k->relogio };
+        ini = fim;
+    }
+}
+
+void caco_tick(Caco *c, int chao_y, const Telas *t) {
+    if (!c->viva) return;
+    if (c->pousou) {
+        if (c->y + c->h < chao_y - 1) { c->pousou = 0; c->parado = 0; } /* chão sumiu */
+        else if (++c->parado >= CACO_PARADO_TICKS + CACO_FADE_TICKS) { c->viva = 0; return; }
+        else return;
+    }
+    c->vy += BOLA_GRAVIDADE;
+    if (c->vy > VY_MAX) c->vy = VY_MAX;
+    if (cabe(t, c->x + c->vx, c->w, (int)c->y + c->h / 2)) c->x += c->vx;
+    else c->vx = -c->vx * BOLA_PAREDE;
+    c->y += c->vy;
+    if (c->vy < 0 || c->y + c->h < chao_y) { c->vx *= ATRITO_AR; return; }
+    c->y = (float)(chao_y - c->h);
+    c->vy = c->vy > 6 ? -c->vy * 0.35f : 0; /* um quique baixo e para */
+    if (c->vy != 0) return;
+    c->vx = 0;
+    c->pousou = 1;
+}
+
+int caco_alpha(const Caco *c) {
+    if (!c->viva) return 0;
+    if (!c->pousou || c->parado < CACO_PARADO_TICKS) return 255;
+    int resto = CACO_PARADO_TICKS + CACO_FADE_TICKS - c->parado;
+    return resto <= 0 ? 0 : 255 * resto / CACO_FADE_TICKS;
+}
+
+int cacos_ativos(const Cacos *k) {
+    int n = 0;
+    for (int i = 0; i < MAX_CACOS; i++) n += k->c[i].viva;
+    return n;
+}
+
 void pet_init(Pet *p, int w, int h, float x, float y) {
     *p = (Pet){ .x = x, .y = y, .w = w, .h = h, .dir = 1, .est = E_PARADO, .andar = 1, .escalar = 1, .dancar = 1 };
 }
