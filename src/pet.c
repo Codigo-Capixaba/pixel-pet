@@ -68,7 +68,27 @@ static void mudar(Pet *p, Estado e, int duracao) {
     p->duracao = duracao;
 }
 
+static int quer_arremessar(const Pet *p) { return p->arremessar && p->digitando && !p->desligado; }
+
+/* voo, rede, batida no aro, queda e quiques da volta; mira e comemoração são no chão */
+static int arremesso_no_ar(const Pet *p) {
+    return p->est == E_ARREMESSO && p->arr.fase != ARR_INICIO && p->arr.fase != ARR_MIRA && p->arr.fase != ARR_FESTA;
+}
+
+/* a cesta é posta no primeiro tick (precisa das telas e do chão) */
+static void comecar_arremesso(Pet *p) {
+    p->arr.fase = ARR_INICIO;
+    p->arr.t = 0;
+    p->vx = p->vy = 0;
+    mudar(p, E_ARREMESSO, 0);
+}
+
+/* digitando, a próxima coisa é a cesta (se coube aqui); senão o notebook ou parado */
 static void voltar_ao_normal(Pet *p) {
+    if (quer_arremessar(p) && !p->escada.ativa && !p->arr.sem_lugar) {
+        comecar_arremesso(p);
+        return;
+    }
     mudar(p, p->trabalhando ? E_TRABALHANDO : E_PARADO, 0);
 }
 
@@ -233,7 +253,7 @@ void plat_remover(PlatUsuario *u, int i) {
 
 int pet_em_cima(const Pet *p, const Ret *r) {
     int cx = (int)p->x + p->w / 2;
-    return p->est != E_CAINDO && p->est != E_SALTO && p->est != E_PEGO && (int)p->y + p->h == r->t && cobre_x(r, cx);
+    return !pet_no_ar(p) && p->est != E_PEGO && (int)p->y + p->h == r->t && cobre_x(r, cx);
 }
 
 void plat_mover(PlatUsuario *u, int i, int l, int topo, const Telas *t, Pet *p) {
@@ -319,8 +339,301 @@ int cacos_ativos(const Cacos *k) {
     return n;
 }
 
+/* ---------- arremesso na cesta ---------- */
+
+static int px_de(const Pet *p) { return p->h / 16 > 0 ? p->h / 16 : 1; } /* o corpo tem 16 pixels de altura */
+
+/* a cesta de um lado do pet, em pé no chão dele */
+static Ret cesta_em(const Pet *p, int lado) {
+    int px = px_de(p), w = CESTA_SW * px, pes = (int)p->y + p->h;
+    int l = lado > 0 ? (int)p->x + p->w + CESTA_DIST * px : (int)p->x - CESTA_DIST * px - w;
+    return (Ret){ l, pes - CESTA_SH * px, l + w, pes };
+}
+
+static int aro_x(const Ret *c, int lado, int px) {
+    return c->l + (lado > 0 ? CESTA_ARO_CX : CESTA_SW - CESTA_ARO_CX) * px;
+}
+
+static float folga_arco(const Pet *p) { return p->h * 0.75f; } /* no ápice os pés passam 3/4 de corpo acima do aro */
+
+/* cabe inteira numa tela, com o ápice do arco também, e o chão continua embaixo dela: na beira de
+   uma janela ou em cima de uma tábua a cesta ficaria no ar */
+static int cesta_cabe(const Pet *p, const Telas *t, int lado, Ret *out) {
+    Ret c = cesta_em(p, lado);
+    int px = px_de(p), w = c.r - c.l, pes = c.b;
+    if (!cabe(t, (float)c.l, w, c.t) || !cabe(t, (float)c.l, w, pes - 1)) return 0;
+    int l = lado > 0 ? (int)p->x : c.l, r = lado > 0 ? c.r : (int)p->x + p->w;
+    int apice = c.t + CESTA_ARO_Y * px - p->h - (int)folga_arco(p);
+    if (!cabe(t, (float)l, r - l, apice)) return 0;
+    if (p->chao_em) {
+        /* debaixo do aro, da cesta, entre os dois e atrás dele, onde o erro quica (se ali ainda é
+           tela; na borda da tela ele bate e volta) */
+        int aro = aro_x(&c, lado, px), atras = (int)p->x + p->w / 2 - lado * 18 * px;
+        int xs[4] = { aro, (c.l + c.r) / 2, ((int)p->x + p->w / 2 + aro) / 2, atras };
+        for (int i = 0; i < 4; i++)
+            if ((i < 3 || tela_em(t, atras, pes - 1) >= 0) && p->chao_em(xs[i], pes) != pes) return 0;
+    }
+    *out = c;
+    return 1;
+}
+
+/* menor impulso (vy inicial) cujo ápice passa 'altura' px acima do ponto de partida */
+static float impulso(float altura) {
+    float vy0 = 0, alto;
+    do {
+        vy0 -= 0.5f;
+        float v = vy0, y = 0;
+        alto = 0;
+        while (v < 0) { v += G_ARREMESSO; y += v; if (-y > alto) alto = -y; }
+    } while (alto < altura);
+    return vy0;
+}
+
+/* arco até (xe, ye) chegando de cima, ápice folga_arco acima dele: n ticks com vx constante */
+static void arremesso_mirar(Pet *p) {
+    Arremesso *a = &p->arr;
+    float subida = p->y - a->ye, v = impulso(subida + folga_arco(p)), y = 0;
+    int n = 0;
+    do { v += G_ARREMESSO; y += v; n++; } while ((v < 0 || y < -subida) && n < 200);
+    /* refaz o impulso pra passar exatamente no ponto no tick n, ainda descendo */
+    p->vy = (-subida - G_ARREMESSO * n * (n + 1) / 2.0f) / n;
+    p->vx = (a->xe - p->x) / n;
+    a->n = n;
+}
+
+static void arremesso_mira(Pet *p, unsigned (*rnd)(void)) {
+    Arremesso *a = &p->arr;
+    a->fase = ARR_MIRA;
+    a->t = 0;
+    a->n = 4 + (int)(rnd() % 3); /* 0,4 a 0,6 s agachado, de olho no aro */
+    p->vx = p->vy = 0;
+}
+
+static void arremesso_lancar(Pet *p, unsigned (*rnd)(void)) {
+    Arremesso *a = &p->arr;
+    int px = px_de(p);
+    a->acerta = a->erros >= 2 || (int)(rnd() % 10) < CHANCE_CESTA;
+    a->erros = a->acerta ? 0 : a->erros + 1;
+    a->curto = !a->acerta && (rnd() & 1);
+    /* errando: o curto afunda a ponta do aro da frente (o quadro torto desce 2 pixels ali); o longo
+       pega o aro de trás, encostado na tabela. A bola tem 15 pixels e a boca 20: no meio, entraria */
+    float desvio = a->acerta ? 0.0f : a->curto ? -9.0f : 5.0f, altura = a->acerta ? 0.0f : a->curto ? -3.0f : -1.0f;
+    a->xe = (float)aro_x(&a->r, a->lado, px) + a->lado * desvio * px - p->w / 2.0f;
+    a->ye = (float)(a->r.t + CESTA_ARO_Y * px - p->h) - altura * px;
+    arremesso_mirar(p);
+    a->fase = ARR_VOO;
+    a->t = 0;
+}
+
+/* fim de uma queda: segue pra comemoração, ou acaba se caiu noutro chão ou você parou de digitar */
+static void arremesso_pousou(Pet *p) {
+    Arremesso *a = &p->arr;
+    p->vx = p->vy = 0;
+    if ((int)p->y + p->h != a->chao || !quer_arremessar(p)) {
+        mudar(p, E_POUSO, 3);
+        return;
+    }
+    a->fase = ARR_FESTA;
+    a->t = 0;
+    a->n = a->acerta ? 8 : 6;
+}
+
+/* volta quicando pro lugar do arremesso: até 3 quiques baixos, virado pra cesta */
+static void arremesso_volta(Pet *p, unsigned (*rnd)(void)) {
+    Arremesso *a = &p->arr;
+    int px = px_de(p);
+    float dist = a->x0 - p->x, d = dist < 0 ? -dist : dist;
+    if (d < px) {
+        p->x = a->x0;
+        arremesso_mira(p, rnd);
+        return;
+    }
+    a->pulos = 1 + (int)(d / (10 * px));
+    if (a->pulos > 3) a->pulos = 3;
+    a->n = 6 + px / 2; /* uns 4 pixels do sprite de altura, em qualquer tamanho */
+    p->vx = dist / (float)(a->pulos * a->n);
+    p->vy = -G_ARREMESSO * (a->n + 1) / 2.0f; /* volta à mesma altura em n ticks */
+    a->fase = ARR_VOLTA;
+    a->t = 0;
+}
+
+static void arremesso_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
+    Arremesso *a = &p->arr;
+    int px = px_de(p);
+    a->t++;
+    if (!arremesso_no_ar(p)) {
+        /* no chão: a janela de baixo sumiu, ele cai e o arremesso acaba */
+        if (p->y + p->h < chao_y - 1) {
+            p->vx = p->vy = 0;
+            mudar(p, E_CAINDO, 0);
+            return;
+        }
+        p->y = (float)(chao_y - p->h);
+        if (!quer_arremessar(p)) {
+            voltar_ao_normal(p);
+            return;
+        }
+    }
+    switch (a->fase) {
+    case ARR_INICIO: {
+        int lado = p->dir >= 0 ? 1 : -1; /* prefere a cesta pra onde ele está virado */
+        if (!cesta_cabe(p, t, lado, &a->r)) {
+            lado = -lado;
+            if (!cesta_cabe(p, t, lado, &a->r)) {
+                a->sem_lugar = 1;
+                voltar_ao_normal(p);
+                return;
+            }
+        }
+        a->lado = p->dir = lado;
+        a->x0 = p->x;
+        a->chao = (int)p->y + p->h;
+        a->erros = 0;
+        arremesso_mira(p, rnd);
+        return;
+    }
+    case ARR_MIRA:
+        if (a->t >= a->n) arremesso_lancar(p, rnd);
+        return;
+    case ARR_FESTA:
+        if (a->t >= a->n) arremesso_volta(p, rnd);
+        return;
+    case ARR_VOO:
+        p->vy += G_ARREMESSO;
+        p->x += p->vx;
+        p->y += p->vy;
+        if (a->t < a->n) return;
+        p->x = a->xe; /* sem erro acumulado: exatamente na boca do aro (ou no aro) */
+        p->y = a->ye;
+        a->t = 0;
+        a->tocou = -1;
+        if (a->acerta) {
+            a->fase = ARR_REDE;
+            a->n = 7;
+            a->y_sai = (float)(a->r.t + CESTA_REDE_Y * px);
+            p->vx = p->vy = 0;
+        } else {
+            /* espirra pra trás e sobe; quando volta à altura do aro já passou da ponta da frente,
+               senão cairia por dentro da cesta e pareceria que entrou. Do aro de trás sai mais alto. */
+            a->fase = ARR_ARO;
+            p->vy = impulso((a->curto ? 5.0f : 12.0f) * px);
+            int volta = 0;
+            for (float v = p->vy, y = 0; y <= 0 || v < 0; volta++) { v += G_ARREMESSO; y += v; }
+            float fora = a->lado > 0 ? a->r.l - p->w / 2.0f - 10.0f * px : a->r.r - p->w / 2.0f + 10.0f * px;
+            p->vx = (fora - p->x) / (float)volta;
+        }
+        return;
+    case ARR_REDE:
+        /* a rede segura: desce mais devagar do que chegou */
+        p->y = a->ye + (a->y_sai - a->ye) * a->t / a->n;
+        if (a->t < a->n) return;
+        a->fase = ARR_QUEDA;
+        a->t = 0;
+        p->vy = 2;
+        return;
+    case ARR_ARO:
+    case ARR_QUEDA:
+        p->vy += G_ARREMESSO;
+        if (cabe(t, p->x + p->vx, p->w, (int)p->y + p->h / 2)) p->x += p->vx;
+        else p->vx = -p->vx * QUIQUE;
+        p->y += p->vy;
+        if (p->vy < 0 || p->y + p->h < chao_y) return;
+        p->y = (float)(chao_y - p->h);
+        a->tocou = a->t;
+        if (p->vy > 8) { p->vy = -p->vy * 0.45f; p->vx *= 0.5f; return; } /* quica e perde força */
+        arremesso_pousou(p);
+        return;
+    case ARR_VOLTA:
+        p->vy += G_ARREMESSO;
+        p->x += p->vx;
+        p->y += p->vy;
+        if (a->t < a->n) return;
+        p->y = (float)(a->chao - p->h);
+        if (chao_y != a->chao) { /* o chão mudou no caminho */
+            p->vx = p->vy = 0;
+            mudar(p, E_CAINDO, 0);
+            return;
+        }
+        if (--a->pulos > 0) {
+            a->t = 0;
+            p->vy = -G_ARREMESSO * (a->n + 1) / 2.0f;
+            return;
+        }
+        p->x = a->x0;
+        if (!quer_arremessar(p)) {
+            p->vx = p->vy = 0;
+            mudar(p, E_POUSO, 3);
+            return;
+        }
+        arremesso_mira(p, rnd);
+        return;
+    }
+}
+
+int detector_digitacao(DetectorDigitacao *d, int entrada, int mexeu) {
+    if (mexeu >= CURSOR_LONGE) { /* mouse em uso: sai na hora */
+        d->seguidas = d->paradas = d->ativo = 0;
+        return 0;
+    }
+    if (entrada && mexeu <= CURSOR_TREMIDA) {
+        d->paradas = 0;
+        if (++d->seguidas >= DIGITA_LIGA) d->ativo = 1;
+    } else {
+        /* sem entrada, ou entrada com o mouse andando um pouco: não é digitação */
+        d->seguidas = 0;
+        if (++d->paradas >= DIGITA_DESLIGA) d->ativo = 0;
+    }
+    return d->ativo;
+}
+
+void pet_set_digitando(Pet *p, int ativo) {
+    p->digitando = ativo != 0 && !p->desligado;
+    if (!quer_arremessar(p)) return; /* parar: ele termina o arremesso no próximo toque no chão */
+    p->arr.sem_lugar = 0;
+    escada_encerrar(p); /* como o sinal do Claude: as tábuas somem e ele desce */
+    /* no ar, escalando, pego ou numa animação curta: começa quando voltar ao normal; dormindo, quando acordar */
+    if ((ocioso(p) && p->est != E_DORMINDO) || p->est == E_OUVINDO || p->est == E_TRABALHANDO) comecar_arremesso(p);
+}
+
+int pet_no_ar(const Pet *p) {
+    return p->est == E_CAINDO || p->est == E_SALTO || arremesso_no_ar(p);
+}
+
+int pet_cesta_visivel(const Pet *p) {
+    return !p->desligado && p->est == E_ARREMESSO && p->arr.fase != ARR_INICIO;
+}
+
+int cesta_quadro(const Pet *p) {
+    const Arremesso *a = &p->arr;
+    if (a->fase == ARR_REDE) return CESTA_REDE;
+    /* aro da frente tremendo; no de trás quem segura é a tabela */
+    if (a->fase == ARR_ARO && a->curto && a->t < 8) return (a->t / 2) % 2 ? CESTA_NORMAL : CESTA_TORTA;
+    return CESTA_NORMAL;
+}
+
+int arremesso_quadro(const Pet *p) {
+    const Arremesso *a = &p->arr;
+    switch (a->fase) {
+    case ARR_MIRA: return ARQ_MIRA;
+    case ARR_VOO: {
+        /* sobe de braços pra cima, depois uma cambalhota inteira de trás pra frente (bola com efeito)
+           que termina de pé na boca do aro */
+        int sobe = a->n / 4, giro = a->n - sobe;
+        if (a->t <= sobe || giro <= 0) return ARQ_SOBE;
+        return ARQ_GIRO + (a->n - a->t) * 4 / giro % 4;
+    }
+    case ARR_REDE: return ARQ_GIRO;
+    case ARR_ARO: return a->t == a->tocou ? ARQ_POUSO : ARQ_GIRO + (a->t / 3) % 4;
+    case ARR_QUEDA: return a->t == a->tocou ? ARQ_POUSO : ARQ_GIRO;
+    case ARR_FESTA: return a->acerta ? ARQ_FESTA + (a->t / 2) % 2 : ARQ_ERROU;
+    case ARR_VOLTA: return a->t == 0 || a->t >= a->n ? ARQ_POUSO : ARQ_PARADO;
+    default: return ARQ_PARADO;
+    }
+}
+
 void pet_init(Pet *p, int w, int h, float x, float y) {
-    *p = (Pet){ .x = x, .y = y, .w = w, .h = h, .dir = 1, .est = E_PARADO, .andar = 1, .escalar = 1, .dancar = 1 };
+    *p = (Pet){ .x = x, .y = y, .w = w, .h = h, .dir = 1, .est = E_PARADO, .andar = 1, .escalar = 1, .dancar = 1,
+                .arremessar = 1 };
 }
 
 static void soltar_da_parede(Pet *p) {
@@ -330,10 +643,15 @@ static void soltar_da_parede(Pet *p) {
 }
 
 void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
+    if (p->desligado) return;
     p->ticks++;
     p->tempo_estado++;
 
     if (p->est == E_PEGO) return;
+    if (p->est == E_ARREMESSO) {
+        arremesso_tick(p, chao_y, t, rnd);
+        return;
+    }
     if (p->est == E_ESCALANDO) {
         float ny = p->y - VEL_ESCALAR;
         if (cabe(t, p->x, p->w, (int)ny)) p->y = ny;
@@ -360,6 +678,7 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
         if (p->vy >= 0 && p->y + p->h >= chao_y) {
             p->y = (float)(chao_y - p->h);
             p->vx = p->vy = 0;
+            p->arr.sem_lugar = 0; /* lugar novo: a cesta pode caber */
             if (p->escada.ativa && p->escada.pulou) escada_pousou(p);
             if (p->sono_pendente) { p->sono_pendente = 0; mudar(p, E_DORMINDO, 0); }
             else mudar(p, E_POUSO, p->escada.ativa ? 5 : 3);
@@ -404,12 +723,17 @@ static void brincar(Pet *p, unsigned (*rnd)(void)) {
 }
 
 void pet_chamar_pra_bola(Pet *p, unsigned (*rnd)(void)) {
-    if (!p->bola || p->escada.ativa || p->est == E_TRABALHANDO || p->est == E_PEGO || p->est == E_CAINDO || p->est == E_SALTO || p->est == E_ESCALANDO) return;
+    if (!p->bola || p->escada.ativa || p->est == E_TRABALHANDO || p->est == E_PEGO || pet_no_ar(p) || p->est == E_ESCALANDO
+        || p->est == E_ARREMESSO) return;
     brincar(p, rnd);
 }
 
 void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
-    if ((p->est != E_PARADO && p->est != E_SENTADO) || p->escada.ativa) return;
+    if (p->desligado || (p->est != E_PARADO && p->est != E_SENTADO) || p->escada.ativa) return;
+    if (quer_arremessar(p)) {
+        if (!p->arr.sem_lugar) { comecar_arremesso(p); return; }
+        p->arr.sem_lugar = 0; /* não coube: segue a vida (andando acha lugar) e tenta na próxima */
+    }
     unsigned r = rnd() % 10;
     if (r == 8) { mudar(p, E_SENTADO, 0); return; }
     if (r == 9) { mudar(p, E_PARADO, 0); return; }
@@ -418,7 +742,7 @@ void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
     unsigned peso[N_ACOES] = {
         [BOLA] = p->bola ? 2 : 0,
         [ANDAR] = p->andar ? 2 : 0,
-        [PLAT] = p->plataformas && !p->trabalhando ? 1 : 0,
+        [PLAT] = p->plataformas && !p->trabalhando && !quer_arremessar(p) ? 1 : 0,
         [DANCAR] = p->musica && p->dancar ? 1 : 0,
     };
     unsigned soma = 0;
@@ -443,7 +767,7 @@ void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
 }
 
 void pet_clique(Pet *p, unsigned (*rnd)(void)) {
-    if (p->est == E_PEGO || p->est == E_CAINDO || p->est == E_SALTO || p->escada.ativa) return;
+    if (p->est == E_PEGO || pet_no_ar(p) || p->escada.ativa) return;
     if (p->est == E_ESCALANDO) { soltar_da_parede(p); return; }
     switch (rnd() % 3) {
     case 0:  mudar(p, E_PENSANDO, 30); break;
@@ -471,6 +795,11 @@ void pet_soltar(Pet *p, const Telas *t, float vx, float vy) {
 }
 
 void pet_dormir(Pet *p) {
+    if (arremesso_no_ar(p)) { /* termina a queda e dorme ao pousar */
+        p->sono_pendente = 1;
+        mudar(p, E_CAINDO, 0);
+        return;
+    }
     int na_escada = p->escada.ativa && p->escada.atual >= 0;
     int pulando = p->escada.ativa && p->est == E_SALTO;
     escada_encerrar(p);
@@ -488,6 +817,7 @@ void pet_acordar(Pet *p) {
 }
 
 void pet_set_trabalhando(Pet *p, int ativo) {
+    if (p->desligado) { p->trabalhando = 0; return; }
     p->trabalhando = ativo != 0;
     if (ativo) {
         escada_encerrar(p);
@@ -498,6 +828,7 @@ void pet_set_trabalhando(Pet *p, int ativo) {
 }
 
 void pet_set_musica(Pet *p, int ativo) {
+    if (p->desligado) { p->musica = 0; return; }
     p->musica = ativo != 0;
     if (ativo) {
         if (p->dancar && !p->trabalhando && !p->escada.ativa && ocioso(p)) mudar(p, E_OUVINDO, DANCA_MIN + DANCA_VAR / 2); /* comemora o começo */
@@ -518,6 +849,7 @@ int detector_musica(DetectorMusica *d, float pico) {
 }
 
 int pet_precisa_timer(const Pet *p) {
+    if (p->desligado) return 0;
     if (p->musica || p->escada.ativa) return 1; /* de fone as notinhas estão sempre subindo */
     return !(p->est == E_PARADO || p->est == E_SENTADO || p->est == E_DORMINDO);
 }
@@ -598,4 +930,19 @@ void pet_com_bola(Pet *p, Bola *b, const Telas *t, unsigned (*rnd)(void)) {
     if (dx > -2 && dx < 2) return; /* bola no ar bem em cima: espera cair */
     if (cabe(t, p->x + p->dir * VEL_CORRER, p->w, pes - 1)) p->x += p->dir * VEL_CORRER;
     else desistir(p);
+}
+
+void pet_desligar(Pet *p) {
+    escada_encerrar(p);
+    p->trabalhando = p->musica = p->digitando = 0;
+    p->sono_pendente = p->chutes = 0;
+    p->vx = p->vy = 0;
+    p->desligado = 1;
+    mudar(p, E_PARADO, 0);
+}
+
+void pet_ligar(Pet *p, const Telas *t) {
+    p->desligado = 0;
+    p->arr.sem_lugar = 0;
+    pet_soltar(p, t, 0, 0); /* volta de onde estava e cai até o chão de agora */
 }

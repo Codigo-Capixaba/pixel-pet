@@ -17,9 +17,10 @@
 #define DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ((DPI_AWARENESS_CONTEXT)-4)
 #endif
 
-enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3 };
+/* ID_SENSORES: 1x por segundo, música e digitação (era o timer só do áudio) */
+enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3 };
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
-       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_FECHAR, IDM_BICHO0 = 200 };
+       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_FECHAR, IDM_ARREMESSAR, IDM_LIGAR, IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
@@ -44,6 +45,17 @@ static int g_njanelas;
 static int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel do sprite */
 static int g_reagir_musica = 1, g_musica_ativa, g_audio_leituras;
 static DetectorMusica g_det;
+static int g_usar_arremesso = 1, g_digitando;
+static DetectorDigitacao g_digit;
+static struct { DWORD entrada; POINT cursor; int valida; } g_leitura; /* a leitura anterior */
+static int g_ligado = 1, g_apareceu; /* Ligar/Desligar na bandeja; apareceu: já entrou na tela uma vez */
+static HWND g_wcesta;
+static HDC g_cesta_dc;
+static HBITMAP g_cesta_dib;
+static HGDIOBJ g_cesta_orig;
+static unsigned *g_cesta_px;
+static int g_cesta_desenho = -1; /* quadro e lado já desenhados na DIB */
+static POINT g_cesta_pos;
 /* IAudioMeterInformation: o header do mingw só declara pra C++; basta o começo da vtable */
 typedef struct {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
@@ -149,6 +161,8 @@ static void ler_config(void) {
     g_usar_escalar = GetPrivateProfileIntW(L"pet", L"escalar", 1, g_ini) != 0;
     g_usar_dancar = GetPrivateProfileIntW(L"pet", L"dancar", 1, g_ini) != 0;
     g_dormir_sozinho = GetPrivateProfileIntW(L"pet", L"dormir_sozinho", 1, g_ini) != 0;
+    g_usar_arremesso = GetPrivateProfileIntW(L"pet", L"arremessar", 1, g_ini) != 0;
+    g_ligado = GetPrivateProfileIntW(L"pet", L"ligado", 1, g_ini) != 0;
     g_bicho = GetPrivateProfileIntW(L"pet", L"bicho", 0, g_ini);
     if (g_bicho < 0 || g_bicho >= N_BICHOS) g_bicho = 0;
 }
@@ -165,6 +179,8 @@ static void salvar_config(void) {
     WritePrivateProfileStringW(L"pet", L"escalar", g_usar_escalar ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"dancar", g_usar_dancar ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"dormir_sozinho", g_dormir_sozinho ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"arremessar", g_usar_arremesso ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"ligado", g_ligado ? L"1" : L"0", g_ini);
     wsprintfW(v, L"%d", g_bicho);
     WritePrivateProfileStringW(L"pet", L"bicho", v, g_ini);
 }
@@ -361,7 +377,8 @@ static int chao_bola(void) {
     return superficie_abaixo((int)g_bola.x + g_bola.d / 2, (int)g_bola.y + g_bola.d, g_janelas, g_njanelas, &g_telas);
 }
 
-static int no_ar(void) { return g_pet.est == E_CAINDO || g_pet.est == E_SALTO; }
+static int no_ar(void) { return pet_no_ar(&g_pet); } /* inclui o voo do arremesso: 30 fps */
+static int caindo(void) { return g_pet.est == E_CAINDO || g_pet.est == E_SALTO; } /* o chão pode mudar */
 
 static int bola_ativa(void) {
     return g_wbola && bola_precisa_timer(&g_bola);
@@ -385,6 +402,44 @@ static void desenhar_sprite(const char *const *linhas, int w, int h, int x0, int
             char c = linhas[y][espelhar ? w - 1 - x : x];
             if (c != '.') bloco(x0 + x * s, y0 + y * s, s, cor_de(c));
         }
+}
+
+/* k quartos de volta no sentido horário (deitado, o quadro fica 16x20), com os pés no mesmo lugar */
+static void desenhar_girado(const char *const *linhas, int k, int x0, int y0, int s, int espelhar) {
+    int w = (k & 1) ? SPR_H : SPR_W, h = (k & 1) ? SPR_W : SPR_H;
+    x0 += (SPR_W - w) * s / 2;
+    y0 += (SPR_H - h) * s;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            int d = espelhar ? w - 1 - x : x, sx = d, sy = y;
+            if (k == 1) { sx = y; sy = SPR_H - 1 - d; }
+            else if (k == 2) { sx = SPR_W - 1 - d; sy = SPR_H - 1 - y; }
+            else if (k == 3) { sx = SPR_W - 1 - y; sy = d; }
+            char c = linhas[sy][sx];
+            if (c != '.') bloco(x0 + x * s, y0 + y * s, s, cor_pet(c));
+        }
+}
+
+/* bicho sem arremesso desenhado (só o Basquete tem): mira agachado, sobe no quadro de pulo, gira o
+   de queda de 90 em 90 graus, comemora acenando e senta quando erra */
+static const char *const *quadro_generico(const Pose *ps, int papel, int *giro) {
+    int pose = P_PARADO, i = 0;
+    *giro = 0;
+    if (papel >= ARQ_GIRO && papel < ARQ_GIRO + 4) {
+        pose = P_CAINDO;
+        *giro = papel - ARQ_GIRO;
+    } else if (papel == ARQ_MIRA || papel == ARQ_POUSO) {
+        pose = P_POUSO;
+    } else if (papel == ARQ_SOBE) {
+        pose = P_PULO;
+        i = 2;
+    } else if (papel == ARQ_FESTA || papel == ARQ_FESTA + 1) {
+        pose = P_ACENO;
+        i = papel - ARQ_FESTA;
+    } else if (papel == ARQ_ERROU) {
+        pose = P_SENTADO;
+    }
+    return ps[pose].q[i % ps[pose].n];
 }
 
 static void desenhar_balao(int x_cabeca, int y_base) {
@@ -419,7 +474,7 @@ static void desenhar_balao(int x_cabeca, int y_base) {
 
 /* cria, posiciona ou destrói a janela de uma tábua; todas usam a mesma DIB */
 static void sincronizar_tabua(HWND *wnd, int quer, const Ret *r) {
-    quer = quer && g_plat_px;
+    quer = quer && g_plat_px && g_ligado;
     if (quer && !*wnd) {
         *wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                                L"pixel-pet-plat", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
@@ -467,6 +522,72 @@ static void quebrar_tabua(const Ret *r) {
     render_cacos();
 }
 
+static void soltar_dib_cesta(void) {
+    if (g_wcesta) { DestroyWindow(g_wcesta); g_wcesta = NULL; }
+    if (g_cesta_dib) {
+        SelectObject(g_cesta_dc, g_cesta_orig);
+        DeleteObject(g_cesta_dib);
+        g_cesta_dib = NULL;
+    }
+    g_cesta_px = NULL;
+    g_cesta_desenho = -1;
+}
+
+/* A cesta é uma janela só dela, criada quando o arremesso começa e destruída quando acaba:
+   transparente a clique (WS_EX_TRANSPARENT), sem foco (WS_EX_NOACTIVATE) e por isso fora da lista
+   de janelas que viram chão. Fica acima do pet na ordem z: rede e aro passam na frente da bola. */
+static void sincronizar_cesta(void) {
+    int quer = g_ligado && pet_cesta_visivel(&g_pet);
+    if (!quer) {
+        if (g_wcesta) { DestroyWindow(g_wcesta); g_wcesta = NULL; }
+        return;
+    }
+    int w = CESTA_SW * g_esc, h = CESTA_SH * g_esc;
+    if (!g_cesta_px) {
+        if (!g_cesta_dc) g_cesta_dc = CreateCompatibleDC(NULL);
+        BITMAPINFO bi = { 0 };
+        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        g_cesta_dib = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&g_cesta_px, NULL, 0);
+        if (!g_cesta_dib) { g_cesta_px = NULL; return; }
+        HGDIOBJ antigo = SelectObject(g_cesta_dc, g_cesta_dib);
+        if (!g_cesta_orig) g_cesta_orig = antigo;
+        g_cesta_desenho = -1;
+    }
+    int nova = !g_wcesta;
+    if (nova) {
+        g_wcesta = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                                   L"pixel-pet-cesta", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+        if (!g_wcesta) return;
+    }
+    /* desenhada com a tabela à direita; com a cesta à esquerda do pet, espelhada */
+    int quadro = cesta_quadro(&g_pet), esp = g_pet.arr.lado < 0, chave = quadro * 2 + esp;
+    POINT pos = { g_pet.arr.r.l, g_pet.arr.r.t };
+    if (!nova && chave == g_cesta_desenho && pos.x == g_cesta_pos.x && pos.y == g_cesta_pos.y) return;
+    if (chave != g_cesta_desenho) {
+        memset(g_cesta_px, 0, (size_t)w * h * 4);
+        for (int y = 0; y < CESTA_SH; y++)
+            for (int x = 0; x < CESTA_SW; x++) {
+                char c = SPR_CESTA[quadro][y][esp ? CESTA_SW - 1 - x : x];
+                if (c == '.') continue;
+                unsigned cc = cor(c);
+                for (int j = 0; j < g_esc; j++)
+                    for (int i = 0; i < g_esc; i++) g_cesta_px[(y * g_esc + j) * w + x * g_esc + i] = cc;
+            }
+        g_cesta_desenho = chave;
+    }
+    g_cesta_pos = pos;
+    POINT zero = { 0, 0 };
+    SIZE tam = { w, h };
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    UpdateLayeredWindow(g_wcesta, NULL, &pos, &tam, g_cesta_dc, &zero, 0, &bf, ULW_ALPHA);
+    if (nova) ShowWindow(g_wcesta, SW_SHOWNOACTIVATE);
+    SetWindowPos(g_wcesta, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
 static void sincronizar_plataformas(void) {
     for (int i = 0; i < MAX_PLAT; i++)
         sincronizar_tabua(&g_wplat[i], escada_visivel(&g_pet.escada, i), &g_pet.escada.r[i]);
@@ -476,10 +597,11 @@ static void sincronizar_plataformas(void) {
 
 static void render(void) {
     sincronizar_plataformas();
-    if (!g_px) return;
+    sincronizar_cesta();
+    if (!g_px || !g_ligado) return;
     memset(g_px, 0, (size_t)g_ww * g_wh * 4);
     const Pet *p = &g_pet;
-    int t = p->tempo_estado, oy = 0, esp = p->dir < 0;
+    int t = p->tempo_estado, oy = 0, esp = p->dir < 0, giro = 0;
     const char *const *q;
 
     int fone = pet_com_fone(p);
@@ -508,11 +630,18 @@ static void render(void) {
     case E_CORRENDO:    q = QUADRO(P_ANDAR, t); break;
     case E_CHUTANDO:    q = QUADRO(P_CHUTANDO, 0); break;
     case E_OUVINDO:     q = b->pose[P_OUVINDO].q[(p->ticks / 3) % b->pose[P_OUVINDO].n]; break;
+    case E_ARREMESSO: {
+        int papel = arremesso_quadro(p);
+        const Pose *ps = fone ? b->fone : b->pose;
+        q = papel < N_ARQ && ps[P_ARREMESSO].n == N_ARQ ? ps[P_ARREMESSO].q[papel] : quadro_generico(ps, papel, &giro);
+        break;
+    }
     default:            q = QUADRO(P_PARADO, 0); break;
     }
 #undef QUADRO
 
-    desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt + oy, g_esc, esp, cor_pet);
+    if (giro) desenhar_girado(q, giro, g_ml, g_mt + oy, g_esc, esp);
+    else desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt + oy, g_esc, esp, cor_pet);
 
     if (fone) {
         /* duas notinhas subindo, defasadas, uma de cada lado da cabeça */
@@ -639,6 +768,8 @@ static void criar_superficie(void) {
     g_pet.w = SPR_W * g_esc;
     g_pet.h = SPR_H * g_esc;
     g_pet.y = (float)(pes - g_pet.h);
+    soltar_dib_cesta();
+    if (g_pet.est == E_ARREMESSO) pet_soltar(&g_pet, &g_telas, 0, 0); /* cesta e arco eram da escala antiga */
     g_ww = g_pet.w + 2 * g_ml;
     g_wh = g_pet.h + g_mt;
 
@@ -672,6 +803,7 @@ static void criar_superficie(void) {
 /* ---------- timers ---------- */
 
 static void agendar_lento(void) {
+    if (!g_ligado) return;
     /* dormindo, 5 fps só pros Z subirem; o resto do sono roda 1x por segundo */
     SetTimer(g_wnd, ID_LENTO, g_pet.est == E_DORMINDO ? 200 : 3000 + rnd() % 5000, NULL);
 }
@@ -686,6 +818,7 @@ static int precisa_timer(void) {
 }
 
 static void ligar_rapido(void) {
+    if (!g_ligado) return;
     int iv = intervalo_desejado();
     if (g_rapido == iv) return;
     SetTimer(g_wnd, ID_RAPIDO, iv, NULL);
@@ -742,23 +875,64 @@ static void aplicar_musica(int ativo) {
     parar_rapido_se_pode();
 }
 
-static void tick_audio(void) {
-    aplicar_musica(detector_musica(&g_det, ler_pico()));
+/* ---------- digitação, sem ler tecla nenhuma ---------- */
+
+/* GetLastInputInfo só diz QUANDO foi a última entrada (teclado ou mouse, sem dizer qual nem o quê).
+   Houve entrada desde a leitura anterior e o cursor não andou: conta como digitando. Clique e roda
+   do mouse também mexem nesse relógio sem mover o cursor; o detector pede leituras seguidas pra não
+   confundir. Distância em px lógicos, igual em qualquer DPI. */
+static int ler_digitacao(void) {
+    LASTINPUTINFO li = { sizeof li, 0 };
+    POINT c;
+    if (!GetLastInputInfo(&li) || !GetCursorPos(&c)) return detector_digitacao(&g_digit, 0, 0);
+    int entrada = 0, mexeu = 0;
+    if (g_leitura.valida) {
+        int dx = abs(c.x - g_leitura.cursor.x), dy = abs(c.y - g_leitura.cursor.y);
+        UINT dpi = GetDpiForWindow(g_wnd);
+        entrada = li.dwTime != g_leitura.entrada;
+        mexeu = MulDiv(dx > dy ? dx : dy, 96, dpi ? (int)dpi : 96);
+    }
+    g_leitura.entrada = li.dwTime;
+    g_leitura.cursor = c;
+    g_leitura.valida = 1;
+    return detector_digitacao(&g_digit, entrada, mexeu);
 }
 
-static void configurar_audio(void) {
-    if (g_reagir_musica) {
-        SetTimer(g_wnd, ID_AUDIO, 1000, NULL);
-    } else {
-        KillTimer(g_wnd, ID_AUDIO);
+static void aplicar_digitando(int ativo) {
+    if (ativo == g_digitando) return;
+    g_digitando = ativo;
+    pet_set_digitando(&g_pet, ativo);
+    if (precisa_timer()) ligar_rapido();
+    render();
+    parar_rapido_se_pode();
+}
+
+/* esquece a digitação: mouse em uso (arrastou o pet), opção desligada ou pet desligado */
+static void zerar_digitacao(void) {
+    g_digit = (DetectorDigitacao){ 0 };
+    g_leitura.valida = 0;
+    aplicar_digitando(0);
+}
+
+static void tick_sensores(void) {
+    if (g_reagir_musica) aplicar_musica(detector_musica(&g_det, ler_pico()));
+    if (g_usar_arremesso) aplicar_digitando(ler_digitacao());
+}
+
+/* um timer de 1 s para os dois sensores; parado se nenhum está ligado ou o pet está desligado */
+static void configurar_sensores(void) {
+    if (!g_reagir_musica || !g_ligado) {
         soltar_medidor();
         g_det = (DetectorMusica){ 0 };
         aplicar_musica(0);
     }
+    if (!g_usar_arremesso || !g_ligado) zerar_digitacao();
+    if (g_ligado && (g_reagir_musica || g_usar_arremesso)) SetTimer(g_wnd, ID_SENSORES, 1000, NULL);
+    else KillTimer(g_wnd, ID_SENSORES);
 }
 
 static void aplicar_sinal_claude(void) {
-    int ativo = g_reagir_claude && contar_sessoes_ativas() > 0;
+    int ativo = g_ligado && g_reagir_claude && contar_sessoes_ativas() > 0;
     if (ativo == g_claude_ativo) return;
     g_claude_ativo = ativo;
     pet_set_trabalhando(&g_pet, ativo);
@@ -769,7 +943,7 @@ static void aplicar_sinal_claude(void) {
 
 static void tick_rapido(void) {
     g_quadros++;
-    if (no_ar() || bola_ativa() ? g_quadros % 3 == 0 : g_quadros % 20 == 0) atualizar_janelas();
+    if (caindo() || bola_ativa() ? g_quadros % 3 == 0 : g_quadros % 20 == 0) atualizar_janelas();
     if (g_wbola && g_bola.est != BOLA_PEGA) {
         int parada = g_bola.est == BOLA_PARADA;
         bola_tick(&g_bola, chao_bola(), &g_telas);
@@ -789,7 +963,7 @@ static void tick_rapido(void) {
     } else if (passo_pet) {
         Estado antes = g_pet.est;
         pet_tick(&g_pet, chao_atual(), &g_telas, rnd);
-        if ((antes == E_CAINDO || antes == E_SALTO) && !no_ar()) atualizar_janelas();
+        if ((antes == E_CAINDO || antes == E_SALTO) && !caindo()) atualizar_janelas();
         if (g_wbola) pet_com_bola(&g_pet, &g_bola, &g_telas, rnd);
         if (g_claude_ativo && g_pet.ticks % 600 == 0) { g_claude_ativo = -1; aplicar_sinal_claude(); }
     }
@@ -830,6 +1004,13 @@ static void tick_lento(void) {
 
 /* ---------- bandeja e menu ---------- */
 
+/* desligado: o ícone fica cinza e meio apagado (alpha do ícone é direto, não pré-multiplicado) */
+static unsigned apagar(unsigned c) {
+    unsigned r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255, l = (r * 30 + g * 59 + b * 11) / 100;
+    l = 0x50 + l * 0x70 / 255;
+    return 0xA0000000u | l << 16 | l << 8 | l;
+}
+
 static HICON criar_icone(void) {
     int s = GetSystemMetrics(SM_CXSMICON);
     int k = s / 16 > 0 ? s / 16 : 1, off = (s - 16 * k) / 2;
@@ -848,7 +1029,7 @@ static HICON criar_icone(void) {
             char c = BICHOS[g_bicho].pose[P_PARADO].q[0][y][x + 2];
             if (c == '.') continue;
             for (int j = 0; j < k; j++)
-                for (int i = 0; i < k; i++) px[(off + y * k + j) * s + off + x * k + i] = cor_pet(c);
+                for (int i = 0; i < k; i++) px[(off + y * k + j) * s + off + x * k + i] = g_ligado ? cor_pet(c) : apagar(cor_pet(c));
         }
     HBITMAP mascara = CreateBitmap(s, s, 1, 1, NULL);
     ICONINFO ii = { TRUE, 0, 0, mascara, cores };
@@ -865,17 +1046,22 @@ static void adicionar_bandeja(void) {
     g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     g_nid.uCallbackMessage = WM_BANDEJA;
     if (!g_nid.hIcon) g_nid.hIcon = criar_icone();
-    lstrcpyW(g_nid.szTip, L"Pixel Pet");
+    lstrcpyW(g_nid.szTip, g_ligado ? L"Pixel Pet" : L"Pixel Pet (desligado)");
     Shell_NotifyIconW(NIM_ADD, &g_nid);
+}
+
+static void atualizar_icone(void) {
+    HICON antigo = g_nid.hIcon;
+    g_nid.hIcon = criar_icone();
+    lstrcpyW(g_nid.szTip, g_ligado ? L"Pixel Pet" : L"Pixel Pet (desligado)");
+    Shell_NotifyIconW(NIM_MODIFY, &g_nid);
+    if (antigo) DestroyIcon(antigo);
 }
 
 static void trocar_bicho(int i) {
     g_bicho = i;
     salvar_config();
-    HICON antigo = g_nid.hIcon;
-    g_nid.hIcon = criar_icone();
-    Shell_NotifyIconW(NIM_MODIFY, &g_nid);
-    if (antigo) DestroyIcon(antigo);
+    atualizar_icone();
     render();
 }
 
@@ -968,12 +1154,67 @@ static void aplicar_acoes(void) {
     g_pet.escalar = g_usar_escalar;
     g_pet.dancar = g_usar_dancar;
     g_pet.plataformas = g_usar_plat;
+    g_pet.arremessar = g_usar_arremesso;
     salvar_config();
+}
+
+/* sinal do Claude, sensores, bola e timers: no começo e ao Ligar */
+static void acordar_tudo(void) {
+    g_claude_ativo = -1;
+    aplicar_sinal_claude();
+    configurar_sensores();
+    if (g_usar_bola && !g_wbola) mostrar_bola(1);
+    agendar_lento();
+    ligar_rapido();
+}
+
+/* Desligar: some tudo (pet com o balão, bola, tábuas, cacos e cesta), param os timers e os sensores,
+   o processo segue vivo só com o ícone cinza. As tábuas que você criou voltam no Ligar. */
+static void desligar(void) {
+    if (g_mouse.ativo) {
+        g_mouse.ativo = 0;
+        g_mouse.na_uplat = -1;
+        ReleaseCapture();
+    }
+    mostrar_bola(0);
+    g_ligado = 0;
+    salvar_config();
+    pet_desligar(&g_pet);
+    g_claude_ativo = 0;
+    configurar_sensores();
+    KillTimer(g_wnd, ID_RAPIDO);
+    KillTimer(g_wnd, ID_LENTO);
+    g_rapido = 0;
+    g_cacos = (Cacos){ 0 };
+    render_cacos();
+    render(); /* desligado: só esconde tábuas e cesta */
+    ShowWindow(g_wnd, SW_HIDE);
+    atualizar_icone();
+}
+
+/* Ligar: volta de onde estava, caindo até o chão de agora; se nunca apareceu (abriu desligado),
+   cai no meio da tela do mouse */
+static void ligar(void) {
+    g_ligado = 1;
+    salvar_config();
+    atualizar_telas();
+    atualizar_janelas();
+    g_dormiu_manual = 0;
+    pet_ligar(&g_pet, &g_telas);
+    if (!g_apareceu) chamar_aqui();
+    g_apareceu = 1;
+    render();
+    ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
+    atualizar_icone();
+    acordar_tudo();
 }
 
 static void abrir_menu(void) {
     HMENU m = CreatePopupMenu(), tam = CreatePopupMenu(), acoes = CreatePopupMenu(), bichos = CreatePopupMenu();
     int dormindo = g_pet.est == E_DORMINDO;
+    AppendMenuW(m, MF_STRING, IDM_LIGAR, g_ligado ? L"Desligar" : L"Ligar");
+    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    if (!g_ligado) goto fim; /* desligado: só Ligar e Fechar */
     AppendMenuW(m, MF_STRING, IDM_DORMIR, dormindo ? L"Acordar" : L"Dormir");
     AppendMenuW(m, MF_STRING, IDM_CHAMAR, L"Chamar aqui");
     AppendMenuW(m, MF_STRING, IDM_CRIAR_PLAT, L"Criar plataforma");
@@ -993,8 +1234,10 @@ static void abrir_menu(void) {
     AppendMenuW(acoes, MF_SEPARATOR, 0, NULL);
     AppendMenuW(acoes, MF_STRING | (g_reagir_claude ? MF_CHECKED : 0), IDM_CLAUDE, L"Reagir ao Claude Code");
     AppendMenuW(acoes, MF_STRING | (g_reagir_musica ? MF_CHECKED : 0), IDM_MUSICA, L"Reagir a m\x00fasica");
+    AppendMenuW(acoes, MF_STRING | (g_usar_arremesso ? MF_CHECKED : 0), IDM_ARREMESSAR, L"Arremessar enquanto digito");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)acoes, L"A\x00e7\x00f5" L"es autom\x00e1ticas");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+fim:
     AppendMenuW(m, MF_STRING, IDM_FECHAR, L"Fechar");
 
     POINT pt;
@@ -1003,8 +1246,13 @@ static void abrir_menu(void) {
     int id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, g_wnd, NULL);
     PostMessageW(g_wnd, WM_NULL, 0, 0);
     DestroyMenu(m);
+    if (!g_ligado) { DestroyMenu(tam); DestroyMenu(acoes); DestroyMenu(bichos); } /* não entraram no menu */
 
     switch (id) {
+    case IDM_LIGAR:
+        if (g_ligado) desligar();
+        else ligar();
+        break;
     case IDM_DORMIR:
         if (dormindo) { g_dormiu_manual = 0; pet_acordar(&g_pet); }
         else { g_dormiu_manual = 1; pet_dormir(&g_pet); }
@@ -1035,7 +1283,13 @@ static void abrir_menu(void) {
     case IDM_MUSICA:
         g_reagir_musica = !g_reagir_musica;
         salvar_config();
-        configurar_audio();
+        configurar_sensores();
+        break;
+    case IDM_ARREMESSAR:
+        g_usar_arremesso = !g_usar_arremesso;
+        aplicar_acoes();
+        configurar_sensores(); /* desligado no meio: ele termina o arremesso no próximo toque no chão */
+        ligar_rapido();
         break;
     case IDM_BOLA:
         g_usar_bola = !g_usar_bola;
@@ -1065,9 +1319,10 @@ static void abrir_menu(void) {
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_TIMER:
+        if (!g_ligado) { KillTimer(h, w); return 0; } /* algum que já estava na fila */
         if (w == ID_RAPIDO) tick_rapido();
         else if (w == ID_LENTO) tick_lento();
-        else if (w == ID_AUDIO) tick_audio();
+        else if (w == ID_SENSORES) tick_sensores();
         return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
@@ -1111,6 +1366,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 g_mouse.arrastando = 1;
                 if (g_mouse.na_bola) bola_pegar(&g_bola);
                 else { g_dormiu_manual = 0; pet_pegar(&g_pet); }
+                zerar_digitacao(); /* arrastando com o mouse: não está digitando */
                 ligar_rapido();
             }
             if (g_mouse.arrastando) {
@@ -1186,6 +1442,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (h == g_wnd && m == WM_SETTINGCHANGE && l && lstrcmpW((LPCWSTR)l, L"ImmersiveColorSet") == 0) tema_mudou();
         if (h == g_wnd && (m == WM_DISPLAYCHANGE || w == SPI_SETWORKAREA)) {
             atualizar_telas();
+            if (!g_ligado) return 0; /* o Ligar solta ele nas telas de então */
             pet_soltar(&g_pet, &g_telas, 0, 0);
             if (g_wbola) bola_soltar(&g_bola, &g_telas, 0, 0);
             ligar_rapido();
@@ -1229,26 +1486,29 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet-plat";
     RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-cesta";
+    RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet";
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                             wc.lpszClassName, L"Pixel Pet", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
     g_msg_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
 
     pet_init(&g_pet, SPR_W, SPR_H, 0, 0);
+    g_pet.chao_em = chao_em; /* a cesta só aparece onde o chão continua embaixo dela */
     aplicar_acoes();
     criar_superficie();
-    atualizar_janelas();
-    chamar_aqui(); /* entra caindo do topo, na tela do mouse */
-    render();
-    ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
+    if (g_ligado) {
+        atualizar_janelas();
+        chamar_aqui(); /* entra caindo do topo, na tela do mouse */
+        g_apareceu = 1;
+        render();
+        ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
+    } else {
+        pet_desligar(&g_pet); /* salvo desligado: só o ícone cinza, até o Ligar */
+    }
     seguir_tema_do_windows();
     adicionar_bandeja();
-    g_claude_ativo = -1;
-    aplicar_sinal_claude();
-    configurar_audio();
-    if (g_usar_bola) mostrar_bola(1);
-    agendar_lento();
-    ligar_rapido();
+    if (g_ligado) acordar_tudo();
 
     HANDLE vigia = FindFirstChangeNotificationW(g_dir_ativo, FALSE,
                                                 FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);

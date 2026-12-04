@@ -40,10 +40,11 @@ leve possível em RAM e CPU**.
   (P/M/G), Bichinho, Reagir ao Claude Code (liga/desliga) e Fechar. Config salva em
   `%LOCALAPPDATA%\pixel-pet\config.ini`.
 - **Bichinhos:** submenu "Bichinho" troca o personagem (original + gato, sapo, fantasminha,
-  pinguim, robozinho, gotinha, Chico); só o visual muda. Os novos saem de `tools/gerar_bichos.mjs`,
+  pinguim, robozinho, gotinha, Chico, basquete); só o visual muda. Os novos saem de `tools/gerar_bichos.mjs`,
   que monta as 49 poses de cada um a partir de um desenho base com as mesmas regras do original
   (piscar, pés alternados ou onda, sentar, amassar, costas, fone, notebook); gato, sapo, pinguim
-  e Chico têm andar de lado e escalada de costas desenhados à mão no próprio gerador. Ele escreve
+  e Chico têm andar de lado e escalada de costas desenhados à mão no próprio gerador; a bola de
+  basquete (sem pé, com braços) anda quicando e acena, escala e dá o tapa no lugar do chute com os braços. Ele escreve
   `src/bichos.h` (commitado; o build não roda Node). Cada bicho tem paleta própria; fone e notebook
   usam a `PALETA` global, por isso `P/p/G/g` são reservadas. Spec:
   [docs/superpowers/specs/2026-12-04-bichinhos-design.md](docs/superpowers/specs/2026-12-04-bichinhos-design.md).

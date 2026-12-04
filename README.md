@@ -10,7 +10,7 @@ notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca
 Todas as poses, com e sem fone, a bola e a plataforma: [docs/variantes.png](docs/variantes.png).
 
 Além do original, dá pra trocar o bicho pelo menu **Bichinho**: gato, sapo, fantasminha, pinguim,
-robozinho, gotinha e o Chico (cachorro salsicha). Todos fazem as mesmas coisas; as poses de cada um:
+robozinho, gotinha, o Chico (cachorro salsicha) e a bola de basquete (de gorro de Natal). Todos fazem as mesmas coisas; as poses de cada um:
 [gato](docs/variantes-gato.png), [sapo](docs/variantes-sapo.png),
 [fantasminha](docs/variantes-fantasminha.png), [pinguim](docs/variantes-pinguim.png),
 [robozinho](docs/variantes-robozinho.png), [gotinha](docs/variantes-gotinha.png),
@@ -35,6 +35,13 @@ robozinho, gotinha e o Chico (cachorro salsicha). Todos fazem as mesmas coisas; 
 - **Várias telas:** anda e é arremessado entre monitores; cada tela tem o seu chão.
 - **Claude Code trabalhando:** senta e digita num mini notebook enquanto alguma sessão do Claude
   Code está processando (veja [Integração com o Claude Code](#integração-com-o-claude-code)).
+- **Arremesso na cesta enquanto você digita:** aparece uma cesta do lado que tiver espaço e ele se
+  joga nela em arco, girando, de novo e de novo; umas entram (a rede segura e solta), outras batem
+  no aro da frente ou no de trás e espirram pra fora, nunca três erros seguidos. Parou de digitar,
+  ele termina o arremesso, a cesta some e ele volta ao que fazia (ao notebook, se o Claude ainda
+  estiver trabalhando). A bola de basquete tem os quadros dela; os outros bichos fazem o mesmo com
+  as poses que já têm (agacha, pula, dá cambalhota, acena). Como ele sabe que você digita sem ler
+  o teclado: [Digitação](#digitação-sem-ler-o-teclado).
 - **Música:** quando sai som contínuo do PC ele põe fone e segue a vida normal (anda, escala, senta,
   digita), com uma dancinha e notinhas de vez em quando. Som curto (o "plim" de uma notificação)
   não conta.
@@ -57,10 +64,10 @@ sem dependência:
 
 | | |
 |---|---|
-| Executável | ~175 KB, um arquivo só (com o ícone) |
+| Executável | ~280 KB, um arquivo só (com o ícone) |
 | Memória privada | ~2 MB |
 | CPU parado | 0%: o timer desliga e o processo só acorda pra decidir a próxima ação |
-| CPU animando | timer de 10 fps; 30 fps só enquanto ele ou a bola está no ar ou na mão |
+| CPU animando | timer de 10 fps; 30 fps só enquanto ele ou a bola está no ar (inclusive no voo do arremesso) ou na mão |
 
 ## Baixar pronto
 
@@ -91,19 +98,26 @@ Ele aparece caindo do topo da tela onde está o mouse. Só uma instância roda p
 
 ## Menu
 
-Clique com o botão direito no bicho ou no ícone dele na bandeja do sistema:
+Clique com o botão direito no bicho ou no ícone dele na bandeja do sistema (no ícone, o clique
+esquerdo abre o mesmo menu):
 
+- **Desligar / Ligar:** Desligar esconde tudo (bicho, bola, tábuas, cesta e balão), para os timers
+  e passa a ignorar digitação, Claude Code e música; o processo continua aberto, só com o ícone
+  cinza na bandeja ("Pixel Pet (desligado)"). Desligado, o menu tem só **Ligar** e **Fechar**.
+  Ligar traz ele de volta caindo de onde estava (ou no meio da tela do mouse, se abriu desligado),
+  com as suas tábuas, e tudo volta a funcionar. Fica salvo: se fechar desligado, abre desligado.
 - **Dormir / Acordar**
 - **Chamar aqui:** traz o pet pra tela onde está o mouse
 - **Criar plataforma:** uma tábua sua, embaixo do mouse (veja "Sua plataforma" acima)
 - **Tamanho:** pequeno, médio ou grande
-- **Bichinho:** o original ou um dos 7 bichos novos; troca na hora
+- **Bichinho:** o original ou um dos 8 bichos novos; troca na hora
 - **Ações automáticas:** liga/desliga cada coisa que ele faz sozinho: andar, escalar a borda,
-  plataformas, bola, dançar com música, dormir sozinho, reagir ao Claude Code e reagir a música.
+  plataformas, bola, dançar com música, dormir sozinho, reagir ao Claude Code, reagir a música e
+  **arremessar enquanto digito** (ligado de fábrica; desligado, a digitação não muda nada).
   O sorteio só escolhe entre as ligadas; desligando tudo, ele fica parado ou sentado.
-- **Fechar**
+- **Fechar:** encerra o processo de verdade (ligado ou desligado)
 
-As escolhas ficam em `%LOCALAPPDATA%\pixel-pet\config.ini`.
+As escolhas ficam em `%LOCALAPPDATA%\pixel-pet\config.ini` (`arremessar` e `ligado` entre elas).
 
 O menu segue o tema do Windows (escuro ou claro) e troca junto quando você muda o tema.
 
@@ -130,13 +144,40 @@ polling. Adicione ao seu `~/.claude/settings.json`, trocando `<voce>` pelo seu u
   sem atividade.
 - Se apagar ou mover o executável, remova os hooks; senão cada sessão mostra um erro de hook (não
   bloqueia nada).
+- Desligado pela bandeja, o pet ignora os hooks; ao Ligar ele relê a pasta e volta ao notebook se
+  alguma sessão estiver trabalhando.
+
+## Digitação (sem ler o teclado)
+
+O pet **não lê tecla nenhuma**: não instala hook de teclado nem consulta o estado das teclas. Ele
+usa só duas perguntas que o Windows responde a qualquer programa, uma vez por segundo, no mesmo
+timer que já existia para o áudio:
+
+- `GetLastInputInfo`: **quando** foi a última entrada (teclado ou mouse, sem dizer qual nem o quê);
+- `GetCursorPos`: onde está o cursor.
+
+Houve entrada desde a leitura anterior e o cursor não andou (até 6 px de tremida): é uma leitura
+"digitando". Clique e roda do mouse também mexem nesse relógio sem mover o cursor, por isso ele
+pede leituras seguidas e tem histerese pra não piscar:
+
+- **entra** com 2 leituras seguidas assim (1 a 2 s digitando com o mouse parado);
+- **sai** com 4 leituras seguidas sem isso (3 a 4 s depois da última tecla), ou **na hora** se o
+  mouse andar 60 px ou mais numa leitura, ou se você arrastar o pet;
+- distâncias em px lógicos, iguais em qualquer escala de tela.
+
+Prioridades: arrastar vence tudo; dormindo, quem acorda é a lógica do sono (com o PC em uso ele
+acorda em até 1 s, a não ser que você tenha mandado dormir pelo menu) e então arremessa; digitar
+vence o notebook, a bola e a dancinha; caindo, escalando ou numa escada de plataformas, ele termina
+o que fazia (a escada some, como no sinal do Claude) e arremessa quando voltar ao chão. A cesta só
+aparece onde cabe inteira na tela, com o arco, e onde o chão continua embaixo dela (na beira de uma
+janela ou numa tábua estreita ele não arremessa e tenta de novo quando mudar de lugar).
 
 ## Como o código é organizado
 
 | Arquivo | Papel |
 |---|---|
-| `src/pet.c`, `src/pet.h` | Lógica pura, sem Win32: estados, física, escolha de superfície, telas, detector de música |
-| `src/main.c` | Janela layered, render, timers, mouse, bandeja, hooks e leitura do pico de áudio |
+| `src/pet.c`, `src/pet.h` | Lógica pura, sem Win32: estados, física, escolha de superfície, telas, detectores de música e de digitação, arremesso |
+| `src/main.c` | Janela layered, render, timers, mouse, bandeja (Ligar/Desligar), hooks, leitura do pico de áudio e da digitação, janela da cesta |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
 | `tools/gerar_icone.c` | Gera o `.ico` do exe a partir do sprite, no build |
 | `tests/test_pet.c` | Testes da lógica (`.\build.ps1 test`) |

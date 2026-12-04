@@ -1223,13 +1223,18 @@ static int tem_cor(const Bicho *b, char c) {
     return 0;
 }
 
-/* todo bicho tem todas as poses, com quadros 20x16 e letras com cor */
+/* todo bicho tem todas as poses, com quadros 20x16 e letras com cor; o arremesso é opcional (quem
+   não tem usa as poses de sempre), mas o Basquete desenha os seus N_ARQ quadros, com e sem fone */
+#define BASQUETE 8
 static void test_bichos(void) {
-    CHECK(N_BICHOS == 8);
+    CHECK(N_BICHOS == 9);
+    CHECK(BICHOS[BASQUETE].pose[P_ARREMESSO].n == N_ARQ && BICHOS[BASQUETE].fone[P_ARREMESSO].n == N_ARQ);
+    CHECK(BICHOS[0].pose[P_ARREMESSO].q == NULL && BICHOS[0].pose[P_ARREMESSO].n == 0);
     for (int b = 0; b < N_BICHOS; b++)
         for (int f = 0; f < 2; f++)
             for (int p = 0; p < N_POSES; p++) {
                 const Pose *s = f ? &BICHOS[b].fone[p] : &BICHOS[b].pose[p];
+                if (p == P_ARREMESSO && !s->q) { CHECK(b != BASQUETE && s->n == 0); continue; }
                 CHECK(s->q && s->n >= 1);
                 if (!s->q) continue;
                 for (int i = 0; i < s->n; i++)
@@ -1243,6 +1248,423 @@ static void test_bichos(void) {
                             }
                     }
             }
+}
+
+/* ---------- arremesso na cesta enquanto você digita ---------- */
+
+static unsigned lcg_s;
+static unsigned rnd_lcg(void) { lcg_s = lcg_s * 1103515245u + 12345u; return lcg_s >> 16; }
+static void tick(Pet *p) { pet_tick(p, 1040, &UMA, rnd_lcg); }
+#define PX 4 /* novo(): corpo de 64 px de altura = 16 pixels do sprite de 4 px */
+
+/* roda até a condição, com limite; devolve se chegou */
+#define ATE(p, cond, max) do { for (int i_ = 0; i_ < (max) && !(cond); i_++) tick(p); } while (0)
+
+static void test_digitacao_histerese(void) {
+    DetectorDigitacao d = { 0 };
+    CHECK(!detector_digitacao(&d, 1, 0));            /* 1 leitura: ainda não */
+    CHECK(detector_digitacao(&d, 1, 0));             /* 2 seguidas, cursor parado: entra */
+    for (int i = 0; i < DIGITA_DESLIGA - 1; i++)
+        CHECK(detector_digitacao(&d, 0, 0));         /* pausa de até 3 leituras não sai (não pisca) */
+    CHECK(detector_digitacao(&d, 1, 0));             /* voltou a digitar, zera a contagem */
+    for (int i = 0; i < DIGITA_DESLIGA - 1; i++) CHECK(detector_digitacao(&d, 0, 0));
+    CHECK(!detector_digitacao(&d, 0, 0));            /* 4 seguidas sem nada: sai */
+
+    /* clique solto (uma leitura com entrada entre leituras paradas) nunca entra */
+    d = (DetectorDigitacao){ 0 };
+    for (int i = 0; i < 10; i++) CHECK(!detector_digitacao(&d, i % 2 == 0, 0));
+    /* entrada com o mouse andando (arrastar, apontar) não é digitação */
+    d = (DetectorDigitacao){ 0 };
+    for (int i = 0; i < 10; i++) CHECK(!detector_digitacao(&d, 1, CURSOR_TREMIDA + 1));
+    /* tremida da mão no mouse conta como parado */
+    d = (DetectorDigitacao){ 0 };
+    detector_digitacao(&d, 1, CURSOR_TREMIDA);
+    CHECK(detector_digitacao(&d, 1, CURSOR_TREMIDA));
+    /* mexer muito o mouse: sai na hora, e precisa de mais 2 leituras para voltar */
+    CHECK(!detector_digitacao(&d, 1, CURSOR_LONGE));
+    CHECK(!detector_digitacao(&d, 1, 0));
+    CHECK(detector_digitacao(&d, 1, 0));
+    /* mexer pouco com a entrada parada só conta como leitura sem digitar */
+    CHECK(detector_digitacao(&d, 0, 30));
+}
+
+static void test_arremesso_cesta_do_lado_com_espaco(void) {
+    Pet p = novo(900, 976);
+    lcg_s = 1;
+    pet_set_digitando(&p, 1);
+    CHECK(p.est == E_ARREMESSO && !pet_cesta_visivel(&p)); /* a cesta é posta no primeiro tick */
+    tick(&p);
+    CHECK(pet_cesta_visivel(&p) && p.arr.fase == ARR_MIRA);
+    CHECK(p.arr.lado == 1 && p.arr.r.l == 900 + 80 + CESTA_DIST * PX);
+    CHECK(p.arr.r.b == 1040 && p.arr.r.r - p.arr.r.l == CESTA_SW * PX && p.arr.r.b - p.arr.r.t == CESTA_SH * PX);
+    CHECK(pes(&p) == 1040 && p.arr.x0 == 900);
+
+    /* virado pra esquerda: cesta à esquerda */
+    p = novo(900, 976);
+    p.dir = -1;
+    pet_set_digitando(&p, 1);
+    tick(&p);
+    CHECK(p.arr.lado == -1 && p.arr.r.r == 900 - CESTA_DIST * PX);
+
+    /* virado pra direita, mas colado na borda direita: a cesta vai pro lado que tem espaço */
+    p = novo(AREA.r - 100, 976);
+    pet_set_digitando(&p, 1);
+    tick(&p);
+    CHECK(p.arr.lado == -1 && p.dir == -1 && p.arr.r.l >= AREA.l);
+
+    /* noutra tela: a cesta respeita a tela onde ele está */
+    p = novo(3200 - 100, 824 - 64);
+    pet_set_digitando(&p, 1);
+    pet_tick(&p, 824, &AB, rnd_lcg);
+    CHECK(pet_cesta_visivel(&p) && p.arr.lado == -1 && p.arr.r.b == 824 && p.arr.r.l >= 1920);
+}
+
+/* o ciclo inteiro: mira, voo até a boca do aro, rede ou aro, comemoração, volta pro lugar */
+static void test_arremesso_ciclo(void) {
+    Pet p = novo(900, 976);
+    lcg_s = 12345;
+    pet_set_digitando(&p, 1);
+    int cestas = 0, erros = 0, seguidos = 0, max_seguidos = 0, voltas = 0, ant = -1, minimo_y = 9999;
+    for (int i = 0; i < 6000; i++) {
+        tick(&p);
+        CHECK(p.est == E_ARREMESSO);
+        if (p.est != E_ARREMESSO) break;
+        CHECK(pes(&p) <= 1040 && p.y >= 0);
+        if ((int)p.y < minimo_y) minimo_y = (int)p.y;
+        int f = p.arr.fase;
+        if (f == ant) continue;
+        if (f == ARR_REDE) {
+            /* entra centrado na boca do aro, com os pés na altura do aro */
+            cestas++;
+            seguidos = 0;
+            CHECK(centro(&p) == p.arr.r.l + CESTA_ARO_CX * PX);
+            CHECK(pes(&p) == p.arr.r.t + CESTA_ARO_Y * PX);
+        }
+        if (f == ARR_ARO) {
+            erros++;
+            if (++seguidos > max_seguidos) max_seguidos = seguidos;
+            CHECK(centro(&p) != p.arr.r.l + CESTA_ARO_CX * PX);
+        }
+        if (f == ARR_MIRA) {
+            CHECK(p.x == p.arr.x0 && pes(&p) == 1040); /* sempre do mesmo lugar */
+            if (ant == ARR_VOLTA) voltas++;
+        }
+        if (f == ARR_FESTA) CHECK(pes(&p) == 1040);
+        ant = f;
+    }
+    CHECK(cestas >= 10 && erros >= 3);
+    CHECK(max_seguidos <= 2);               /* três erros seguidos, nunca */
+    CHECK(cestas > erros);                  /* mais cestas que aro */
+    CHECK(voltas >= (cestas + erros) / 2);  /* volta pro lugar e mira de novo */
+    CHECK(minimo_y < p.arr.r.t);            /* no ápice ele passa acima da tabela */
+    CHECK(minimo_y + p.h <= p.arr.r.t + CESTA_ARO_Y * PX - p.h / 2); /* e chega de cima no aro */
+    CHECK(p.arr.lado == 1);                 /* a cesta não troca de lado no meio */
+}
+
+static void test_arremesso_quadros(void) {
+    Pet p = novo(900, 976);
+    lcg_s = 99;
+    pet_set_digitando(&p, 1);
+    int visto[ARQ_POUSO + 1] = { 0 }, cesta[N_CESTA] = { 0 };
+    for (int i = 0; i < 3000; i++) {
+        tick(&p);
+        int q = arremesso_quadro(&p), c = cesta_quadro(&p);
+        CHECK(q >= 0 && q <= ARQ_POUSO && c >= 0 && c < N_CESTA);
+        visto[q] = 1;
+        cesta[c] = 1;
+    }
+    for (int q = 0; q <= ARQ_POUSO; q++) CHECK(visto[q]);
+    for (int c = 0; c < N_CESTA; c++) CHECK(cesta[c]);
+}
+
+/* digitar vence o notebook; ao parar, volta ao notebook se o Claude continua trabalhando */
+static void test_digitando_vence_notebook(void) {
+    Pet p = novo(900, 976);
+    lcg_s = 5;
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_TRABALHANDO);
+    pet_set_digitando(&p, 1);
+    CHECK(p.est == E_ARREMESSO);
+    for (int i = 0; i < 120; i++) {
+        tick(&p);
+        pet_set_trabalhando(&p, 1); /* sinal repetido do Claude não tira da cesta */
+        pet_decidir(&p, &UMA, rnd_lcg);
+        CHECK(p.est == E_ARREMESSO);
+    }
+    pet_set_digitando(&p, 0);
+    ATE(&p, p.est == E_TRABALHANDO, 500);
+    CHECK(p.est == E_TRABALHANDO && pes(&p) == 1040 && !pet_cesta_visivel(&p));
+
+    /* Claude começa no meio do arremesso: segue arremessando, e vai pro notebook depois */
+    p = novo(900, 976);
+    pet_set_digitando(&p, 1);
+    for (int i = 0; i < 40; i++) tick(&p);
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_ARREMESSO);
+    pet_set_digitando(&p, 0);
+    ATE(&p, p.est == E_TRABALHANDO, 500);
+    CHECK(p.est == E_TRABALHANDO);
+
+    /* sem o Claude: para quieto */
+    p = novo(900, 976);
+    pet_set_digitando(&p, 1);
+    for (int i = 0; i < 80; i++) tick(&p);
+    pet_set_digitando(&p, 0);
+    ATE(&p, p.est != E_ARREMESSO && p.est != E_POUSO, 500);
+    CHECK(p.est == E_PARADO && pes(&p) == 1040 && !pet_cesta_visivel(&p));
+
+    /* Claude terminou enquanto ele arremessava: continua na cesta */
+    p = novo(900, 976);
+    pet_set_trabalhando(&p, 1);
+    pet_set_digitando(&p, 1);
+    pet_set_trabalhando(&p, 0);
+    CHECK(p.est == E_ARREMESSO);
+}
+
+/* digitar também tira da bola e da dancinha */
+static void test_digitando_vence_bola_e_musica(void) {
+    Pet p = novo(900, 976);
+    p.bola = 1;
+    pet_chamar_pra_bola(&p, rnd_lcg);
+    CHECK(p.est == E_CORRENDO);
+    pet_set_digitando(&p, 1);
+    CHECK(p.est == E_ARREMESSO);
+    pet_chamar_pra_bola(&p, rnd_lcg); /* mexer na bola no meio não tira da cesta */
+    CHECK(p.est == E_ARREMESSO);
+
+    p = novo(900, 976);
+    pet_set_musica(&p, 1);
+    CHECK(p.est == E_OUVINDO);
+    pet_set_digitando(&p, 1);
+    CHECK(p.est == E_ARREMESSO && pet_com_fone(&p)); /* de fone, arremessando */
+}
+
+/* arrastar vence tudo: some a cesta; ao soltar, cai, pousa e arremessa de onde parou */
+static void test_arrasto_interrompe_arremesso(void) {
+    Pet p = novo(900, 976);
+    lcg_s = 7;
+    pet_set_digitando(&p, 1);
+    ATE(&p, p.est == E_ARREMESSO && p.arr.fase == ARR_VOO && p.arr.t > 3, 300);
+    CHECK(pet_no_ar(&p));
+    pet_clique(&p, rnd_lcg); /* clique no voo não faz nada */
+    CHECK(p.est == E_ARREMESSO && p.arr.fase == ARR_VOO);
+    pet_pegar(&p);
+    CHECK(p.est == E_PEGO && !pet_cesta_visivel(&p) && !pet_no_ar(&p));
+    for (int i = 0; i < 30; i++) tick(&p);
+    CHECK(p.est == E_PEGO);
+    p.x = 300;
+    p.y = 400;
+    pet_soltar(&p, &UMA, 0, 0);
+    ATE(&p, p.est == E_ARREMESSO && p.arr.fase == ARR_MIRA, 500);
+    CHECK(p.est == E_ARREMESSO && p.arr.fase == ARR_MIRA);
+    CHECK(pes(&p) == 1040 && p.arr.x0 == 300 && pet_cesta_visivel(&p));
+}
+
+/* "Arremessar enquanto digito" desligado no menu: digitação não muda nada */
+static void test_arremessar_desligado_no_menu(void) {
+    Pet p = novo(900, 976);
+    CHECK(p.arremessar == 1); /* ligado por padrão */
+    p.arremessar = 0;
+    pet_set_digitando(&p, 1);
+    CHECK(p.est == E_PARADO);
+    for (unsigned v = 0; v < 10; v++) {
+        p.est = E_PARADO;
+        rnd_vals(v, 0, 0);
+        pet_decidir(&p, &UMA, rnd_seq);
+        CHECK(p.est != E_ARREMESSO);
+    }
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_TRABALHANDO);
+    for (int i = 0; i < 100; i++) tick(&p);
+    CHECK(p.est == E_TRABALHANDO);
+
+    /* desligar no meio: termina o arremesso no próximo toque no chão e para */
+    p = novo(900, 976);
+    pet_set_digitando(&p, 1);
+    for (int i = 0; i < 30; i++) tick(&p);
+    p.arremessar = 0;
+    ATE(&p, p.est != E_ARREMESSO && p.est != E_POUSO, 500);
+    CHECK(p.est == E_PARADO && !pet_cesta_visivel(&p));
+}
+
+/* dormindo não arremessa (quem acorda é a lógica do sono); dormir no voo cai e dorme no chão */
+static void test_arremesso_e_sono(void) {
+    Pet p = novo(900, 976);
+    pet_dormir(&p);
+    pet_set_digitando(&p, 1);
+    CHECK(p.est == E_DORMINDO);
+    pet_decidir(&p, &UMA, rnd_lcg);
+    CHECK(p.est == E_DORMINDO);
+    pet_acordar(&p);
+    CHECK(p.est == E_ARREMESSO);
+
+    p = novo(900, 976);
+    lcg_s = 3;
+    pet_set_digitando(&p, 1);
+    ATE(&p, p.est == E_ARREMESSO && p.arr.fase == ARR_VOO && p.arr.t > 2, 300);
+    pet_dormir(&p);
+    CHECK(p.est == E_CAINDO && p.sono_pendente && !pet_cesta_visivel(&p));
+    ATE(&p, p.est == E_DORMINDO, 500);
+    CHECK(p.est == E_DORMINDO && pes(&p) == 1040);
+}
+
+/* caindo, escalando ou na escada: começa quando voltar ao normal; a escada acaba como no sinal do Claude */
+static void test_arremesso_espera_voltar_ao_chao(void) {
+    Pet p = novo(900, 300);
+    pet_soltar(&p, &UMA, 0, 0);
+    pet_set_digitando(&p, 1);
+    CHECK(p.est == E_CAINDO);
+    ATE(&p, p.est == E_ARREMESSO, 500);
+    CHECK(p.est == E_ARREMESSO && pes(&p) == 1040);
+
+    p = andando_ate_a_parede();
+    CHECK(p.est == E_ESCALANDO);
+    pet_set_digitando(&p, 1);
+    CHECK(p.est == E_ESCALANDO);
+    ATE(&p, p.est == E_ARREMESSO, 3000);
+    CHECK(p.est == E_ARREMESSO);
+
+    p = com_escada();
+    for (int i = 0; i < 1000 && p.escada.atual < 0; i++) tick_escada(&p);
+    pet_set_digitando(&p, 1);
+    CHECK(!p.escada.ativa && nenhuma_viva(&p));
+    for (int i = 0; i < 500 && p.est != E_ARREMESSO; i++) tick_escada(&p);
+    CHECK(p.est == E_ARREMESSO && pes(&p) == 1040);
+
+    /* digitando, não sorteia escada nova */
+    p = novo(900, 976);
+    p.plataformas = 1;
+    p.andar = 0;
+    p.digitando = 1;
+    p.arr.sem_lugar = 1; /* sem cesta aqui: a decisão segue a vida, mas sem plataformas */
+    rnd_vals(0, 0, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(!p.escada.ativa);
+}
+
+/* tábua estreita debaixo dele: o chão só existe entre 880 e 1000 */
+static int chao_tabua(int x, int y_pes) { return x >= 880 && x < 1000 ? y_pes : y_pes + 300; }
+/* janela que começa em 880 e vai até a borda direita da tela */
+static int chao_janela(int x, int y_pes) { return x >= 880 && x < 1920 ? y_pes : y_pes + 300; }
+static int chao_tela(int x, int y_pes) { return x >= 0 && x < 1920 ? y_pes : y_pes + 300; }
+
+static void test_arremesso_sem_lugar(void) {
+    Pet p = novo(900, 976);
+    p.chao_em = chao_tabua;
+    pet_set_digitando(&p, 1);
+    tick(&p);
+    CHECK(p.est == E_PARADO && p.arr.sem_lugar && !pet_cesta_visivel(&p));
+    for (int i = 0; i < 30; i++) tick(&p); /* nada de tentar a cada tick */
+    CHECK(p.est == E_PARADO && pet_precisa_timer(&p) == 0);
+    /* a próxima decisão segue a vida (anda e acha lugar) */
+    rnd_vals(0, 0, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_ANDANDO && !p.arr.sem_lugar);
+    /* com lugar, ao terminar de andar, arremessa */
+    p.chao_em = NULL;
+    ATE(&p, p.est == E_ARREMESSO, 200);
+    CHECK(p.est == E_ARREMESSO);
+    tick(&p);
+    CHECK(pet_cesta_visivel(&p));
+
+    /* sem lugar e parado: a decisão seguinte tenta de novo */
+    p = novo(900, 976);
+    p.chao_em = chao_tabua;
+    pet_set_digitando(&p, 1);
+    tick(&p);
+    p.andar = 0;
+    rnd_vals(0, 0, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO && !p.arr.sem_lugar);
+    p.chao_em = NULL;
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_ARREMESSO);
+
+    /* na beira esquerda da janela: o erro quicaria pra fora dela (atrás dele); mais pra dentro, cabe */
+    p = novo(900, 976);
+    p.chao_em = chao_janela;
+    pet_set_digitando(&p, 1);
+    tick(&p);
+    CHECK(p.est == E_PARADO && p.arr.sem_lugar);
+    p = novo(1000, 976);
+    p.chao_em = chao_janela;
+    pet_set_digitando(&p, 1);
+    tick(&p);
+    CHECK(pet_cesta_visivel(&p) && p.arr.lado == 1);
+    /* na borda da tela não precisa de chão atrás: ele bate na borda e volta */
+    p = novo(0, 976);
+    p.chao_em = chao_tela;
+    pet_set_digitando(&p, 1);
+    tick(&p);
+    CHECK(pet_cesta_visivel(&p) && p.arr.lado == 1);
+
+    /* tela baixa demais pro arco: não cabe */
+    static const Telas BAIXA = { { { 0, 0, 1920, 200 } }, 1 };
+    p = novo(900, 200 - 64);
+    pet_set_digitando(&p, 1);
+    pet_tick(&p, 200, &BAIXA, rnd_lcg);
+    CHECK(p.est == E_PARADO && p.arr.sem_lugar);
+}
+
+static void test_arremesso_timer(void) {
+    Pet p = novo(900, 976);
+    lcg_s = 11;
+    pet_set_digitando(&p, 1);
+    CHECK(pet_precisa_timer(&p) == 1 && !pet_no_ar(&p));
+    tick(&p);
+    CHECK(p.arr.fase == ARR_MIRA && !pet_no_ar(&p)); /* mira no chão: 10 fps */
+    ATE(&p, p.arr.fase == ARR_VOO, 50);
+    CHECK(pet_no_ar(&p));                             /* voo: 30 fps */
+    ATE(&p, p.arr.fase == ARR_FESTA, 300);
+    CHECK(!pet_no_ar(&p) && pet_precisa_timer(&p) == 1);
+    ATE(&p, p.arr.fase == ARR_VOLTA, 50);
+    CHECK(pet_no_ar(&p));
+}
+
+/* Desligar na bandeja: ignora digitação, Claude e música; o timer pode parar; Ligar volta caindo */
+static void test_desligado(void) {
+    Pet p = novo(900, 976);
+    pet_desligar(&p);
+    CHECK(p.desligado && pet_precisa_timer(&p) == 0 && !pet_cesta_visivel(&p));
+    pet_set_digitando(&p, 1);
+    CHECK(!p.digitando && p.est == E_PARADO);
+    pet_set_trabalhando(&p, 1);
+    CHECK(!p.trabalhando && p.est == E_PARADO);
+    pet_set_musica(&p, 1);
+    CHECK(!p.musica && !pet_com_fone(&p));
+    rnd_fixo(0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO);
+    float x0 = p.x, y0 = p.y;
+    for (int i = 0; i < 100; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.x == x0 && p.y == y0 && p.est == E_PARADO && pet_precisa_timer(&p) == 0);
+
+    /* desligar no meio de tudo: trabalho, música, arremesso */
+    p = novo(900, 976);
+    pet_set_trabalhando(&p, 1);
+    pet_set_musica(&p, 1);
+    pet_set_digitando(&p, 1);
+    for (int i = 0; i < 40; i++) tick(&p);
+    pet_desligar(&p);
+    CHECK(p.est == E_PARADO && !p.trabalhando && !p.musica && !p.digitando && !pet_cesta_visivel(&p));
+    CHECK(pet_precisa_timer(&p) == 0 && !pet_no_ar(&p));
+
+    /* desligar na escada: as tábuas somem */
+    p = com_escada();
+    for (int i = 0; i < 1000 && p.escada.atual < 0; i++) tick_escada(&p);
+    pet_desligar(&p);
+    CHECK(!p.escada.ativa && nenhuma_viva(&p) && pet_precisa_timer(&p) == 0);
+
+    /* ligar: volta de onde estava, cai até o chão de agora e os sinais voltam a valer */
+    p.y = 300;
+    pet_ligar(&p, &UMA);
+    CHECK(!p.desligado && p.est == E_CAINDO && pet_precisa_timer(&p) == 1);
+    ATE(&p, p.est == E_PARADO, 500);
+    CHECK(p.est == E_PARADO && pes(&p) == 1040);
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_TRABALHANDO);
+    pet_set_digitando(&p, 1);
+    CHECK(p.est == E_ARREMESSO);
 }
 
 int main(void) {
@@ -1324,6 +1746,19 @@ int main(void) {
     test_caco_chao_sumiu_e_parede();
     test_cacos_pool_troca_os_mais_antigos();
     test_bichos();
+    test_digitacao_histerese();
+    test_arremesso_cesta_do_lado_com_espaco();
+    test_arremesso_ciclo();
+    test_arremesso_quadros();
+    test_digitando_vence_notebook();
+    test_digitando_vence_bola_e_musica();
+    test_arrasto_interrompe_arremesso();
+    test_arremessar_desligado_no_menu();
+    test_arremesso_e_sono();
+    test_arremesso_espera_voltar_ao_chao();
+    test_arremesso_sem_lugar();
+    test_arremesso_timer();
+    test_desligado();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

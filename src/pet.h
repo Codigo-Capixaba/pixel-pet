@@ -10,8 +10,50 @@ typedef struct { Ret r[MAX_TELAS]; int n; } Telas;
 typedef enum {
     E_PARADO, E_ANDANDO, E_SENTADO, E_DORMINDO, E_PEGO, E_CAINDO, E_POUSO,
     E_PENSANDO, E_PULO, E_ACENO, E_TRABALHANDO, E_ESCALANDO, E_OUVINDO,
-    E_CORRENDO, E_CHUTANDO, E_SALTO
+    E_CORRENDO, E_CHUTANDO, E_SALTO, E_ARREMESSO
 } Estado;
+
+/* Arremesso na cesta enquanto você digita. Medidas em pixels do sprite, iguais às do SPR_CESTA
+   (sprites.h): aro nas linhas 14-15, rede até a 22, chão embaixo da linha 43. */
+#define CESTA_SW 24
+#define CESTA_SH 44
+#define CESTA_ARO_Y  14   /* linha de cima do aro */
+#define CESTA_REDE_Y 23   /* primeira linha abaixo da rede */
+#define CESTA_ARO_CX 10   /* meio da boca do aro com a cesta à direita; espelhada, CESTA_SW - 10 */
+#define CESTA_DIST    4   /* do pet até a cesta */
+#define G_ARREMESSO  2.5f /* gravidade da bola: arco mais solto que o pulo do pet */
+#define CHANCE_CESTA  6   /* em 10 entram; o resto bate no aro (três erros seguidos, nunca) */
+
+/* fases: chão (INICIO, MIRA, FESTA) a 10 fps; ar (VOO, REDE, ARO, QUEDA, VOLTA) a 30 fps */
+enum { ARR_INICIO, ARR_MIRA, ARR_VOO, ARR_REDE, ARR_ARO, ARR_QUEDA, ARR_FESTA, ARR_VOLTA };
+/* papel de cada quadro: os N_ARQ primeiros são os do P_ARREMESSO (o Basquete desenha os seus);
+   bicho sem eles usa as poses que já tem. ARQ_GIRO..+3 = girado 0°, 90°, 180°, 270° (horário). */
+enum { ARQ_MIRA, ARQ_SOBE, ARQ_GIRO, ARQ_FESTA = ARQ_GIRO + 4, ARQ_ERROU = ARQ_FESTA + 2, N_ARQ,
+       ARQ_PARADO = N_ARQ, ARQ_POUSO };
+enum { CESTA_NORMAL, CESTA_REDE, CESTA_TORTA, N_CESTA }; /* quadros do SPR_CESTA */
+
+typedef struct {
+    Ret r;             /* a cesta na tela (vale fora da fase INICIO) */
+    int lado;          /* 1 = cesta à direita do pet, -1 = à esquerda */
+    int fase, t, n;    /* fase, ticks nela, quanto dura */
+    float x0;          /* de onde ele arremessa */
+    float xe, ye;      /* onde o voo termina: na boca do aro (ou no aro, se vai errar) */
+    float y_sai;       /* rede: ele desce de ye até aqui */
+    int chao;          /* y dos pés no chão da cesta */
+    int acerta, curto; /* este entra?; erro curto (aro da frente) ou longo (aro de trás, na tabela) */
+    int erros;         /* erros seguidos */
+    int pulos;         /* quiques que faltam na volta */
+    int tocou;         /* tick em que quicou no chão (quadro amassado) */
+    int sem_lugar;     /* não coube cesta aqui: espera a próxima decisão ou ele mudar de lugar */
+} Arremesso;
+
+/* digitação sem ler tecla: o main passa, uma vez por segundo, se houve entrada (GetLastInputInfo,
+   teclado ou mouse) desde a leitura anterior e quanto o cursor andou (px lógicos) */
+typedef struct { int seguidas, paradas, ativo; } DetectorDigitacao;
+#define DIGITA_LIGA     2  /* leituras seguidas com entrada e o cursor parado: entra (1 a 2 s) */
+#define DIGITA_DESLIGA  4  /* leituras seguidas sem digitar: sai (3 a 4 s depois da última) */
+#define CURSOR_TREMIDA  6  /* px: até isso o mouse conta como parado */
+#define CURSOR_LONGE   60  /* px numa leitura: está usando o mouse, sai na hora */
 
 /* escada de plataformas do evento de escalar; topo de cada r[i] é a superfície */
 #define MAX_PLAT 6
@@ -36,6 +78,11 @@ typedef struct {
     int andar, escalar, dancar; /* ações ligadas no menu (pet_init liga) */
     int sono_pendente; /* mandaram dormir lá no alto: dorme ao pousar */
     Escada escada;
+    int digitando, arremessar; /* você digitando; arremessar ligado no menu (pet_init liga) */
+    int desligado;             /* Desligar na bandeja: escondido, ignora digitação, Claude e música */
+    Arremesso arr;
+    /* chão embaixo de (x, y_pes) com janelas e tábuas; o main liga. NULL (testes) = chão contínuo */
+    int (*chao_em)(int x, int y_pes);
 } Pet;
 
 typedef enum { BOLA_PARADA, BOLA_MOVENDO, BOLA_PEGA } EstadoBola;
@@ -122,6 +169,17 @@ void pet_set_musica(Pet *p, int ativo);
 int  pet_com_fone(const Pet *p); /* música tocando: fone em qualquer pose */
 int  detector_musica(DetectorMusica *d, float pico); /* uma leitura por segundo */
 int  pet_precisa_timer(const Pet *p); /* 0 = pode parar o timer rápido */
+int  pet_no_ar(const Pet *p);         /* caindo, saltando ou no voo do arremesso: física a 30 fps */
+
+int  detector_digitacao(DetectorDigitacao *d, int entrada, int mexeu); /* uma leitura por segundo */
+/* digitando vence o notebook e a bola; arrasto vence tudo; dormindo, acorda pela lógica do sono */
+void pet_set_digitando(Pet *p, int ativo);
+int  pet_cesta_visivel(const Pet *p);
+int  cesta_quadro(const Pet *p);      /* CESTA_* */
+int  arremesso_quadro(const Pet *p);  /* ARQ_* */
+
+void pet_desligar(Pet *p);              /* larga trabalho, música, digitação e escada */
+void pet_ligar(Pet *p, const Telas *t); /* volta caindo de onde estava */
 
 void bola_init(Bola *b, int d, float x, float y);
 void bola_tick(Bola *b, int chao_y, const Telas *t);
