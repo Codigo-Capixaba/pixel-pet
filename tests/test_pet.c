@@ -1,5 +1,8 @@
 #include <stdio.h>
+#include <string.h>
 #include "../src/pet.h"
+#include "../src/sprites.h"
+#include "../src/bichos.h"
 
 static int falhas, total;
 #define CHECK(cond) do { total++; if (!(cond)) { falhas++; \
@@ -1214,6 +1217,34 @@ static void test_cacos_pool_troca_os_mais_antigos(void) {
     CHECK(da_a == 0);
 }
 
+static int tem_cor(const Bicho *b, char c) {
+    for (int i = 0; i < b->ncores; i++) if (b->paleta[i].c == c) return 1;
+    for (int i = 0; i < NQ(PALETA); i++) if (PALETA[i].c == c) return 1;
+    return 0;
+}
+
+/* todo bicho tem todas as poses, com quadros 20x16 e letras com cor */
+static void test_bichos(void) {
+    CHECK(N_BICHOS == 8);
+    for (int b = 0; b < N_BICHOS; b++)
+        for (int f = 0; f < 2; f++)
+            for (int p = 0; p < N_POSES; p++) {
+                const Pose *s = f ? &BICHOS[b].fone[p] : &BICHOS[b].pose[p];
+                CHECK(s->q && s->n >= 1);
+                if (!s->q) continue;
+                for (int i = 0; i < s->n; i++)
+                    for (int y = 0; y < SPR_H; y++) {
+                        const char *l = s->q[i][y];
+                        CHECK(strlen(l) == SPR_W);
+                        for (const char *c = l; *c; c++)
+                            if (*c != '.' && !tem_cor(&BICHOS[b], *c)) {
+                                CHECK(!"letra sem cor");
+                                printf("  bicho %d pose %d quadro %d linha %d: '%c'\n", b, p, i, y, *c);
+                            }
+                    }
+            }
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -1292,6 +1323,7 @@ int main(void) {
     test_caco_cai_pousa_e_some();
     test_caco_chao_sumiu_e_parede();
     test_cacos_pool_troca_os_mais_antigos();
+    test_bichos();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

@@ -37,8 +37,16 @@ leve possível em RAM e CPU**.
   sem monitor viram parede. Soltar fora de qualquer tela puxa pra mais próxima.
 - **Botão direito / ícone na bandeja:** enquanto o pet roda, fica um ícone (o próprio bicho) na área de
   notificação. O menu tem: Dormir/Acordar, Chamar aqui (volta pro meio da tela), Criar plataforma, Tamanho
-  (P/M/G), Reagir ao Claude Code (liga/desliga) e Fechar. Config salva em
+  (P/M/G), Bichinho, Reagir ao Claude Code (liga/desliga) e Fechar. Config salva em
   `%LOCALAPPDATA%\pixel-pet\config.ini`.
+- **Bichinhos:** submenu "Bichinho" troca o personagem (original + gato, sapo, fantasminha,
+  pinguim, robozinho, gotinha, Chico); só o visual muda. Os novos saem de `tools/gerar_bichos.mjs`,
+  que monta as 49 poses de cada um a partir de um desenho base com as mesmas regras do original
+  (piscar, pés alternados ou onda, sentar, amassar, costas, fone, notebook); gato, sapo, pinguim
+  e Chico têm andar de lado e escalada de costas desenhados à mão no próprio gerador. Ele escreve
+  `src/bichos.h` (commitado; o build não roda Node). Cada bicho tem paleta própria; fone e notebook
+  usam a `PALETA` global, por isso `P/p/G/g` são reservadas. Spec:
+  [docs/superpowers/specs/2026-12-04-bichinhos-design.md](docs/superpowers/specs/2026-12-04-bichinhos-design.md).
 - Fora dos pixels do bicho, o clique passa para as janelas de trás.
 
 ## Abordagens consideradas

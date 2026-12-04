@@ -9,6 +9,13 @@ notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca
 
 Todas as poses, com e sem fone, a bola e a plataforma: [docs/variantes.png](docs/variantes.png).
 
+Além do original, dá pra trocar o bicho pelo menu **Bichinho**: gato, sapo, fantasminha, pinguim,
+robozinho, gotinha e o Chico (cachorro salsicha). Todos fazem as mesmas coisas; as poses de cada um:
+[gato](docs/variantes-gato.png), [sapo](docs/variantes-sapo.png),
+[fantasminha](docs/variantes-fantasminha.png), [pinguim](docs/variantes-pinguim.png),
+[robozinho](docs/variantes-robozinho.png), [gotinha](docs/variantes-gotinha.png),
+[Chico](docs/variantes-chico.png).
+
 > **Projeto de fã, não oficial.** Inspirado no mascote do Claude Code, mas com personagem e sprites
 > desenhados do zero. Não é afiliado, patrocinado nem endossado pela Anthropic. "Claude" e
 > "Claude Code" são marcas da Anthropic.
@@ -90,6 +97,7 @@ Clique com o botão direito no bicho ou no ícone dele na bandeja do sistema:
 - **Chamar aqui:** traz o pet pra tela onde está o mouse
 - **Criar plataforma:** uma tábua sua, embaixo do mouse (veja "Sua plataforma" acima)
 - **Tamanho:** pequeno, médio ou grande
+- **Bichinho:** o original ou um dos 7 bichos novos; troca na hora
 - **Ações automáticas:** liga/desliga cada coisa que ele faz sozinho: andar, escalar a borda,
   plataformas, bola, dançar com música, dormir sozinho, reagir ao Claude Code e reagir a música.
   O sorteio só escolhe entre as ligadas; desligando tudo, ele fica parado ou sentado.

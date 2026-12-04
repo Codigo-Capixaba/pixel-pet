@@ -11,6 +11,7 @@
 #include <string.h>
 #include "pet.h"
 #include "sprites.h"
+#include "bichos.h"
 
 #ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 #define DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ((DPI_AWARENESS_CONTEXT)-4)
@@ -18,7 +19,7 @@
 
 enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3 };
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
-       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_FECHAR };
+       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_FECHAR, IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
@@ -31,6 +32,7 @@ static Pet g_pet;
 static Bola g_bola;
 static int g_usar_bola, g_usar_plat = 1, g_quadros;
 static int g_usar_andar = 1, g_usar_escalar = 1, g_usar_dancar = 1, g_dormir_sozinho = 1;
+static int g_bicho; /* índice em BICHOS[] */
 static HWND g_wplat[MAX_PLAT];
 static PlatUsuario g_uplat;
 static HWND g_wuplat[MAX_PLAT_USUARIO];
@@ -113,6 +115,14 @@ static unsigned cor(char c) {
     return 0;
 }
 
+/* pet e ícone: paleta do bicho; fone e notebook caem na PALETA */
+static unsigned cor_pet(char c) {
+    const Bicho *b = &BICHOS[g_bicho];
+    for (int i = 0; i < b->ncores; i++)
+        if (b->paleta[i].c == c) return 0xFF000000u | b->paleta[i].rgb;
+    return cor(c);
+}
+
 /* ---------- caminhos e config ---------- */
 
 static void montar_caminhos(void) {
@@ -139,6 +149,8 @@ static void ler_config(void) {
     g_usar_escalar = GetPrivateProfileIntW(L"pet", L"escalar", 1, g_ini) != 0;
     g_usar_dancar = GetPrivateProfileIntW(L"pet", L"dancar", 1, g_ini) != 0;
     g_dormir_sozinho = GetPrivateProfileIntW(L"pet", L"dormir_sozinho", 1, g_ini) != 0;
+    g_bicho = GetPrivateProfileIntW(L"pet", L"bicho", 0, g_ini);
+    if (g_bicho < 0 || g_bicho >= N_BICHOS) g_bicho = 0;
 }
 
 static void salvar_config(void) {
@@ -153,6 +165,8 @@ static void salvar_config(void) {
     WritePrivateProfileStringW(L"pet", L"escalar", g_usar_escalar ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"dancar", g_usar_dancar ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"dormir_sozinho", g_dormir_sozinho ? L"1" : L"0", g_ini);
+    wsprintfW(v, L"%d", g_bicho);
+    WritePrivateProfileStringW(L"pet", L"bicho", v, g_ini);
 }
 
 /* ---------- modo hook: pixel-pet.exe --hook start|stop (stdin = JSON do Claude Code) ---------- */
@@ -364,11 +378,12 @@ static void bloco(int x, int y, int s, unsigned c) {
         for (int i = 0; i < s; i++) ponto(x + i, y + j, c);
 }
 
-static void desenhar_sprite(const char *const *linhas, int w, int h, int x0, int y0, int s, int espelhar) {
+static void desenhar_sprite(const char *const *linhas, int w, int h, int x0, int y0, int s, int espelhar,
+                            unsigned (*cor_de)(char)) {
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
             char c = linhas[y][espelhar ? w - 1 - x : x];
-            if (c != '.') bloco(x0 + x * s, y0 + y * s, s, cor(c));
+            if (c != '.') bloco(x0 + x * s, y0 + y * s, s, cor_de(c));
         }
 }
 
@@ -468,35 +483,36 @@ static void render(void) {
     const char *const *q;
 
     int fone = pet_com_fone(p);
+    const Bicho *b = &BICHOS[g_bicho];
 /* com música, cada pose tem a variante de fone (mesma quantidade de quadros) */
-#define QUADRO(nome, i) (fone ? nome##_FONE[(i) % NQ(nome##_FONE)] : nome[(i) % NQ(nome)])
+#define QUADRO(ps, i) (fone ? b->fone[ps].q[(i) % b->fone[ps].n] : b->pose[ps].q[(i) % b->pose[ps].n])
     switch (p->est) {
-    case E_ANDANDO:     q = QUADRO(SPR_ANDAR, t / 2); break;
-    case E_SENTADO:     q = QUADRO(SPR_SENTADO, 0); break;
-    case E_DORMINDO:    q = QUADRO(SPR_DORMINDO, g_fase_z & 1); break;
-    case E_PEGO:        q = QUADRO(SPR_PEGO, p->ticks / 3); break;
-    case E_CAINDO:      q = QUADRO(SPR_CAINDO, 0); break;
-    case E_SALTO:       q = p->vy < 0 ? QUADRO(SPR_PULO, 2) : QUADRO(SPR_CAINDO, 0); break;
-    case E_POUSO:       q = QUADRO(SPR_POUSO, 0); break;
-    case E_ACENO:       q = QUADRO(SPR_ACENO, t < p->duracao - 2 ? (t / 3) % 2 : 2); break;
-    case E_TRABALHANDO: q = QUADRO(SPR_TRABALHANDO, p->ticks / 2); break;
+    case E_ANDANDO:     q = QUADRO(P_ANDAR, t / 2); break;
+    case E_SENTADO:     q = QUADRO(P_SENTADO, 0); break;
+    case E_DORMINDO:    q = QUADRO(P_DORMINDO, g_fase_z & 1); break;
+    case E_PEGO:        q = QUADRO(P_PEGO, p->ticks / 3); break;
+    case E_CAINDO:      q = QUADRO(P_CAINDO, 0); break;
+    case E_SALTO:       q = p->vy < 0 ? QUADRO(P_PULO, 2) : QUADRO(P_CAINDO, 0); break;
+    case E_POUSO:       q = QUADRO(P_POUSO, 0); break;
+    case E_ACENO:       q = QUADRO(P_ACENO, t < p->duracao - 2 ? (t / 3) % 2 : 2); break;
+    case E_TRABALHANDO: q = QUADRO(P_TRABALHANDO, p->ticks / 2); break;
     case E_PULO:
-        if (t < 2) q = QUADRO(SPR_PULO, 0);
+        if (t < 2) q = QUADRO(P_PULO, 0);
         else if (t < 8) {
             float u = (t - 4.5f) / 3.5f;
-            q = QUADRO(SPR_PULO, 1);
+            q = QUADRO(P_PULO, 1);
             oy = -(int)(g_esc * 7 * (1 - u * u));
-        } else q = QUADRO(SPR_PULO, 2);
+        } else q = QUADRO(P_PULO, 2);
         break;
-    case E_ESCALANDO:   q = QUADRO(SPR_ESCALANDO, t / 3); esp = 0; break;
-    case E_CORRENDO:    q = QUADRO(SPR_ANDAR, t); break;
-    case E_CHUTANDO:    q = QUADRO(SPR_CHUTANDO, 0); break;
-    case E_OUVINDO:     q = SPR_OUVINDO[(p->ticks / 3) % 2]; break;
-    default:            q = QUADRO(SPR_PARADO, 0); break;
+    case E_ESCALANDO:   q = QUADRO(P_ESCALANDO, t / 3); esp = 0; break;
+    case E_CORRENDO:    q = QUADRO(P_ANDAR, t); break;
+    case E_CHUTANDO:    q = QUADRO(P_CHUTANDO, 0); break;
+    case E_OUVINDO:     q = b->pose[P_OUVINDO].q[(p->ticks / 3) % b->pose[P_OUVINDO].n]; break;
+    default:            q = QUADRO(P_PARADO, 0); break;
     }
 #undef QUADRO
 
-    desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt + oy, g_esc, esp);
+    desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt + oy, g_esc, esp, cor_pet);
 
     if (fone) {
         /* duas notinhas subindo, defasadas, uma de cada lado da cabeça */
@@ -504,7 +520,7 @@ static void render(void) {
         for (int k = 0; k < 2; k++) {
             int fase = (p->ticks + k * 10) % 20;
             int nx = k ? g_ml - NOTA_W * s : g_ml + g_pet.w;
-            desenhar_sprite(SPR_NOTA, NOTA_W, NOTA_H, nx, g_mt + 4 * g_esc - fase * g_esc, s, 0);
+            desenhar_sprite(SPR_NOTA, NOTA_W, NOTA_H, nx, g_mt + 4 * g_esc - fase * g_esc, s, 0, cor);
         }
     }
 
@@ -515,14 +531,14 @@ static void render(void) {
             int fase = (g_fase_z + k * 10) % 20;
             int zx = g_ml + g_pet.w * 3 / 4 + fase * s / 2;
             int zy = g_mt + 2 * g_esc - fase * g_esc * 3 / 4;
-            desenhar_sprite(SPR_LETRA_Z, Z_T, Z_T, zx, zy, s, 0);
+            desenhar_sprite(SPR_LETRA_Z, Z_T, Z_T, zx, zy, s, 0, cor);
         }
     }
 
     if (p->est == E_PENSANDO) {
         int s = g_esc;
         int ex = g_ml + g_pet.w / 2 - EST_T * s / 2, ey = g_mt - EST_T * s - s;
-        desenhar_sprite(SPR_ESTRELA[(t / 2) % NQ(SPR_ESTRELA)], EST_T, EST_T, ex, ey, s, 0);
+        desenhar_sprite(SPR_ESTRELA[(t / 2) % NQ(SPR_ESTRELA)], EST_T, EST_T, ex, ey, s, 0, cor);
         desenhar_balao(g_ml + g_pet.w - g_esc * 3, ey + EST_T * s / 2);
     }
 
@@ -829,10 +845,10 @@ static HICON criar_icone(void) {
     /* corpo sem as pontas dos braços: colunas 2..17 = 16x16 */
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++) {
-            char c = SPR_PARADO[0][y][x + 2];
+            char c = BICHOS[g_bicho].pose[P_PARADO].q[0][y][x + 2];
             if (c == '.') continue;
             for (int j = 0; j < k; j++)
-                for (int i = 0; i < k; i++) px[(off + y * k + j) * s + off + x * k + i] = cor(c);
+                for (int i = 0; i < k; i++) px[(off + y * k + j) * s + off + x * k + i] = cor_pet(c);
         }
     HBITMAP mascara = CreateBitmap(s, s, 1, 1, NULL);
     ICONINFO ii = { TRUE, 0, 0, mascara, cores };
@@ -851,6 +867,16 @@ static void adicionar_bandeja(void) {
     if (!g_nid.hIcon) g_nid.hIcon = criar_icone();
     lstrcpyW(g_nid.szTip, L"Pixel Pet");
     Shell_NotifyIconW(NIM_ADD, &g_nid);
+}
+
+static void trocar_bicho(int i) {
+    g_bicho = i;
+    salvar_config();
+    HICON antigo = g_nid.hIcon;
+    g_nid.hIcon = criar_icone();
+    Shell_NotifyIconW(NIM_MODIFY, &g_nid);
+    if (antigo) DestroyIcon(antigo);
+    render();
 }
 
 static void mudar_tamanho(int t) {
@@ -946,7 +972,7 @@ static void aplicar_acoes(void) {
 }
 
 static void abrir_menu(void) {
-    HMENU m = CreatePopupMenu(), tam = CreatePopupMenu(), acoes = CreatePopupMenu();
+    HMENU m = CreatePopupMenu(), tam = CreatePopupMenu(), acoes = CreatePopupMenu(), bichos = CreatePopupMenu();
     int dormindo = g_pet.est == E_DORMINDO;
     AppendMenuW(m, MF_STRING, IDM_DORMIR, dormindo ? L"Acordar" : L"Dormir");
     AppendMenuW(m, MF_STRING, IDM_CHAMAR, L"Chamar aqui");
@@ -955,6 +981,9 @@ static void abrir_menu(void) {
     AppendMenuW(tam, MF_STRING | (g_tamanho == 4 ? MF_CHECKED : 0), IDM_TAM_M, L"M\x00e9" L"dio");
     AppendMenuW(tam, MF_STRING | (g_tamanho == 5 ? MF_CHECKED : 0), IDM_TAM_G, L"Grande");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)tam, L"Tamanho");
+    for (int i = 0; i < N_BICHOS; i++)
+        AppendMenuW(bichos, MF_STRING | (g_bicho == i ? MF_CHECKED : 0), IDM_BICHO0 + i, BICHOS[i].nome);
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)bichos, L"Bichinho");
     AppendMenuW(acoes, MF_STRING | (g_usar_andar ? MF_CHECKED : 0), IDM_ANDAR, L"Andar");
     AppendMenuW(acoes, MF_STRING | (g_usar_escalar ? MF_CHECKED : 0), IDM_ESCALAR, L"Escalar a borda");
     AppendMenuW(acoes, MF_STRING | (g_usar_plat ? MF_CHECKED : 0), IDM_PLAT, L"Plataformas");
@@ -1025,6 +1054,9 @@ static void abrir_menu(void) {
     case IDM_DANCAR: g_usar_dancar = !g_usar_dancar; aplicar_acoes(); break;
     case IDM_DORMIR_SOZINHO: g_dormir_sozinho = !g_dormir_sozinho; aplicar_acoes(); break;
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
+    default:
+        if (id >= IDM_BICHO0 && id < IDM_BICHO0 + N_BICHOS) trocar_bicho(id - IDM_BICHO0);
+        break;
     }
 }
 
