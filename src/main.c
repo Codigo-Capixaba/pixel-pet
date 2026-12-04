@@ -361,7 +361,7 @@ static int chao_atual(void) {
 }
 
 static int chao_bola(void) {
-    return superficie_abaixo((int)g_bola.x + g_bola.d / 2, (int)g_bola.y + g_bola.d, g_janelas, g_njanelas, &g_telas);
+    return chao_em((int)g_bola.x + g_bola.d / 2, (int)g_bola.y + g_bola.d);
 }
 
 static int no_ar(void) { return g_pet.est == E_CAINDO || g_pet.est == E_SALTO; }
