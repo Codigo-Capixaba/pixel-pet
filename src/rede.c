@@ -77,6 +77,22 @@ static int host_valido(const char *h, size_t n) {
     return 1;
 }
 
+/* IPv4 literal estrito (4 octetos decimais, sem zero à esquerda) em 10/8, 172.16/12 ou 192.168/16. */
+static int ipv4_privado(const char *h) {
+    int o[4], n = 0;
+    while (n < 4) {
+        if (*h < '0' || *h > '9') return 0;
+        int v = 0, d = 0;
+        if (*h == '0' && h[1] >= '0' && h[1] <= '9') return 0;
+        while (*h >= '0' && *h <= '9') { v = v * 10 + (*h++ - '0'); if (++d > 3) return 0; }
+        if (v > 255) return 0;
+        o[n++] = v;
+        if (n < 4) { if (*h++ != '.') return 0; }
+    }
+    if (*h) return 0;
+    return o[0] == 10 || (o[0] == 172 && o[1] >= 16 && o[1] <= 31) || (o[0] == 192 && o[1] == 168);
+}
+
 int rede_convite_ler(const char *txt, RedeConvite *out) {
     char t[400];
     size_t n = txt ? strlen(txt) : 0;
@@ -107,8 +123,8 @@ int rede_convite_ler(const char *txt, RedeConvite *out) {
         if (digitos == 0 || v < 1 || v > 65535) return 0;
         c.porta = v;
     }
-    /* sem TLS só pra a própria máquina: um amigo de verdade tem que vir por wss */
-    if (!c.seguro && strcmp(c.host, "127.0.0.1") != 0 && strcmp(c.host, "localhost") != 0) return 0;
+    /* sem TLS só na própria máquina ou na rede local: pela internet tem que ser wss */
+    if (!c.seguro && strcmp(c.host, "127.0.0.1") != 0 && strcmp(c.host, "localhost") != 0 && !ipv4_privado(c.host)) return 0;
 
     if (strncmp(p, "/?sala=", 7) != 0) return 0;
     p += 7;

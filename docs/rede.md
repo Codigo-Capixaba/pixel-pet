@@ -148,6 +148,19 @@ node pet-falso.mjs "<convite>" 3                          # finge um colega (bic
 node intruso.mjs "<convite>"                              # entra sem o segredo; o pet tem que ignorar
 ```
 
+### Na mesma rede (sem hospedagem)
+
+Quem cria roda o relay escutando na rede local e põe o IP da própria máquina no `config.ini`:
+
+```
+HOST=0.0.0.0 node servidor/relay.mjs        # PowerShell: $env:HOST="0.0.0.0"; node servidor/relay.mjs
+# config.ini:  [rede]  relay=ws://192.168.0.15:8080   (IP da máquina; ipconfig)
+```
+
+O Windows pergunta sobre o firewall: liberar só na rede privada. O cliente aceita `ws://` sem TLS apenas
+para `127.0.0.1`, `localhost` e IPv4 privado literal (10/8, 172.16/12, 192.168/16); qualquer outro host
+exige `wss://`. O selo HMAC continua valendo, só o conteúdo (posição de pet e bola) trafega sem cifra.
+
 ### Ainda não tem
 
 - Padrão oficial do relay (hoje o padrão é a própria máquina).

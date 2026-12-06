@@ -1483,6 +1483,17 @@ static void test_rede_convite(void) {
 
     /* tudo que foge do formato é recusado */
     U("ws://relay.exemplo.com/?sala=%s#%s", sala, seg);   CHECK(!rede_convite_ler(u, &c)); /* sem TLS fora da máquina */
+    U("ws://192.168.0.15:8080/?sala=%s#%s", sala, seg);   CHECK(rede_convite_ler(u, &c) && c.porta == 8080);
+    U("ws://10.1.2.3/?sala=%s#%s", sala, seg);            CHECK(rede_convite_ler(u, &c));
+    U("ws://172.16.0.1/?sala=%s#%s", sala, seg);          CHECK(rede_convite_ler(u, &c));
+    U("ws://172.31.255.254/?sala=%s#%s", sala, seg);      CHECK(rede_convite_ler(u, &c));
+    U("ws://172.32.0.1/?sala=%s#%s", sala, seg);          CHECK(!rede_convite_ler(u, &c));
+    U("ws://172.15.0.1/?sala=%s#%s", sala, seg);          CHECK(!rede_convite_ler(u, &c));
+    U("ws://8.8.8.8/?sala=%s#%s", sala, seg);             CHECK(!rede_convite_ler(u, &c));
+    U("ws://192.168.0.1.evil.com/?sala=%s#%s", sala, seg); CHECK(!rede_convite_ler(u, &c));
+    U("ws://192.168.0/?sala=%s#%s", sala, seg);           CHECK(!rede_convite_ler(u, &c));
+    U("ws://192.168.0.256/?sala=%s#%s", sala, seg);       CHECK(!rede_convite_ler(u, &c));
+    U("ws://192.168.01.1/?sala=%s#%s", sala, seg);        CHECK(!rede_convite_ler(u, &c));
     U("http://127.0.0.1/?sala=%s#%s", sala, seg);          CHECK(!rede_convite_ler(u, &c));
     U("wss://host:0/?sala=%s#%s", sala, seg);              CHECK(!rede_convite_ler(u, &c));
     U("wss://host:65536/?sala=%s#%s", sala, seg);          CHECK(!rede_convite_ler(u, &c));
