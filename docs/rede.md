@@ -1,6 +1,6 @@
 # Pets conversando entre si — protocolo e modelo de ameaças
 
-Status: **em implementação**. Pronto: codec (`src/rede.c`), relay (`servidor/`) e cliente com o boneco do colega (`src/rede_cli.c`). Como o repositório é público, o protocolo também é:
+Status: **em implementação**. Pronto: codec e selo (`src/rede.c`), relay (`servidor/`) e cliente com o boneco do colega (`src/rede_cli.c`). Como o repositório é público, o protocolo também é:
 a segurança não pode depender de ninguém desconhecer o código.
 
 ## Objetivo
@@ -29,7 +29,7 @@ carrega dado do usuário.
 |---|---|---|
 | 1 | codec da mensagem + relay com sala por convite | feito |
 | 2 | cliente: conexão (`winhttp`), convite no menu, boneco do colega na tela | feito |
-| 3 | convite assinado: par de chaves por instalação, mensagens assinadas | a fazer |
+| 3 | convite com segredo e mensagens seladas (HMAC) | feito |
 | 4 | bola compartilhada e chute | a fazer |
 | 5 | seguir um ao outro | a fazer |
 | 6 | bombinha (sprites de bomba, explosão e tonto, mira, vento) | a fazer |
@@ -51,14 +51,15 @@ carrega dado do usuário.
 
 ## Mensagem
 
-Binária, tamanho fixo, little-endian. O receptor confere o tamanho **antes** de ler qualquer campo
-e descarta o resto em silêncio.
+Binária, tamanho fixo (38 bytes com o selo), little-endian. O receptor confere o tamanho e o selo
+**antes** de ler qualquer campo e descarta o resto em silêncio.
 
 ```
 offset  tam  campo
 0       1    versao      (1)
 1       1    tipo        (0=estado, 1=bola, 2=tchau)
-2       2    reservado   (0; descarta se diferente)
+2       1    slot        (0..3: o de quem mandou; tem que bater com o que o relay diz)
+3       1    reservado   (0; descarta se diferente)
 4       4    seq         (cresce a cada mensagem do emissor)
 8       1    bicho       (índice; valida contra N_BICHOS)
 9       1    acao        (enum de whitelist, ver abaixo)
@@ -67,7 +68,7 @@ offset  tam  campo
 14      2    vx          (px/tick, com sinal, limitado)
 16      2    vy
 18      4    ts_ms       (relógio do emissor, só pra ordenar/descartar velhas)
-22      ...  assinatura  (entrega 3: ECDSA P-256 sobre os 22 bytes acima + id da sala)
+22      16   selo        (HMAC-SHA256(segredo, sala || 22 bytes acima), cortado em 16 bytes)
 ```
 
 - Posição em **fração da tela**, não em pixel: as telas dos peers têm tamanhos diferentes.
@@ -85,14 +86,14 @@ offset  tam  campo
 | Ameaça | Mitigação |
 |---|---|
 | Pacote malformado explora o parser (C, memória) | tamanho fixo, checa tamanho antes de ler, sem ponteiro nem tamanho vindo da rede, sem string, fuzz test do parser no CI, `-fstack-protector` |
-| Peer falso se passa por amigo | convite aleatório e assinatura por instalação; fingerprint confirmado na conversa entre os amigos |
+| Peer falso se passa por amigo | só quem tem o convite tem o segredo; mensagem sem selo válido é descartada antes de qualquer outra checagem |
 | Adivinhar sala alheia | código de convite com 128 bits ou mais, nunca nome escolhido |
-| Replay de mensagem antiga | `seq` monotônico por peer + janela de `ts_ms` |
+| Replay de mensagem antiga | `seq` monotônico por peer; o selo amarra a mensagem à sala e o `slot` vai dentro dele, então não dá pra reaproveitar a de um peer como se fosse de outro |
 | Flood de mensagens (DoS no cliente) | limite de taxa por peer (60 msg/s, no cliente e no relay), descarta o excesso, desconecta reincidente |
 | Peer manda o pet fazer algo ruim | não existe comando; só estados da whitelist, e o pet local decide |
 | Vazamento de atividade do usuário | campos proibidos (princípio 5), revisão obrigatória em PR que mexa no protocolo |
 | Vazamento de IP (dado pessoal, LGPD) | aviso no opt-in; relay sem log de IP; só entre quem trocou convite |
-| Relay malicioso ou comprometido | só vê estado genérico; não consegue forjar mensagem (assinada); é self-hostable, quem não confia sobe o seu |
+| Relay malicioso ou comprometido | só vê estado genérico; não tem o segredo (vai depois do `#`, que nunca sai do PC), então não forja nem troca o `slot` de ninguém; é self-hostable, quem não confia sobe o seu |
 | Atacante na LAN (UDP, opcional) | só aceita mensagem assinada de peer conhecido; desliga em rede pública |
 | Peer incomoda o usuário | bloquear peer no menu, limite de peers por sala (4), timeout de quem some |
 
@@ -106,25 +107,28 @@ Burro de propósito: não interpreta a mensagem, não guarda nada e não loga IP
 
   | primeiro byte | conteúdo |
   |---|---|
-  | 0 dado | `[0, slot, ...22 bytes]`, repassado aos outros da sala (nunca ecoa pra quem mandou) |
+  | 0 dado | `[0, slot, ...38 bytes]`, repassado aos outros da sala (nunca ecoa pra quem mandou) |
   | 1 entrou | `[1, slot]` |
   | 2 saiu | `[2, slot]` |
   | 3 bem-vindo | `[3, meu_slot]`, o primeiro quadro que o cliente recebe |
 
-- O cliente manda só os 22 bytes da mensagem. Tamanho errado fecha a conexão (1009), texto fecha (1003)
+- O cliente manda só o pacote selado (38 bytes). Tamanho errado fecha a conexão (1009), texto fecha (1003)
   e passar de 60 msg/s fecha (1008). Máximo de 4 peers por sala; sala vazia some.
 - Sem resposta ao ping a cada 30 s a conexão cai. Cliente lento (buffer cheio) é pulado, não trava a sala.
 - TLS fica por conta de um proxy na frente (Caddy ou nginx), pra o pet usar `wss://`. O relay só
   ouve em `127.0.0.1` por padrão (`HOST` e `PORT` por variável de ambiente).
-- O `slot` vem do relay, então um relay malicioso poderia trocá-lo. A assinatura (entrega 3) fecha isso.
+- O `slot` vem do relay, mas o `slot` de quem mandou também vai dentro da parte selada: o receptor
+  descarta se os dois não baterem.
 
 ## Cliente (internet)
 
 Já funciona: menu **Pets em dupla** com *Criar convite*, *Entrar com o convite copiado* e *Desconectar*.
 
-- O convite é a URL completa, `wss://host/?sala=<32 hex>` (`ws://` só pra `127.0.0.1` e `localhost`). Quem
-  entra vê o endereço e confirma antes de conectar, porque o convite escolhe pra onde o pet conecta e o
-  IP fica visível pra esse servidor.
+- O convite é a URL completa, `wss://host/?sala=<32 hex>#<32 hex>` (`ws://` só pra `127.0.0.1` e
+  `localhost`). O que vem depois do `#` é o **segredo da sala**: nunca vai pra rede, o relay não o
+  conhece, e quem tem o convite tem a chave, então só se manda pra quem vai entrar. Quem entra vê o
+  endereço e confirma antes de conectar, porque o convite escolhe pra onde o pet conecta e o IP fica
+  visível pra esse servidor.
 - O relay vem do `config.ini` (`[rede]`, `relay=ws://127.0.0.1:8080` por padrão). Nada conecta sozinho:
   só depois de *Criar* ou *Entrar*, e não reconecta ao reabrir o pet.
 - Conexão, parser e fila rodam numa thread própria; a janela só recebe um aviso. Cair a conexão
@@ -138,15 +142,15 @@ Já funciona: menu **Pets em dupla** com *Criar convite*, *Entrar com o convite 
 cd servidor && npm install && node relay.mjs            # relay em 127.0.0.1:8080
 # no pet: Pets em dupla > Criar convite; depois, com o convite copiado:
 node pet-falso.mjs "<convite>" 3                          # finge um colega (bicho 3) andando, levantado e dormindo
+node intruso.mjs "<convite>"                              # entra sem o segredo; o pet tem que ignorar
 ```
 
 ### Ainda não tem
 
-- (entrega 3) Cada instalação gera um par de chaves ECDSA P-256 na primeira vez (`bcrypt`, já linkado) e
-  guarda a privada no perfil do usuário. A pública é o id do peer.
-- (entrega 3) Convite que expira e pode ser revogado.
-- Mensagens assinadas, pra o relay não poder trocar o `slot` de ninguém.
 - Padrão oficial do relay (hoje o padrão é a própria máquina).
+- Revogar ou expirar convite: hoje o convite vale enquanto alguém usar aquela sala; pra "trocar a chave", crie outro.
+- Distinguir um amigo do outro dentro da sala: todo mundo que tem o convite tem a mesma chave, então um
+  amigo poderia se passar por outro. Aceitável entre amigos; chave por pessoa fica pra depois, se precisar.
 
 ## Fora de escopo
 
