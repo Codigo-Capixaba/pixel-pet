@@ -1,6 +1,8 @@
 #include "pet.h"
 
 #include <limits.h>
+#include <stdlib.h>
+#include <string.h>
 
 static int cobre_x(const Ret *r, int x) { return x >= r->l && x < r->r; }
 
@@ -627,4 +629,26 @@ void pet_com_bola(Pet *p, Bola *b, const Telas *t, unsigned (*rnd)(void)) {
     if (dx > -2 && dx < 2) return; /* bola no ar bem em cima: espera cair */
     if (!sai_da_tabua(p, p->dir * VEL_CORRER) && cabe(t, p->x + p->dir * VEL_CORRER, p->w, pes - 1)) p->x += p->dir * VEL_CORRER;
     else desistir(p);
+}
+
+/* valor logo depois de `"chave":`; NULL se a chave não existe (o aspas fecha a chave, então "pidDomain" não casa com "pid") */
+static const char *valor_json(const char *json, const char *chave) {
+    char padrao[32];
+    size_t n = strlen(chave);
+    if (n + 4 > sizeof padrao) return NULL;
+    padrao[0] = '"';
+    memcpy(padrao + 1, chave, n);
+    memcpy(padrao + 1 + n, "\":", 3);
+    const char *p = strstr(json, padrao);
+    return p ? p + n + 3 : NULL;
+}
+
+int sessao_claude_ler(const char *json, SessaoClaude *s) {
+    const char *pid = valor_json(json, "pid"), *status = valor_json(json, "status");
+    if (!pid || !status || *pid < '0' || *pid > '9' || *status != '"') return 0;
+    s->pid = strtoul(pid, NULL, 10);
+    s->ocupado = strncmp(status, "\"busy\"", 6) == 0;
+    const char *ini = valor_json(json, "procStart");
+    s->inicio = ini && *ini == '"' ? strtoull(ini + 1, NULL, 10) : 0;
+    return s->pid != 0;
 }

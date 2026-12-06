@@ -1350,6 +1350,21 @@ static void test_bichos(void) {
             }
 }
 
+static void test_sessao_claude(void) {
+    SessaoClaude s;
+    const char *busy = "{\"pid\":6128,\"sessionId\":\"x\",\"procStart\":\"134410342623323360\",\"pidDomain\":\"win32:pc\","
+                       "\"name\":\"a\\\"status\\\":\\\"busy\\\"\",\"status\":\"busy\",\"statusUpdatedAt\":1}";
+    CHECK(sessao_claude_ler(busy, &s) && s.pid == 6128 && s.ocupado && s.inicio == 134410342623323360ULL);
+    const char *idle = "{\"pid\":17876,\"procStart\":\"5\",\"status\":\"idle\",\"statusUpdatedAt\":9}";
+    CHECK(sessao_claude_ler(idle, &s) && s.pid == 17876 && !s.ocupado && s.inicio == 5);
+    CHECK(sessao_claude_ler("{\"pid\":7,\"status\":\"waiting\"}", &s) && !s.ocupado && s.inicio == 0);
+    CHECK(!sessao_claude_ler("{\"pid\":7}", &s));
+    CHECK(!sessao_claude_ler("{\"status\":\"busy\"}", &s));
+    CHECK(!sessao_claude_ler("{\"pid\":\"7\",\"status\":\"busy\"}", &s));
+    CHECK(!sessao_claude_ler("{\"pid\":0,\"status\":\"busy\"}", &s));
+    CHECK(!sessao_claude_ler("", &s));
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -1433,6 +1448,7 @@ int main(void) {
     test_caco_chao_sumiu_e_parede();
     test_cacos_pool_troca_os_mais_antigos();
     test_bichos();
+    test_sessao_claude();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

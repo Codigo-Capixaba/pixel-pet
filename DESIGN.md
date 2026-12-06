@@ -77,12 +77,16 @@ leve possível em RAM e CPU**.
   (`Shell_NotifyIcon`) gerado do sprite em runtime; o ícone do exe sai do mesmo sprite
   (`tools/gerar_icone.c` gera o `.ico` no build).
 - Uma instância só (mutex nomeado).
-- Sinal "Claude trabalhando": hooks do Claude Code chamam o próprio exe (`pixel-pet.exe --hook
-  start|stop`, ~10 ms). `UserPromptSubmit` e `PreToolUse` criam/renovam
-  `%LOCALAPPDATA%\pixel-pet\ativo\<session_id>`; `Stop` e `SessionEnd` apagam. O pet vigia a pasta
-  com `FindFirstChangeNotification` (sem polling) e ignora arquivo parado há mais de 15 min (sessão
-  interrompida com Esc). O arquivo guarda o PID do `claude.exe` dono da sessão: se o processo
-  morreu (chat fechado no meio do turno), o pet apaga o arquivo na hora.
+- Sinal "Claude trabalhando", sem configuração: o Claude Code grava `status` (`busy`/`idle`), `pid`
+  e `procStart` em `~/.claude/sessions/<pid>.json` (ou `$CLAUDE_CONFIG_DIR/sessions`). O pet vigia a
+  pasta com `FindFirstChangeNotification` e conta sessões `busy` cujo processo existe com o mesmo
+  horário de início (pid reciclado não passa). Parser puro em `sessao_claude_ler` (`pet.c`),
+  testado. Formato não documentado: por isso o hook continua como segunda via.
+- Hooks (Claude Code e Codex): chamam o próprio exe (`pixel-pet.exe --hook start|stop`, ~10 ms).
+  `UserPromptSubmit` e `PreToolUse` criam/renovam `%LOCALAPPDATA%\pixel-pet\ativo\<session_id>`;
+  `Stop` e `SessionEnd` apagam. Arquivo parado há mais de 15 min expira. O arquivo guarda o PID do
+  `claude.exe`/`codex.exe` dono da sessão: se o processo morreu, o pet apaga o arquivo na hora. Se
+  o registro de sessões do Claude existe pra esse PID, ele manda no hook (Esc não roda `Stop`).
 
 ## Fora de escopo
 Som, vários bichos, integração com notificações (fora o sinal de trabalho do Claude Code),

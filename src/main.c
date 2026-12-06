@@ -75,7 +75,7 @@ static HGDIOBJ g_plat_orig;
 static unsigned *g_plat_px;
 static UINT g_msg_taskbar;
 static NOTIFYICONDATAW g_nid;
-static WCHAR g_dir_cfg[MAX_PATH], g_ini[MAX_PATH], g_dir_ativo[MAX_PATH];
+static WCHAR g_dir_cfg[MAX_PATH], g_ini[MAX_PATH], g_dir_ativo[MAX_PATH], g_dir_sessoes[MAX_PATH];
 #define N_AMOSTRAS 8
 static struct {
     int ativo, arrastando, n, na_bola; /* na_bola: o arrasto é da bola, não do pet */
@@ -142,6 +142,12 @@ static void montar_caminhos(void) {
     wsprintfW(g_dir_ativo, L"%s\\ativo", g_dir_cfg);
     CreateDirectoryW(g_dir_cfg, NULL);
     CreateDirectoryW(g_dir_ativo, NULL);
+
+    /* só leitura: a pasta é do Claude Code, o pet nunca cria nada lá */
+    DWORD n = GetEnvironmentVariableW(L"CLAUDE_CONFIG_DIR", base, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) wsprintfW(g_dir_sessoes, L"%s\\sessions", base);
+    else if ((n = GetEnvironmentVariableW(L"USERPROFILE", base, MAX_PATH)) > 0 && n < MAX_PATH)
+        wsprintfW(g_dir_sessoes, L"%s\\.claude\\sessions", base);
 }
 
 static void ler_config(void) {
@@ -192,8 +198,8 @@ static int extrair_session_id(const char *json, WCHAR *out, int max) {
     return n > 0;
 }
 
-/* sobe a árvore de processos até o claude.exe dono do hook; 0 se não achar (ex.: instalação via node) */
-static DWORD pid_do_claude(void) {
+/* sobe a árvore de processos até o claude.exe ou codex.exe dono do hook; 0 se não achar (ex.: instalação via node) */
+static DWORD pid_do_agente(void) {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return 0;
     DWORD alvo = GetCurrentProcessId(), achado = 0;
@@ -202,7 +208,7 @@ static DWORD pid_do_claude(void) {
         DWORD pai = 0;
         for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) {
             if (pe.th32ProcessID != alvo) continue;
-            if (nivel > 0 && lstrcmpiW(pe.szExeFile, L"claude.exe") == 0) achado = alvo;
+            if (nivel > 0 && (lstrcmpiW(pe.szExeFile, L"claude.exe") == 0 || lstrcmpiW(pe.szExeFile, L"codex.exe") == 0)) achado = alvo;
             pai = pe.th32ParentProcessID;
             break;
         }
@@ -233,6 +239,60 @@ static DWORD ler_pid_sessao(const WCHAR *arq) {
     return (DWORD)strtoul(txt, NULL, 10);
 }
 
+/* o início do processo tem que bater: pid reciclado por outro programa não conta */
+static int processo_e_o_mesmo(DWORD pid, ULONGLONG inicio) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return GetLastError() == ERROR_ACCESS_DENIED;
+    FILETIME criado, fim, kernel, usuario;
+    DWORD codigo = 0;
+    int ok = GetProcessTimes(h, &criado, &fim, &kernel, &usuario) && GetExitCodeProcess(h, &codigo) && codigo == STILL_ACTIVE;
+    CloseHandle(h);
+    if (!ok) return 0;
+    return !inicio || (((ULONGLONG)criado.dwHighDateTime << 32) | criado.dwLowDateTime) == inicio;
+}
+
+static int ler_sessao_claude(const WCHAR *arq, SessaoClaude *out) {
+    char txt[8192];
+    DWORD lidos = 0;
+    HANDLE f = CreateFileW(arq, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    int ok = ReadFile(f, txt, sizeof txt - 1, &lidos, NULL);
+    CloseHandle(f);
+    if (!ok) return 0;
+    txt[lidos] = 0;
+    return sessao_claude_ler(txt, out);
+}
+
+/* estado que o próprio Claude Code grava: 1 ocupado, 0 ocioso, -1 sem registro de processo vivo (aí vale o hook) */
+static int status_sessao_claude(DWORD pid) {
+    WCHAR arq[MAX_PATH];
+    SessaoClaude sc;
+    if (!pid || !g_dir_sessoes[0]) return -1;
+    wsprintfW(arq, L"%s\\%lu.json", g_dir_sessoes, pid);
+    if (!ler_sessao_claude(arq, &sc) || sc.pid != pid || !processo_e_o_mesmo(pid, sc.inicio)) return -1;
+    return sc.ocupado;
+}
+
+/* acha o Claude sozinho: qualquer sessão viva marcada como ocupada, sem hook nenhum */
+static int contar_sessoes_ocupadas(void) {
+    WCHAR padrao[MAX_PATH], arq[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    if (!g_dir_sessoes[0]) return 0;
+    wsprintfW(padrao, L"%s\\*.json", g_dir_sessoes);
+    HANDLE h = FindFirstFileW(padrao, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    int n = 0;
+    do {
+        SessaoClaude sc;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        wsprintfW(arq, L"%s\\%s", g_dir_sessoes, fd.cFileName);
+        if (ler_sessao_claude(arq, &sc) && sc.ocupado && processo_e_o_mesmo(sc.pid, sc.inicio)) n++;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return n;
+}
+
 static int modo_hook(const char *acao) {
     static char buf[8192];
     DWORD lidos, total = 0;
@@ -259,7 +319,7 @@ static int modo_hook(const char *acao) {
         if (f != INVALID_HANDLE_VALUE) {
             char txt[16];
             DWORD escritos;
-            WriteFile(f, txt, (DWORD)wsprintfA(txt, "%lu", pid_do_claude()), &escritos, NULL);
+            WriteFile(f, txt, (DWORD)wsprintfA(txt, "%lu", pid_do_agente()), &escritos, NULL);
             CloseHandle(f);
         }
     } else {
@@ -289,10 +349,11 @@ static int contar_sessoes_ativas(void) {
         wsprintfW(arq, L"%s\\%s", g_dir_ativo, fd.cFileName);
         DWORD pid = ler_pid_sessao(arq);
         if (pid && !processo_vivo(pid)) { DeleteFileW(arq); continue; }
+        if (status_sessao_claude(pid) >= 0) continue; /* o registro do Claude manda mais que o hook (Esc não roda Stop) */
         n++;
     } while (FindNextFileW(h, &fd));
     FindClose(h);
-    return n;
+    return n + contar_sessoes_ocupadas();
 }
 
 /* ---------- área, janelas e superfície ---------- */
@@ -843,6 +904,9 @@ static void tick_lento(void) {
     GetLastInputInfo(&li);
     int ocioso = GetTickCount() - li.dwTime > OCIOSO_MS;
 
+    /* rede de segurança do vigia: cobre a pasta de sessões que só passou a existir depois do pet */
+    if (g_pet.est != E_DORMINDO) aplicar_sinal_claude();
+
     /* a troca em si fica no menu; aqui só avisa, uma vez, quando ele está à toa */
     if (atualizacao_pronta() && !g_aviso_dado && !g_mouse.ativo && pet_pensar(&g_pet, AVISO_TICKS)) {
         g_aviso_dado = 1;
@@ -1302,20 +1366,26 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     ligar_rapido();
     atualizacao_iniciar();
 
-    HANDLE vigia = FindFirstChangeNotificationW(g_dir_ativo, FALSE,
-                                                FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
-    int n = vigia != INVALID_HANDLE_VALUE ? 1 : 0;
+    /* hooks do pet e registro de sessões do Claude Code: qualquer mudança reavalia o sinal */
+    const WCHAR *pastas[] = { g_dir_ativo, g_dir_sessoes };
+    HANDLE vigias[2];
+    int n = 0;
+    for (int i = 0; i < 2; i++) {
+        if (!pastas[i][0]) continue;
+        HANDLE v = FindFirstChangeNotificationW(pastas[i], FALSE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
+        if (v != INVALID_HANDLE_VALUE) vigias[n++] = v;
+    }
     MSG msg;
     for (;;) {
-        DWORD r = MsgWaitForMultipleObjects(n, &vigia, FALSE, INFINITE, QS_ALLINPUT);
-        if (n && r == WAIT_OBJECT_0) {
+        DWORD r = MsgWaitForMultipleObjects(n, vigias, FALSE, INFINITE, QS_ALLINPUT);
+        if (r < WAIT_OBJECT_0 + (DWORD)n) {
             aplicar_sinal_claude();
-            FindNextChangeNotification(vigia);
+            FindNextChangeNotification(vigias[r - WAIT_OBJECT_0]);
             continue;
         }
         while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) {
-                if (n) FindCloseChangeNotification(vigia);
+                for (int i = 0; i < n; i++) FindCloseChangeNotification(vigias[i]);
                 if (g_mutex) ReleaseMutex(g_mutex);
                 return 0;
             }

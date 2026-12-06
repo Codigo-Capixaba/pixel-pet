@@ -117,27 +117,39 @@ As escolhas ficam em `%LOCALAPPDATA%\pixel-pet\config.ini`.
 
 O menu segue o tema do Windows (escuro ou claro) e troca junto quando você muda o tema.
 
-## Integração com o Claude Code
+## Integração com o Claude Code e o Codex
 
-O próprio executável funciona como hook do Claude Code. Cada sessão marca o início e o fim do
-trabalho em `%LOCALAPPDATA%\pixel-pet\ativo\`, e o pet vigia essa pasta pelo Windows, sem
-polling. Adicione ao seu `~/.claude/settings.json`, trocando `<voce>` pelo seu usuário (é onde o
-`.\build.ps1 install` coloca o exe; se usar outro lugar, troque o caminho):
+**Claude Code: não precisa configurar nada.** O Claude Code grava o estado de cada sessão
+(`ocupado` ou `ocioso`) em `~/.claude/sessions/<pid>.json`, e o pet vigia essa pasta pelo Windows,
+sem polling. Ele só lê esses arquivos e só considera sessão cujo processo ainda existe, então
+chat fechado no meio do turno e interrupção com Esc são percebidos na hora. Se você usa
+`CLAUDE_CONFIG_DIR`, o pet respeita. Funciona no terminal e na extensão do VS Code.
+
+Isso depende de um formato que o Claude Code não documenta. Se uma versão futura mudar, o pet
+continua funcionando com os hooks abaixo.
+
+### Hooks (Claude Code antigo, Codex ou quem quiser o sinal exato)
+
+O próprio executável funciona como hook: `--hook start` marca o início do trabalho e `--hook stop`
+o fim, em `%LOCALAPPDATA%\pixel-pet\ativo\`. Serve pro Claude Code (`~/.claude/settings.json`)
+e pro Codex (`~/.codex/hooks.json`, o Codex pede pra você revisar e confiar no hook em `/hooks`).
+Troque `<voce>` pelo seu usuário (é onde o `.uild.ps1 install` coloca o exe):
 
 ```json
 "hooks": {
   "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook start" }] }],
   "PreToolUse":       [{ "matcher": "*", "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook start" }] }],
-  "Stop":             [{ "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook stop" }] }],
-  "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook stop" }] }]
+  "Stop":             [{ "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook stop" }] }]
 }
 ```
 
+No Claude Code, junte também o `SessionEnd` com `--hook stop`.
+
 - O hook roda em ~10 ms e nunca falha a sessão.
-- Se você fechar o chat no meio de um turno, o pet percebe em até ~1 min (o hook grava o PID do
-  `claude.exe` e o pet confere se ele ainda existe).
-- Se você interromper o Claude com Esc, o `Stop` não dispara: o sinal expira sozinho em 15 min
-  sem atividade.
+- O hook grava o PID do `claude.exe` ou `codex.exe`, e o pet apaga o arquivo se o processo morreu.
+- No Codex, se a sua versão tiver o evento `Interrupt`, aponte ele pra `--hook stop`; sem isso, o
+  sinal expira sozinho em 15 min sem atividade.
+- Quando o Claude Code informa o estado pelo `~/.claude/sessions`, ele vale mais que o hook.
 - Se apagar ou mover o executável, remova os hooks; senão cada sessão mostra um erro de hook (não
   bloqueia nada).
 

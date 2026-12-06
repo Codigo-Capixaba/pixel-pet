@@ -128,6 +128,10 @@ int  pet_com_fone(const Pet *p); /* música tocando: fone em qualquer pose */
 int  detector_musica(DetectorMusica *d, float pico); /* uma leitura por segundo */
 int  pet_precisa_timer(const Pet *p); /* 0 = pode parar o timer rápido */
 
+/* ~/.claude/sessions/<pid>.json: o Claude Code grava o estado da própria sessão */
+typedef struct { unsigned long pid; unsigned long long inicio; int ocupado; } SessaoClaude;
+int  sessao_claude_ler(const char *json, SessaoClaude *s); /* 0 se faltar pid ou status */
+
 void bola_init(Bola *b, int d, float x, float y);
 void bola_tick(Bola *b, int chao_y, const Telas *t);
 void bola_pegar(Bola *b);
