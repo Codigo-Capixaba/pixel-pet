@@ -1135,6 +1135,8 @@ static void tick_rede(void) {
             g_rede_bola_ocioso = 0;
         }
     }
+    int tem_amigo = 0;
+    float amigo_x = 0, melhor = 1e9f;
     for (int i = 0; i < REDE_MAX_PEERS; i++) {
         Remoto *r = &g_remoto[i];
         if (!r->ativo) continue;
@@ -1143,7 +1145,12 @@ static void tick_rede(void) {
         r->y += (r->alvo_y - r->y) * 0.4f;
         r->tick++;
         render_remoto(r);
+        float cx = r->x + g_pet.w / 2.0f, d = cx - (g_pet.x + g_pet.w / 2.0f);
+        if (d < 0) d = -d;
+        if (d < melhor) { melhor = d; amigo_x = cx; tem_amigo = 1; }
     }
+    g_pet.amigo = tem_amigo;
+    g_pet.amigo_x = amigo_x;
 }
 
 static void tick_lento(void) {

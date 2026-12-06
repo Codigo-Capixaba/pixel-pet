@@ -68,6 +68,7 @@ static void mudar(Pet *p, Estado e, int duracao) {
     p->est = e;
     p->tempo_estado = 0;
     p->duracao = duracao;
+    p->seguindo = 0;
 }
 
 static void voltar_ao_normal(Pet *p) {
@@ -402,6 +403,15 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
 
     switch (p->est) {
     case E_ANDANDO:
+        if (p->seguindo) {
+            float dx = p->amigo_x - (p->x + p->w / 2.0f);
+            if (!p->amigo || p->tempo_estado >= p->duracao) { voltar_ao_normal(p); break; }
+            if ((dx < 0 ? -dx : dx) <= p->w) { mudar(p, E_ACENO, 20); break; }
+            p->dir = dx > 0 ? 1 : -1;
+            if (sai_da_tabua(p, p->dir * VEL_ANDAR) || !cabe(t, p->x + p->dir * VEL_ANDAR, p->w, (int)p->y + p->h - 1)) voltar_ao_normal(p);
+            else p->x += p->dir * VEL_ANDAR;
+            break;
+        }
         if (sai_da_tabua(p, p->dir * VEL_ANDAR)) p->dir = -p->dir;
         else if (cabe(t, p->x + p->dir * VEL_ANDAR, p->w, (int)p->y + p->h - 1)) p->x += p->dir * VEL_ANDAR;
         /* parede (sem tela ao lado, ou chão de lá mais alto): às vezes escala, senão vira */
@@ -439,8 +449,9 @@ void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
     if (r == 8) { mudar(p, E_SENTADO, 0); return; }
     if (r == 9) { mudar(p, E_PARADO, 0); return; }
     /* 80% ativo: pesos bola 2, andar 2, plataformas 1, dançar 1, só entre as ligadas e possíveis */
-    enum { BOLA, ANDAR, PLAT, DANCAR, N_ACOES };
+    enum { BOLA, ANDAR, PLAT, DANCAR, VISITA, N_ACOES };
     unsigned peso[N_ACOES] = {
+        [VISITA] = p->amigo && p->andar ? 2 : 0,
         [BOLA] = p->bola ? 2 : 0,
         [ANDAR] = p->andar ? 2 : 0,
         [PLAT] = p->plataformas && !p->trabalhando && !p->na_tabua ? 1 : 0,
@@ -453,6 +464,13 @@ void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
     int acao = 0;
     while (s >= peso[acao]) s -= peso[acao++];
     if (acao == BOLA) { brincar(p, rnd); return; }
+    if (acao == VISITA) {
+        float dx = p->amigo_x - (p->x + p->w / 2.0f);
+        if ((dx < 0 ? -dx : dx) <= p->w) { mudar(p, E_ACENO, 20); return; }
+        mudar(p, E_ANDANDO, 2 * TEMPO_CORRIDA);
+        p->seguindo = 1;
+        return;
+    }
     if (acao == DANCAR) { mudar(p, E_OUVINDO, DANCA_MIN + (int)(rnd() % DANCA_VAR)); return; }
     if (acao == PLAT) {
         if (escada_gerar(&p->escada, p, t, rnd)) {

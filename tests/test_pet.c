@@ -160,6 +160,43 @@ static void test_andar_borda(void) {
     CHECK(inverteu);
 }
 
+static void test_visita_ao_amigo(void) {
+    Pet p = novo(200, 1040 - 64);
+    p.amigo = 1; p.amigo_x = 1000;
+    rnd_vals(0, 2, 0); /* não senta nem fica parado; sorteio cai na visita */
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_ANDANDO && p.seguindo);
+    for (int i = 0; i < 1000 && p.est == E_ANDANDO; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_ACENO && !p.seguindo);
+    CHECK(p.x + p.w / 2.0f > 1000 - p.w - 3 && p.x + p.w / 2.0f < 1000 + p.w + 3);
+
+    /* já está do lado: só acena */
+    p = novo(960, 1040 - 64); p.amigo = 1; p.amigo_x = 1000;
+    rnd_vals(0, 2, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_ACENO);
+
+    /* amigo some no meio do caminho: desiste */
+    p = novo(200, 1040 - 64); p.amigo = 1; p.amigo_x = 1000;
+    rnd_vals(0, 2, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    p.amigo = 0;
+    pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO && !p.seguindo);
+
+    /* sem amigo ou sem "andar" ligado, nunca visita */
+    p = novo(200, 1040 - 64); p.amigo = 1; p.andar = 0;
+    rnd_vals(0, 0, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(!p.seguindo);
+
+    /* parede no caminho: desiste em vez de escalar */
+    p = novo(AREA.r - 81, 1040 - 64); p.amigo = 1; p.amigo_x = AREA.r + 500;
+    p.est = E_ANDANDO; p.seguindo = 1; p.duracao = 300;
+    for (int i = 0; i < 100 && p.est == E_ANDANDO; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est != E_ESCALANDO && p.x + p.w <= AREA.r);
+}
+
 /* ---------- várias telas ----------
    A: principal com barra embaixo; B: à direita, mais alta e sem barra; C: em cima de A. */
 static const Telas AB = { { { 0, 0, 1920, 1040 }, { 1920, -200, 3200, 824 } }, 2 };
@@ -1605,6 +1642,7 @@ int main(void) {
     test_soltar_fora();
     test_cai_se_chao_some();
     test_andar_borda();
+    test_visita_ao_amigo();
     test_superficie_varias_telas();
     test_andar_ate_tela_mais_alta_vira_parede();
     test_andar_pra_tela_mais_baixa_cai();

@@ -34,6 +34,8 @@ typedef struct {
     int bola, chutes, limite; /* bola ligada no menu; chutes até cansar */
     int plataformas; /* ligadas no menu */
     int andar, escalar, dancar; /* ações ligadas no menu (pet_init liga) */
+    int amigo; float amigo_x; /* boneco de um colega na tela: x do centro dele (main atualiza) */
+    int seguindo; /* anda até o colega e acena; vale só durante o E_ANDANDO que começou assim */
     int sono_pendente; /* mandaram dormir lá no alto: dorme ao pousar */
     int na_tabua; Ret tabua; /* em cima de plataforma do usuário: não sai dela andando nem escala */
     Escada escada;
