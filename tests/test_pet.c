@@ -1631,6 +1631,74 @@ static void test_rede_vel_bola(void) {
     }
 }
 
+static void hex20(const unsigned char *h, char out[41]) {
+    for (int i = 0; i < 20; i++) sprintf(out + 2 * i, "%02x", h[i]);
+}
+
+static void test_ws_embutido(void) {
+    unsigned char h[20];
+    char hx[41];
+    rede_sha1((const unsigned char *)"", 0, h); hex20(h, hx);
+    CHECK(strcmp(hx, "da39a3ee5e6b4b0d3255bfef95601890afd80709") == 0);
+    rede_sha1((const unsigned char *)"abc", 3, h); hex20(h, hx);
+    CHECK(strcmp(hx, "a9993e364706816aba3e25717850c26c9cd0d89d") == 0);
+    const char *longo = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"; /* vetor do FIPS 180: 56 bytes */
+    rede_sha1((const unsigned char *)longo, strlen(longo), h); hex20(h, hx);
+    CHECK(strcmp(hx, "84983e441c3bd26ebaae4aa1f95129e5e54670f1") == 0);
+    unsigned char a64[64]; memset(a64, 'a', 64);
+    rede_sha1(a64, 56, h); hex20(h, hx); /* 56: pad precisa de dois blocos */
+    CHECK(strcmp(hx, "c2db330f6083854c99d4b5bfb6e8f29f201be699") == 0);
+
+    char ac[29];
+    rede_ws_aceite("dGhlIHNhbXBsZSBub25jZQ==", ac);
+    CHECK(strcmp(ac, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") == 0);
+
+    const char *sala = "0123456789abcdef0123456789abcdef";
+    char req[600], chave[25];
+    const char *bom = "GET /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nHost: 192.168.0.2:50000\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+    CHECK(rede_ws_pedido(bom, strlen(bom), sala, chave) && strcmp(chave, "dGhlIHNhbXBsZSBub25jZQ==") == 0);
+    snprintf(req, sizeof req, "%s", bom);
+    CHECK(!rede_ws_pedido(req, strlen(req), "ffffffffffffffffffffffffffffffff", chave));            /* outra sala */
+    const char *ruins[] = {
+        "GET /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n", /* sem versão */
+        "GET /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\r\n",                 /* sem chave */
+        "GET /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n", /* sem upgrade */
+        "GET /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: curta\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        "GET /x?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        "POST /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        "GET /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 8\r\n\r\n",
+        "", "GET", "\r\n\r\n",
+    };
+    for (size_t i = 0; i < sizeof ruins / sizeof *ruins; i++) CHECK(!rede_ws_pedido(ruins[i], strlen(ruins[i]), sala, chave));
+    CHECK(!rede_ws_pedido(bom, 10, sala, chave));                                                    /* cortado */
+
+    /* quadros do cliente */
+    RedeWsQuadro q;
+    unsigned char f[6 + 38] = { 0x82, 0x80 | 38, 1, 2, 3, 4 };
+    CHECK(rede_ws_cabecalho(f, 1, &q) == 0 && rede_ws_cabecalho(f, 5, &q) == 0);
+    CHECK(rede_ws_cabecalho(f, sizeof f, &q) == 6 && q.op == REDE_WS_BIN && q.len == 38 && q.mascara[3] == 4);
+    f[0] = 0x02; CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1);   /* fragmento */
+    f[0] = 0xC2; CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1);   /* RSV1 */
+    f[0] = 0x81; CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1);   /* texto */
+    f[0] = 0x82; f[1] = 38;   CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1); /* sem máscara */
+    f[1] = 0x80 | 126;        CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1); /* tamanho estendido */
+    f[1] = 0x80 | 127;        CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1);
+    f[0] = 0x88; f[1] = 0x80; CHECK(rede_ws_cabecalho(f, sizeof f, &q) == 6 && q.op == REDE_WS_FECHAR && q.len == 0);
+    f[0] = 0x89;              CHECK(rede_ws_cabecalho(f, sizeof f, &q) == 6 && q.op == REDE_WS_PING);
+    f[0] = 0x83;              CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1); /* op reservado */
+
+    unsigned char dados[5] = { 'o', 'l', 'a', '!', 'x' }, m[4] = { 9, 8, 7, 6 };
+    rede_ws_desmascarar(dados, 5, m); rede_ws_desmascarar(dados, 5, m);
+    CHECK(memcmp(dados, "ola!x", 5) == 0);
+    unsigned char o[130];
+    CHECK(rede_ws_quadro_servidor(REDE_WS_BIN, dados, 5, o) == 7 && o[0] == 0x82 && o[1] == 5 && memcmp(o + 2, "ola!x", 5) == 0);
+    CHECK(rede_ws_quadro_servidor(REDE_WS_PONG, NULL, 0, o) == 2 && o[0] == 0x8A && o[1] == 0);
+
+    CHECK(rede_ip_privado(0xC0A86415u) && rede_ip_privado(0x0A000001u) && rede_ip_privado(0xAC100001u) && rede_ip_privado(0xAC1FFFFFu) && rede_ip_privado(0x7F000001u));
+    CHECK(!rede_ip_privado(0xAC200001u) && !rede_ip_privado(0xAC0FFFFFu) && !rede_ip_privado(0x08080808u) && !rede_ip_privado(0xC0A70001u) && !rede_ip_privado(0));
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -1643,6 +1711,7 @@ int main(void) {
     test_cai_se_chao_some();
     test_andar_borda();
     test_visita_ao_amigo();
+    test_ws_embutido();
     test_superficie_varias_telas();
     test_andar_ate_tela_mais_alta_vira_parede();
     test_andar_pra_tela_mais_baixa_cai();

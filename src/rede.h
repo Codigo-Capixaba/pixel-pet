@@ -60,4 +60,21 @@ void rede_hmac_sha256(const unsigned char *chave, size_t nc, const unsigned char
 void rede_selar(const RedeConvite *c, const unsigned char msg[REDE_TAM_MSG], unsigned char pacote[REDE_TAM_PACOTE]);
 int  rede_abrir(const RedeConvite *c, const unsigned char *pacote, size_t n, unsigned char msg[REDE_TAM_MSG]); /* 0 se o selo não bate */
 
+/* Relay embutido (rede_srv.c): a parte sem socket, pra testar. WebSocket RFC 6455, só o que o pet usa. */
+void rede_sha1(const unsigned char *dados, size_t n, unsigned char out[20]);
+void rede_ws_aceite(const char chave[24], char out[29]); /* Sec-WebSocket-Accept de uma Sec-WebSocket-Key */
+/* 1 se é exatamente `GET /?sala=<sala> HTTP/1.1` com upgrade de WebSocket v13 e chave válida; copia a chave */
+int  rede_ws_pedido(const char *req, size_t n, const char sala[33], char chave[25]);
+typedef struct { int op; size_t len; unsigned char mascara[4]; } RedeWsQuadro;
+#define REDE_WS_BIN 2
+#define REDE_WS_FECHAR 8
+#define REDE_WS_PING 9
+#define REDE_WS_PONG 10
+/* cabeçalho de quadro vindo do cliente: -1 inválido (fragmentado, sem máscara, grande, op desconhecido),
+   0 faltam bytes, senão o tamanho do cabeçalho (6). Só aceita payload de até 125 bytes. */
+int  rede_ws_cabecalho(const unsigned char *b, size_t n, RedeWsQuadro *q);
+void rede_ws_desmascarar(unsigned char *dados, size_t n, const unsigned char mascara[4]);
+size_t rede_ws_quadro_servidor(int op, const unsigned char *dados, size_t n, unsigned char *out); /* n <= 125 */
+int  rede_ip_privado(unsigned ip); /* IPv4 em ordem de host: 10/8, 172.16/12, 192.168/16 ou 127/8 */
+
 #endif

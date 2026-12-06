@@ -12,6 +12,7 @@
 #include <string.h>
 #include "pet.h"
 #include "rede_cli.h"
+#include "rede_srv.h"
 #include "sprites.h"
 #include "bichos.h"
 #include "versao.h"
@@ -23,7 +24,7 @@
 
 enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3, ID_REDE = 4 };
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
-       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR, IDM_BICHO0 = 200 };
+       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR, IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define WM_REDE         (WM_APP + 2)
 #define TICK_MS         100
@@ -950,7 +951,7 @@ static void remoto_limpar(int slot) {
     rede_peer_init(&g_remoto[slot].peer);
 }
 
-static void rede_desligar(void) {
+static void rede_desligar_cliente(void) {
     rede_cli_fechar();
     KillTimer(g_wnd, ID_REDE);
     for (int i = 0; i < REDE_MAX_PEERS; i++) remoto_limpar(i);
@@ -959,8 +960,13 @@ static void rede_desligar(void) {
     g_rede_dono_bola = -1;
 }
 
+static void rede_desligar(void) {
+    rede_desligar_cliente();
+    rede_srv_parar();
+}
+
 static int rede_ligar(const RedeConvite *c) {
-    rede_desligar();
+    rede_desligar_cliente();
     g_rede_convite = *c;
     if (!rede_cli_conectar(c, g_wnd, WM_REDE)) return 0;
     g_rede_ligada = 1;
@@ -1358,9 +1364,33 @@ static void rede_criar_convite(void) {
         aviso_rede(L"O endere\x00e7o do relay no config.ini ([rede] relay) \x00e9 inv\x00e1lido.");
         return;
     }
+    rede_srv_parar();
     if (!rede_ligar(&c)) return;
     copiar_texto(url);
     MessageBoxW(g_wnd, L"Convite copiado. Ele \x00e9 a chave da sala: mande s\x00f3 pra quem vai entrar, e essa pessoa escolhe \x201c" L"Entrar com o convite copiado\x201d no menu.",
+                L"Pets em dupla", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+}
+
+/* o pet vira o servidor da sala: o convite já sai com o IP da rede local, sem config */
+static void rede_criar_sala(void) {
+    unsigned char rnd[32];
+    char url[320], ip[16], relay[48];
+    RedeConvite c;
+    if (BCryptGenRandom(NULL, rnd, sizeof rnd, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0
+        || !rede_convite_montar("ws://127.0.0.1:1", rnd, rnd + 16, url, sizeof url) || !rede_convite_ler(url, &c)) return;
+    rede_desligar();
+    int porta = rede_srv_iniciar(c.sala, ip);
+    if (!porta) {
+        aviso_rede(L"N\x00e3o achei uma rede local (Wi-Fi ou cabo) neste PC.");
+        return;
+    }
+    wsprintfA(relay, "ws://%s:%d", ip, porta);
+    if (!rede_convite_montar(relay, rnd, rnd + 16, url, sizeof url) || !rede_convite_ler(url, &c) || !rede_ligar(&c)) {
+        rede_srv_parar();
+        return;
+    }
+    copiar_texto(url);
+    MessageBoxW(g_wnd, L"Sala criada neste PC e convite copiado. Mande s\x00f3 pra quem est\x00e1 na mesma rede; a pessoa escolhe \x201c" L"Entrar com o convite copiado\x201d.\n\nSe o Windows perguntar sobre o firewall, permita na rede privada.",
                 L"Pets em dupla", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
 }
 
@@ -1376,6 +1406,7 @@ static void rede_entrar_com_convite(void) {
     MultiByteToWideChar(CP_UTF8, 0, c.host, -1, host, 256);
     wsprintfW(pergunta, L"Conectar em %s?\n\nO seu IP fica vis\x00edvel pra esse servidor e pra quem estiver na sala.", host);
     if (MessageBoxW(g_wnd, pergunta, L"Pets em dupla", MB_YESNO | MB_ICONQUESTION | MB_TOPMOST) != IDYES) return;
+    rede_srv_parar();
     rede_ligar(&c);
 }
 
@@ -1413,7 +1444,8 @@ static void abrir_menu(void) {
     HMENU dupla = CreatePopupMenu();
     AppendMenuW(dupla, MF_STRING | MF_GRAYED, 0,
                 !g_rede_ligada ? L"Desconectado" : rede_cli_ativa() ? (rede_alguem_presente() ? L"Conectado, com amigo" : L"Conectado, esperando amigo") : L"Conectando\x2026");
-    AppendMenuW(dupla, MF_STRING, IDM_REDE_CRIAR, L"Criar convite (copia pra \x00e1rea de transfer\x00eancia)");
+    AppendMenuW(dupla, MF_STRING, IDM_REDE_SALA, L"Criar sala neste PC (mesma rede)");
+    AppendMenuW(dupla, MF_STRING, IDM_REDE_CRIAR, L"Criar convite em servidor externo");
     AppendMenuW(dupla, MF_STRING, IDM_REDE_ENTRAR, L"Entrar com o convite copiado");
     if (g_rede_ligada) AppendMenuW(dupla, MF_STRING, IDM_REDE_SAIR, L"Desconectar");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)dupla, L"Pets em dupla");
@@ -1485,6 +1517,7 @@ static void abrir_menu(void) {
     case IDM_DANCAR: g_usar_dancar = !g_usar_dancar; aplicar_acoes(); break;
     case IDM_DORMIR_SOZINHO: g_dormir_sozinho = !g_dormir_sozinho; aplicar_acoes(); break;
     case IDM_ATUALIZAR: aplicar_atualizacao(); break;
+    case IDM_REDE_SALA: rede_criar_sala(); break;
     case IDM_REDE_CRIAR: rede_criar_convite(); break;
     case IDM_REDE_ENTRAR: rede_entrar_com_convite(); break;
     case IDM_REDE_SAIR: rede_desligar(); break;

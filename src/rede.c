@@ -259,3 +259,143 @@ int rede_vel_codificar(float v, int d) {
 float rede_vel_decodificar(int u, int d) {
     return (float)u * (float)d / 16.0f;
 }
+
+/* ---------- relay embutido: SHA-1, base64 e quadros WebSocket ---------- */
+
+static unsigned rol(unsigned v, int n) { return v << n | v >> (32 - n); }
+
+void rede_sha1(const unsigned char *dados, size_t n, unsigned char out[20]) {
+    unsigned h[5] = { 0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u };
+    unsigned char bloco[128];
+    size_t resto = n % 64, pad = resto < 56 ? 64 : 128, feitos = n - resto;
+    memcpy(bloco, dados + feitos, resto);
+    bloco[resto] = 0x80;
+    memset(bloco + resto + 1, 0, pad - resto - 1);
+    unsigned long long bits = (unsigned long long)n * 8;
+    for (int i = 0; i < 8; i++) bloco[pad - 1 - i] = (unsigned char)(bits >> (8 * i));
+    for (size_t off = 0; off < feitos + pad; off += 64) {
+        const unsigned char *b = off < feitos ? dados + off : bloco + (off - feitos);
+        unsigned w[80];
+        for (int i = 0; i < 16; i++) w[i] = (unsigned)b[4 * i] << 24 | (unsigned)b[4 * i + 1] << 16 | (unsigned)b[4 * i + 2] << 8 | b[4 * i + 3];
+        for (int i = 16; i < 80; i++) w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        unsigned a = h[0], bb = h[1], c = h[2], d = h[3], e = h[4];
+        for (int i = 0; i < 80; i++) {
+            unsigned f, k;
+            if (i < 20) { f = (bb & c) | (~bb & d); k = 0x5A827999u; }
+            else if (i < 40) { f = bb ^ c ^ d; k = 0x6ED9EBA1u; }
+            else if (i < 60) { f = (bb & c) | (bb & d) | (c & d); k = 0x8F1BBCDCu; }
+            else { f = bb ^ c ^ d; k = 0xCA62C1D6u; }
+            unsigned t = rol(a, 5) + f + e + k + w[i];
+            e = d; d = c; c = rol(bb, 30); bb = a; a = t;
+        }
+        h[0] += a; h[1] += bb; h[2] += c; h[3] += d; h[4] += e;
+    }
+    for (int i = 0; i < 5; i++) { out[4 * i] = (unsigned char)(h[i] >> 24); out[4 * i + 1] = (unsigned char)(h[i] >> 16); out[4 * i + 2] = (unsigned char)(h[i] >> 8); out[4 * i + 3] = (unsigned char)h[i]; }
+}
+
+void rede_ws_aceite(const char chave[24], char out[29]) {
+    static const char GUID[] = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    unsigned char junto[24 + sizeof GUID - 1], h[20];
+    memcpy(junto, chave, 24);
+    memcpy(junto + 24, GUID, sizeof GUID - 1);
+    rede_sha1(junto, sizeof junto, h);
+    int o = 0;
+    for (int i = 0; i < 20; i += 3) {
+        unsigned v = (unsigned)h[i] << 16 | (i + 1 < 20 ? (unsigned)h[i + 1] << 8 : 0) | (i + 2 < 20 ? h[i + 2] : 0u);
+        out[o++] = b64[v >> 18 & 63];
+        out[o++] = b64[v >> 12 & 63];
+        out[o++] = i + 1 < 20 ? b64[v >> 6 & 63] : '=';
+        out[o++] = i + 2 < 20 ? b64[v & 63] : '=';
+    }
+    out[o] = 0;
+}
+
+static int igual_ci(const char *a, const char *b, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        char x = a[i], y = b[i];
+        if (x >= 'A' && x <= 'Z') x = (char)(x + 32);
+        if (y >= 'A' && y <= 'Z') y = (char)(y + 32);
+        if (x != y) return 0;
+    }
+    return 1;
+}
+
+static int contem_ci(const char *s, size_t n, const char *agulha) {
+    size_t m = strlen(agulha);
+    for (size_t i = 0; i + m <= n; i++) if (igual_ci(s + i, agulha, m)) return 1;
+    return 0;
+}
+
+static int chave_ws_valida(const char *v) {
+    for (int i = 0; i < 22; i++) {
+        char c = v[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/')) return 0;
+    }
+    return v[22] == '=' && v[23] == '=';
+}
+
+int rede_ws_pedido(const char *req, size_t n, const char sala[33], char chave[25]) {
+    char t[2048];
+    if (n == 0 || n >= sizeof t) return 0;
+    memcpy(t, req, n);
+    t[n] = 0;
+    if (strlen(t) != n) return 0; /* byte nulo no meio */
+    char linha1[64];
+    snprintf(linha1, sizeof linha1, "GET /?sala=%s HTTP/1.1\r\n", sala);
+    size_t l1 = strlen(linha1);
+    if (n < l1 || memcmp(t, linha1, l1) != 0) return 0;
+    int upgrade = 0, conexao = 0, versao = 0, tem_chave = 0;
+    const char *p = t + l1;
+    while (*p && !(p[0] == '\r' && p[1] == '\n')) {
+        const char *fim = strstr(p, "\r\n");
+        const char *dp = memchr(p, ':', fim ? (size_t)(fim - p) : strlen(p));
+        if (!fim || !dp) return 0;
+        size_t nn = (size_t)(dp - p);
+        const char *v = dp + 1;
+        while (*v == ' ') v++;
+        size_t nv = (size_t)(fim - v);
+        if (nn == 7 && igual_ci(p, "upgrade", 7)) upgrade = contem_ci(v, nv, "websocket");
+        else if (nn == 10 && igual_ci(p, "connection", 10)) conexao = contem_ci(v, nv, "upgrade");
+        else if (nn == 21 && igual_ci(p, "sec-websocket-version", 21)) versao = nv == 2 && v[0] == '1' && v[1] == '3';
+        else if (nn == 17 && igual_ci(p, "sec-websocket-key", 17)) {
+            if (nv != 24 || !chave_ws_valida(v)) return 0;
+            memcpy(chave, v, 24);
+            chave[24] = 0;
+            tem_chave = 1;
+        }
+        p = fim + 2;
+    }
+    return upgrade && conexao && versao && tem_chave;
+}
+
+int rede_ws_cabecalho(const unsigned char *b, size_t n, RedeWsQuadro *q) {
+    if (n < 2) return 0;
+    if ((b[0] & 0xF0) != 0x80) return -1;           /* fragmentado ou RSV ligado */
+    int op = b[0] & 0x0F;
+    if (op != REDE_WS_BIN && op != REDE_WS_FECHAR && op != REDE_WS_PING && op != REDE_WS_PONG) return -1;
+    if (!(b[1] & 0x80)) return -1;                   /* cliente sempre mascara */
+    size_t len = b[1] & 0x7F;
+    if (len > 125) return -1;
+    if (n < 6) return 0;
+    q->op = op;
+    q->len = len;
+    memcpy(q->mascara, b + 2, 4);
+    return 6;
+}
+
+void rede_ws_desmascarar(unsigned char *dados, size_t n, const unsigned char mascara[4]) {
+    for (size_t i = 0; i < n; i++) dados[i] ^= mascara[i & 3];
+}
+
+size_t rede_ws_quadro_servidor(int op, const unsigned char *dados, size_t n, unsigned char *out) {
+    out[0] = (unsigned char)(0x80 | op);
+    out[1] = (unsigned char)n;
+    if (n) memcpy(out + 2, dados, n);
+    return n + 2;
+}
+
+int rede_ip_privado(unsigned ip) {
+    unsigned a = ip >> 24, b = ip >> 16 & 255;
+    return a == 10 || a == 127 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
+}

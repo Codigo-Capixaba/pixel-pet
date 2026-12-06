@@ -34,7 +34,7 @@ carrega dado do usuário.
 | 2 | cliente: conexão (`winhttp`), convite no menu, boneco do colega na tela | feito |
 | 3 | convite com segredo e mensagens seladas (HMAC) | feito |
 | 4 | bola compartilhada e chute | feito |
-| 5 | seguir um ao outro | a fazer |
+| 5 | seguir um ao outro (pet visita o colega e acena) | feito |
 | 6 | bombinha (sprites de bomba, explosão e tonto, mira, vento) | a fazer |
 | 7 | vôlei (animação nova de pulo e cortada) | a fazer |
 | 8 | LAN por UDP, só com assinatura | opcional |
@@ -150,16 +150,19 @@ node intruso.mjs "<convite>"                              # entra sem o segredo;
 
 ### Na mesma rede (sem hospedagem)
 
-Quem cria roda o relay escutando na rede local e põe o IP da própria máquina no `config.ini`:
+Menu **Pets em dupla > Criar sala neste PC (mesma rede)**: o próprio pet vira o servidor da sala
+(`src/rede_srv.c`, mesmo protocolo do relay em Node), escolhe uma porta livre, descobre o IP da rede
+local e já copia o convite pronto (`ws://192.168.x.x:porta/?sala=...#segredo`). Quem entra usa
+*Entrar com o convite copiado*. Nada de config nem comando.
 
-```
-HOST=0.0.0.0 node servidor/relay.mjs        # PowerShell: $env:HOST="0.0.0.0"; node servidor/relay.mjs
-# config.ini:  [rede]  relay=ws://192.168.0.15:8080   (IP da máquina; ipconfig)
-```
-
-O Windows pergunta sobre o firewall: liberar só na rede privada. O cliente aceita `ws://` sem TLS apenas
-para `127.0.0.1`, `localhost` e IPv4 privado literal (10/8, 172.16/12, 192.168/16); qualquer outro host
-exige `wss://`. O selo HMAC continua valendo, só o conteúdo (posição de pet e bola) trafega sem cifra.
+- Na primeira vez o Windows pergunta sobre o firewall: é preciso permitir (a rede precisa estar marcada
+  como privada, ou marcar "Redes públicas" no aviso).
+- O servidor atende só a sala do convite, só aceita IP de rede local (10/8, 172.16/12, 192.168/16, 127/8),
+  no máximo 4 pets e 8 conexões, 60 msg/s por pet, e só quadros binários de 38 bytes. Para ao desconectar.
+- O cliente aceita `ws://` sem TLS apenas para `127.0.0.1`, `localhost` e IPv4 privado literal; qualquer
+  outro host exige `wss://`. O selo HMAC vale igual; só o conteúdo (posição de pet e bola) trafega sem cifra.
+- Pela internet ainda precisa de um relay com `wss://` (menu *Criar convite em servidor externo*, com
+  `[rede] relay=` no `config.ini`).
 
 ### Ainda não tem
 
