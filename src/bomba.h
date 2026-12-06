@@ -21,6 +21,9 @@ int  bomba_tick(Bomba *b); /* 1 enquanto voa; 0 quando pousa ou sai */
 int  bomba_acertou(const Bomba *b, int alvo_x_rel, int alvo_y_pes_rel);
 int  bomba_vento_sortear(unsigned (*rnd)(void)); /* -10..10 */
 
+/* Robô do modo solo: escolhe a velocidade que faz a bomba cair em alvo_x; erro_u = quanto pode errar, em unidades */
+void bot_mirar(int origem_x, int alvo_x, int vento, int erro_u, unsigned (*rnd)(void), int *vx, int *vy);
+
 /* Turnos: depois de atirar espera o colega atirar; cada colega só atira de novo depois de mim. */
 typedef struct {
     int ativo, aguardando;

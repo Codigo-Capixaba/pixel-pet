@@ -33,6 +33,11 @@ carrega dado do usuário.
   Regras de turno (`Jogo`): depois de atirar espera o colega; cada colega só atira de novo depois de
   mim (e no mínimo 800 ms entre tiros); sem resposta em 20 s o tiro é liberado; quem sai ou entra
   recomeça do zero. O arco é desenhado numa janela transparente sobre a tela principal, sem clique.
+  **Solo:** *Bombinha sozinho (contra o robô)* funciona sem rede. O robô (`bot_mirar` em `bomba.c`)
+  resolve a velocidade que faz a bomba cair no seu pet e erra de propósito até 3 unidades; fica longe de
+  você, dorme 3 s quando é acertado e o painel mostra o placar. Não manda nada pela rede.
+  **Explosão:** clarão, bola de fogo irregular, onda de choque, faíscas com gravidade e fumaça, tudo
+  desenhado na mesma janela transparente (26 quadros a 30 fps).
 
 ## Roteiro
 

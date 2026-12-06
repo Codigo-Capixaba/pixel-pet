@@ -1673,6 +1673,28 @@ static void test_bombinha(void) {
     rnd_fixo(0); CHECK(bomba_vento_sortear(rnd_seq) == -BOMBA_VENTO_MAX);
     rnd_fixo(20); CHECK(bomba_vento_sortear(rnd_seq) == BOMBA_VENTO_MAX);
 
+    /* robô sem erro cai em cima do alvo, com e sem vento, pros dois lados */
+    int casos[][3] = { { 1500, 6000, 0 }, { 8500, 3000, 0 }, { 2000, 8000, 7 }, { 7000, 2500, -8 }, { 5000, 8500, 10 }, { 4000, 1500, -10 } };
+    for (size_t i = 0; i < sizeof casos / sizeof *casos; i++) {
+        int bx, by, ac2;
+        rnd_fixo(0);
+        bot_mirar(casos[i][0], casos[i][1], casos[i][2], 0, rnd_seq, &bx, &by);
+        bomba_iniciar(&a, casos[i][0], BOMBA_REL, bx, by, casos[i][2]);
+        voar(&a, casos[i][1], &ac2);
+        CHECK(ac2);
+    }
+    /* com erro a mira varia, mas fica dentro da faixa */
+    int menor = 99, maior = -99;
+    for (unsigned v = 0; v < 7; v++) {
+        int bx, by;
+        rnd_fixo(v);
+        bot_mirar(1500, 6000, 0, 3, rnd_seq, &bx, &by);
+        if (bx < menor) menor = bx;
+        if (bx > maior) maior = bx;
+        CHECK(bx >= -REDE_V_MAX && bx <= REDE_V_MAX && by == -24);
+    }
+    CHECK(maior - menor == 6);
+
     /* turnos */
     Jogo j;
     memset(&j, 0, sizeof j);

@@ -79,3 +79,22 @@ void jogo_colega_mudou(Jogo *j, int slot) {
     j->atirou[slot] = 0;
     j->ultimo_ms[slot] = 0;
 }
+
+void bot_mirar(int origem_x, int alvo_x, int vento, int erro_u, unsigned (*rnd)(void), int *vx, int *vy) {
+    const int vy_fixo = -24;
+    int lado = alvo_x >= origem_x ? 1 : -1, melhor = 0;
+    float menor = 1e9f;
+    for (int u = 0; u <= REDE_V_MAX; u++) {
+        Bomba b;
+        bomba_iniciar(&b, origem_x, BOMBA_REL, lado * u, vy_fixo, vento);
+        while (bomba_tick(&b)) {}
+        float erro = b.x - alvo_x;
+        if (erro < 0) erro = -erro;
+        if (erro < menor) { menor = erro; melhor = lado * u; }
+    }
+    if (erro_u > 0) melhor += (int)(rnd() % (unsigned)(2 * erro_u + 1)) - erro_u;
+    if (melhor > REDE_V_MAX) melhor = REDE_V_MAX;
+    if (melhor < -REDE_V_MAX) melhor = -REDE_V_MAX;
+    *vx = melhor;
+    *vy = vy_fixo;
+}
