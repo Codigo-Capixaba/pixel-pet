@@ -1180,12 +1180,16 @@ static void render_jogo(void) {
     j_painel(txt);
 
     int r = g_esc * 2 < 6 ? 6 : g_esc * 2;
-    for (int i = 0; i < g_n_trilha; i++) j_disco(g_trilha[i].x, g_trilha[i].y, 1 + i / 5, 0xFF8A8A8Au);
+    for (int i = 0; i < g_n_trilha; i++) j_disco(g_trilha[i].x, g_trilha[i].y, 2 + i / 3, 0xFF8A8A8Au);
     if (g_bomba_voando) {
         POINT p = rel_para_tela(g_bomba.x, g_bomba.y);
-        j_disco(p.x, p.y, r, 0xFF1E1E1Eu);
-        j_disco(p.x - r / 3, p.y - r / 3, r / 3 + 1, 0xFF7A7A7Au);
-        j_disco(p.x + r * 2 / 3, p.y - r - 1, 3, 0xFFFFA000u);
+        int rb = r * 5 / 2; /* a bomba é bem maior que a base da explosão */
+        j_disco(p.x, p.y, rb + 5, 0xFF101010u);  /* anel escuro por fora: o claro some em fundo claro */
+        j_disco(p.x, p.y, rb + 3, 0xFFE8E8E8u);  /* anel claro: o corpo escuro some em fundo escuro */
+        j_disco(p.x, p.y, rb, 0xFF1E1E1Eu);
+        j_disco(p.x - rb / 3, p.y - rb / 3, rb / 3 + 1, 0xFF8A8A8Au);
+        j_disco(p.x + rb * 2 / 3, p.y - rb - 3, 6, 0xFFFFA000u);
+        j_disco(p.x + rb * 2 / 3, p.y - rb - 3, 3, 0xFFFFF0A0u);
     }
     if (g_expl_t > 0) {
         int k = EXPL_N - g_expl_t, R = r * 8, cx = g_expl.x, cy = g_expl.y;
