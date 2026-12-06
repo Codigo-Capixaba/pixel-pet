@@ -7,6 +7,8 @@
 /* Mensagem entre pets (docs/rede.md). Tamanho fixo, nada de string, tudo validado na entrada. */
 #define REDE_VERSAO   1
 #define REDE_TAM_MSG  22
+#define REDE_TAM_MAC  16 /* HMAC-SHA256 cortado */
+#define REDE_TAM_PACOTE (REDE_TAM_MSG + REDE_TAM_MAC)
 #define REDE_REL_MAX  10000 /* x_rel e y_rel: fração da tela em 1/10000 */
 #define REDE_V_MAX    64    /* px/tick, com sinal */
 
@@ -18,7 +20,7 @@ typedef enum {
 } RedeAcao;
 
 typedef struct {
-    int tipo, bicho, acao, x_rel, y_rel, vx, vy;
+    int tipo, slot, bicho, acao, x_rel, y_rel, vx, vy; /* slot: o de quem mandou, dentro da parte autenticada */
     unsigned seq, ts_ms;
 } RedeMsg;
 
@@ -41,11 +43,17 @@ typedef struct {
 void rede_peer_init(RedePeer *p);
 int  rede_peer_aceita(RedePeer *p, const RedeMsg *m, unsigned agora_ms);
 
-/* Convite: ws://host[:porta]/?sala=<32 hex minúsculos> (ou wss://). ws sem TLS só pra a própria máquina. */
+/* Convite: ws://host[:porta]/?sala=<32 hex>#<32 hex do segredo> (ou wss://). ws sem TLS só pra a própria máquina. */
 #define REDE_MAX_PEERS 4
-typedef struct { int seguro, porta; char host[254]; char sala[33]; } RedeConvite;
+/* segredo: só quem tem o convite, o relay não (vai depois do #, que nunca vai pra rede) */
+typedef struct { int seguro, porta; char host[254]; char sala[33]; char segredo[33]; unsigned char chave[16]; } RedeConvite;
 int rede_convite_ler(const char *txt, RedeConvite *c); /* 0 se qualquer parte fugir do formato */
-/* relay no formato do convite, sem a parte ?sala=; rnd vira o código da sala */
-int rede_convite_montar(const char *relay, const unsigned char rnd[16], char *out, size_t n);
+/* relay no formato do convite, sem a parte ?sala=; os dois blocos aleatórios viram a sala e o segredo */
+int rede_convite_montar(const char *relay, const unsigned char rnd_sala[16], const unsigned char rnd_segredo[16], char *out, size_t n);
+
+/* Autenticação: HMAC-SHA256(segredo, sala || mensagem), 16 bytes. O relay repassa mas não forja. */
+void rede_hmac_sha256(const unsigned char *chave, size_t nc, const unsigned char *dados, size_t n, unsigned char out[32]); /* n <= 192 */
+void rede_selar(const RedeConvite *c, const unsigned char msg[REDE_TAM_MSG], unsigned char pacote[REDE_TAM_PACOTE]);
+int  rede_abrir(const RedeConvite *c, const unsigned char *pacote, size_t n, unsigned char msg[REDE_TAM_MSG]); /* 0 se o selo não bate */
 
 #endif

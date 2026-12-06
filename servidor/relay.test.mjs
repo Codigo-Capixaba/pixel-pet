@@ -5,7 +5,8 @@ import { criarRelay, T_DADO, T_ENTROU, T_SAIU, T_BEMVINDO } from './relay.mjs';
 
 const SALA = 'a'.repeat(32);
 const OUTRA = 'b'.repeat(32);
-const msg = (n = 1) => Buffer.alloc(22, n);
+const TAM = 38;
+const msg = (n = 1) => Buffer.alloc(TAM, n);
 
 async function subir(opcoes) {
     const relay = criarRelay({ porta: 0, ...opcoes });
@@ -100,7 +101,7 @@ test('o quinto peer é recusado', async () => {
 test('tamanho errado e texto fecham a conexão', async () => {
     const { relay, url } = await subir();
     const a = await conectar(url());
-    a.send(Buffer.alloc(23));
+    a.send(Buffer.alloc(TAM + 1));
     assert.equal(await fechou(a), 1009);
     const b = await conectar(url());
     b.send('oi');

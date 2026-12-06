@@ -11,7 +11,7 @@ const BUFFER_MAX = 64 * 1024;
 export function criarRelay({
     porta = 8080,
     host = '127.0.0.1',
-    tamMsg = 22,
+    tamMsg = 38, // 22 da mensagem + 16 do selo (docs/rede.md)
     msgPorSegundo = 60,
     maxSalas = 1000,
     maxConexoes = 2000,

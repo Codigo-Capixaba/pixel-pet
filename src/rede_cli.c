@@ -27,7 +27,7 @@ static HANDLE g_thread;
 static HINTERNET g_ws; /* só vale entre o upgrade e o fechamento; protegido por g_cs */
 static volatile LONG g_geracao; /* sobe a cada conexão e a cada fechamento: a thread velha não mexe no que não é dela */
 
-static void empilhar(LONG geracao, int tipo, int slot, const unsigned char *msg) {
+static void empilhar(LONG geracao, int tipo, int slot, const unsigned char *pacote) {
     int era_vazia;
     EnterCriticalSection(&g_cs);
     if (geracao != g_geracao) { LeaveCriticalSection(&g_cs); return; }
@@ -36,16 +36,16 @@ static void empilhar(LONG geracao, int tipo, int slot, const unsigned char *msg)
         RedeEvento *e = &g_fila[(g_ini + g_n++) % FILA_MAX];
         e->tipo = tipo;
         e->slot = slot;
-        if (msg) memcpy(e->msg, msg, REDE_TAM_MSG);
+        if (pacote) memcpy(e->pacote, pacote, REDE_TAM_PACOTE);
     }
     LeaveCriticalSection(&g_cs);
     if (era_vazia) PostMessageW(g_janela, g_aviso, 0, 0);
 }
 
-/* o que o relay manda: [0,slot,22 bytes], [1,slot], [2,slot], [3,slot]; o resto é descartado */
+/* o que o relay manda: [0,slot,pacote], [1,slot], [2,slot], [3,slot]; o resto é descartado */
 static void tratar(LONG geracao, const unsigned char *b, DWORD n) {
     if (n < 2 || b[1] >= REDE_MAX_PEERS) return;
-    if (b[0] == T_DADO && n == 2 + REDE_TAM_MSG) empilhar(geracao, REDE_EV_DADO, b[1], b + 2);
+    if (b[0] == T_DADO && n == 2 + REDE_TAM_PACOTE) empilhar(geracao, REDE_EV_DADO, b[1], b + 2);
     else if (n == 2 && b[0] == T_ENTROU) empilhar(geracao, REDE_EV_ENTROU, b[1], NULL);
     else if (n == 2 && b[0] == T_SAIU) empilhar(geracao, REDE_EV_SAIU, b[1], NULL);
     else if (n == 2 && b[0] == T_BEMVINDO) empilhar(geracao, REDE_EV_BEMVINDO, b[1], NULL);
@@ -80,7 +80,7 @@ static DWORD WINAPI rodar(LPVOID arg) {
         if (!vale) { WinHttpCloseHandle(ws); ws = NULL; }
     }
     if (ws) {
-        BYTE buf[64];
+        BYTE buf[128];
         DWORD total = 0, lido = 0;
         WINHTTP_WEB_SOCKET_BUFFER_TYPE tipo;
         while (WinHttpWebSocketReceive(ws, buf + total, sizeof buf - total, &lido, &tipo) == NO_ERROR) {
@@ -140,13 +140,13 @@ int rede_cli_ativa(void) {
     return v;
 }
 
-void rede_cli_enviar(const unsigned char msg[REDE_TAM_MSG]) {
+void rede_cli_enviar(const unsigned char pacote[REDE_TAM_PACOTE]) {
     HINTERNET ws;
     if (!g_cs_pronto) return;
     EnterCriticalSection(&g_cs);
     ws = g_ws;
     LeaveCriticalSection(&g_cs);
-    if (ws) WinHttpWebSocketSend(ws, WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE, (PVOID)msg, REDE_TAM_MSG);
+    if (ws) WinHttpWebSocketSend(ws, WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE, (PVOID)pacote, REDE_TAM_PACOTE);
 }
 
 int rede_cli_ler(RedeEvento *ev) {

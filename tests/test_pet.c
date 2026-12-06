@@ -1367,7 +1367,7 @@ static void test_sessao_claude(void) {
 }
 
 static RedeMsg msg_ok(void) {
-    RedeMsg m = { .tipo = REDE_ESTADO, .bicho = 3, .acao = RA_ANDANDO, .x_rel = 5000, .y_rel = 9000,
+    RedeMsg m = { .tipo = REDE_ESTADO, .slot = 1, .bicho = 3, .acao = RA_ANDANDO, .x_rel = 5000, .y_rel = 9000,
                   .vx = -7, .vy = 12, .seq = 41, .ts_ms = 123456 };
     return m;
 }
@@ -1378,12 +1378,14 @@ static void test_rede_codec(void) {
     CHECK(rede_codificar(&m, b));
     CHECK(rede_decodificar(b, REDE_TAM_MSG, 9, &r));
     CHECK(r.tipo == m.tipo && r.bicho == 3 && r.acao == RA_ANDANDO && r.x_rel == 5000 && r.y_rel == 9000);
-    CHECK(r.vx == -7 && r.vy == 12 && r.seq == 41 && r.ts_ms == 123456);
+    CHECK(r.vx == -7 && r.vy == 12 && r.seq == 41 && r.ts_ms == 123456 && r.slot == 1);
     /* extremos válidos */
     m.x_rel = 0; m.y_rel = REDE_REL_MAX; m.vx = -REDE_V_MAX; m.vy = REDE_V_MAX; m.seq = 0xFFFFFFFFu;
     CHECK(rede_codificar(&m, b) && rede_decodificar(b, REDE_TAM_MSG, 9, &r) && r.vx == -REDE_V_MAX && r.seq == 0xFFFFFFFFu);
     /* o codificador também recusa lixo */
     m = msg_ok(); m.acao = RA_N; CHECK(!rede_codificar(&m, b));
+    m = msg_ok(); m.slot = REDE_MAX_PEERS; CHECK(!rede_codificar(&m, b));
+    m = msg_ok(); m.slot = -1; CHECK(!rede_codificar(&m, b));
     m = msg_ok(); m.x_rel = REDE_REL_MAX + 1; CHECK(!rede_codificar(&m, b));
     m = msg_ok(); m.vx = REDE_V_MAX + 1; CHECK(!rede_codificar(&m, b));
 }
@@ -1399,7 +1401,8 @@ static void test_rede_rejeita(void) {
     unsigned char c[REDE_TAM_MSG];
     memcpy(c, b, sizeof c); c[0] = 2; CHECK(!rede_decodificar(c, sizeof c, 9, &r));      /* versão */
     memcpy(c, b, sizeof c); c[1] = REDE_N_TIPOS; CHECK(!rede_decodificar(c, sizeof c, 9, &r));
-    memcpy(c, b, sizeof c); c[2] = 1; CHECK(!rede_decodificar(c, sizeof c, 9, &r));      /* reservado */
+    memcpy(c, b, sizeof c); c[3] = 1; CHECK(!rede_decodificar(c, sizeof c, 9, &r));      /* reservado */
+    memcpy(c, b, sizeof c); c[2] = REDE_MAX_PEERS; CHECK(!rede_decodificar(c, sizeof c, 9, &r)); /* slot fora da sala */
     memcpy(c, b, sizeof c); c[8] = 9; CHECK(!rede_decodificar(c, sizeof c, 9, &r));      /* bicho fora da lista */
     memcpy(c, b, sizeof c); c[9] = RA_N; CHECK(!rede_decodificar(c, sizeof c, 9, &r));
     memcpy(c, b, sizeof c); c[10] = 0x11; c[11] = 0x27; CHECK(!rede_decodificar(c, sizeof c, 9, &r)); /* x_rel = 10001 */
@@ -1414,7 +1417,7 @@ static void test_rede_fuzz(void) {
         for (int k = 0; k < REDE_TAM_MSG; k++) { s = s * 1664525u + 1013904223u; b[k] = (unsigned char)(s >> 24); }
         if (i % 3 == 0) { /* perto do formato válido, pra o laço também exercitar os campos */
             unsigned x = (b[10] | b[11] << 8) % 10100, y = (b[12] | b[13] << 8) % 10100;
-            b[0] = REDE_VERSAO; b[2] = b[3] = 0; b[1] %= 4; b[8] %= 12; b[9] %= 10;
+            b[0] = REDE_VERSAO; b[2] %= 5; b[3] = 0; b[1] %= 4; b[8] %= 12; b[9] %= 10;
             b[10] = (unsigned char)x; b[11] = (unsigned char)(x >> 8); b[12] = (unsigned char)y; b[13] = (unsigned char)(y >> 8);
             b[15] = b[15] & 1 ? 0xFF : 0; b[17] = b[17] & 1 ? 0xFF : 0; b[14] %= 70; b[16] %= 70;
             if (b[15]) b[14] = (unsigned char)-b[14];
@@ -1465,45 +1468,108 @@ static void test_rede_acao_do_estado(void) {
 
 static void test_rede_convite(void) {
     RedeConvite c;
-    const char *sala = "0123456789abcdef0123456789abcdef";
-    char u[300];
-    snprintf(u, sizeof u, "ws://127.0.0.1:8080/?sala=%s", sala);
+    const char *sala = "0123456789abcdef0123456789abcdef", *seg = "fedcba9876543210fedcba9876543210";
+    char u[400];
+#define U(fmt, ...) snprintf(u, sizeof u, fmt, __VA_ARGS__)
+    U("ws://127.0.0.1:8080/?sala=%s#%s", sala, seg);
     CHECK(rede_convite_ler(u, &c) && !c.seguro && c.porta == 8080 && strcmp(c.host, "127.0.0.1") == 0 && strcmp(c.sala, sala) == 0);
-    snprintf(u, sizeof u, "  wss://relay.exemplo.com/?sala=%s\r\n", sala);
+    CHECK(strcmp(c.segredo, seg) == 0 && c.chave[0] == 0xfe && c.chave[1] == 0xdc && c.chave[15] == 0x10);
+    U("  wss://relay.exemplo.com/?sala=%s#%s\r\n", sala, seg);
     CHECK(rede_convite_ler(u, &c) && c.seguro && c.porta == 443 && strcmp(c.host, "relay.exemplo.com") == 0);
-    snprintf(u, sizeof u, "wss://a-b.c:65535/?sala=%s", sala);
+    U("wss://a-b.c:65535/?sala=%s#%s", sala, seg);
     CHECK(rede_convite_ler(u, &c) && c.porta == 65535);
-    snprintf(u, sizeof u, "ws://localhost/?sala=%s", sala);
+    U("ws://localhost/?sala=%s#%s", sala, seg);
     CHECK(rede_convite_ler(u, &c) && c.porta == 80);
 
     /* tudo que foge do formato é recusado */
-    snprintf(u, sizeof u, "ws://relay.exemplo.com/?sala=%s", sala);       CHECK(!rede_convite_ler(u, &c)); /* sem TLS fora da máquina */
-    snprintf(u, sizeof u, "http://127.0.0.1/?sala=%s", sala);              CHECK(!rede_convite_ler(u, &c));
-    snprintf(u, sizeof u, "wss://host:0/?sala=%s", sala);                  CHECK(!rede_convite_ler(u, &c));
-    snprintf(u, sizeof u, "wss://host:65536/?sala=%s", sala);              CHECK(!rede_convite_ler(u, &c));
-    snprintf(u, sizeof u, "wss://host:/?sala=%s", sala);                   CHECK(!rede_convite_ler(u, &c));
-    snprintf(u, sizeof u, "wss://host:123456/?sala=%s", sala);             CHECK(!rede_convite_ler(u, &c));
-    snprintf(u, sizeof u, "wss://user@host/?sala=%s", sala);               CHECK(!rede_convite_ler(u, &c));
-    snprintf(u, sizeof u, "wss://ho st/?sala=%s", sala);                   CHECK(!rede_convite_ler(u, &c));
-    snprintf(u, sizeof u, "wss://-host/?sala=%s", sala);                   CHECK(!rede_convite_ler(u, &c));
-    snprintf(u, sizeof u, "wss:///?sala=%s", sala);                        CHECK(!rede_convite_ler(u, &c));
-    snprintf(u, sizeof u, "wss://host/outra?sala=%s", sala);               CHECK(!rede_convite_ler(u, &c));
-    snprintf(u, sizeof u, "wss://host/?sala=%sXX", sala);                  CHECK(!rede_convite_ler(u, &c));
-    snprintf(u, sizeof u, "wss://host/?sala=%.31s", sala);                 CHECK(!rede_convite_ler(u, &c));
-    snprintf(u, sizeof u, "wss://host/?sala=0123456789ABCDEF0123456789ABCDEF"); CHECK(!rede_convite_ler(u, &c)); /* o relay só aceita minúsculo */
-    snprintf(u, sizeof u, "wss://host/?sala=0123456789abcdeg0123456789abcdef"); CHECK(!rede_convite_ler(u, &c));
+    U("ws://relay.exemplo.com/?sala=%s#%s", sala, seg);   CHECK(!rede_convite_ler(u, &c)); /* sem TLS fora da máquina */
+    U("http://127.0.0.1/?sala=%s#%s", sala, seg);          CHECK(!rede_convite_ler(u, &c));
+    U("wss://host:0/?sala=%s#%s", sala, seg);              CHECK(!rede_convite_ler(u, &c));
+    U("wss://host:65536/?sala=%s#%s", sala, seg);          CHECK(!rede_convite_ler(u, &c));
+    U("wss://host:/?sala=%s#%s", sala, seg);               CHECK(!rede_convite_ler(u, &c));
+    U("wss://host:123456/?sala=%s#%s", sala, seg);         CHECK(!rede_convite_ler(u, &c));
+    U("wss://user@host/?sala=%s#%s", sala, seg);           CHECK(!rede_convite_ler(u, &c));
+    U("wss://ho st/?sala=%s#%s", sala, seg);               CHECK(!rede_convite_ler(u, &c));
+    U("wss://-host/?sala=%s#%s", sala, seg);               CHECK(!rede_convite_ler(u, &c));
+    U("wss:///?sala=%s#%s", sala, seg);                    CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/outra?sala=%s#%s", sala, seg);           CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%sXX#%s", sala, seg);              CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%.31s#%s", sala, seg);             CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%s", sala);                        CHECK(!rede_convite_ler(u, &c)); /* sem segredo */
+    U("wss://host/?sala=%s#", sala);                       CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%s#%.31s", sala, seg);             CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%s#%sab", sala, seg);              CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%s?%s", sala, seg);                CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%s#FEDCBA9876543210FEDCBA9876543210", sala); CHECK(!rede_convite_ler(u, &c)); /* minúsculo só */
+    U("wss://host/?sala=%s#fedcba987654321gfedcba9876543210", sala); CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=0123456789ABCDEF0123456789ABCDEF#%s", seg);  CHECK(!rede_convite_ler(u, &c));
+#undef U
     CHECK(!rede_convite_ler("", &c) && !rede_convite_ler("   ", &c) && !rede_convite_ler(NULL, &c));
     char longo[500]; memset(longo, 'a', sizeof longo - 1); longo[sizeof longo - 1] = 0;
     CHECK(!rede_convite_ler(longo, &c));
 
-    unsigned char rnd[16]; for (int i = 0; i < 16; i++) rnd[i] = (unsigned char)(i * 17);
+    unsigned char rs[16], rg[16]; for (int i = 0; i < 16; i++) { rs[i] = (unsigned char)(i * 17); rg[i] = (unsigned char)(255 - i * 17); }
     char out[200];
-    CHECK(rede_convite_montar("ws://127.0.0.1:8080", rnd, out, sizeof out));
-    CHECK(rede_convite_ler(out, &c) && strcmp(c.sala, "00112233445566778899aabbccddeeff") == 0);
-    CHECK(rede_convite_montar("wss://relay.exemplo.com/", rnd, out, sizeof out)); /* barra final sobra */
-    CHECK(!rede_convite_montar("ws://relay.exemplo.com", rnd, out, sizeof out));
-    CHECK(!rede_convite_montar("lixo", rnd, out, sizeof out));
-    CHECK(!rede_convite_montar("ws://127.0.0.1:8080", rnd, out, 20)); /* buffer curto */
+    CHECK(rede_convite_montar("ws://127.0.0.1:8080", rs, rg, out, sizeof out));
+    CHECK(rede_convite_ler(out, &c) && strcmp(c.sala, "00112233445566778899aabbccddeeff") == 0 && strcmp(c.segredo, "ffeeddccbbaa99887766554433221100") == 0);
+    CHECK(rede_convite_montar("wss://relay.exemplo.com/", rs, rg, out, sizeof out)); /* barra final sobra */
+    CHECK(!rede_convite_montar("ws://relay.exemplo.com", rs, rg, out, sizeof out));
+    CHECK(!rede_convite_montar("lixo", rs, rg, out, sizeof out));
+    CHECK(!rede_convite_montar("ws://127.0.0.1:8080", rs, rg, out, 20)); /* buffer curto */
+}
+
+static void test_rede_hmac(void) {
+    unsigned char o[32];
+    static const char *hex = "0123456789abcdef";
+    char h[65];
+#define HEX() for (int i = 0; i < 32; i++) { h[2 * i] = hex[o[i] >> 4]; h[2 * i + 1] = hex[o[i] & 15]; } h[64] = 0
+    /* RFC 4231, casos 1 e 2 */
+    unsigned char k1[20]; memset(k1, 0x0b, sizeof k1);
+    rede_hmac_sha256(k1, sizeof k1, (const unsigned char *)"Hi There", 8, o); HEX();
+    CHECK(strcmp(h, "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7") == 0);
+    rede_hmac_sha256((const unsigned char *)"Jefe", 4, (const unsigned char *)"what do ya want for nothing?", 28, o); HEX();
+    CHECK(strcmp(h, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843") == 0);
+    /* RFC 4231, caso 6: chave maior que o bloco (131 bytes) */
+    unsigned char k6[131]; memset(k6, 0xaa, sizeof k6);
+    rede_hmac_sha256(k6, sizeof k6, (const unsigned char *)"Test Using Larger Than Block-Size Key - Hash Key First", 54, o); HEX();
+    CHECK(strcmp(h, "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54") == 0);
+    /* dados longos o bastante pra o preenchimento do SHA virar dois blocos */
+    unsigned char dados[100]; for (int i = 0; i < 100; i++) dados[i] = (unsigned char)i;
+    unsigned char a[32], b[32];
+    rede_hmac_sha256(k1, sizeof k1, dados, 100, a);
+    rede_hmac_sha256(k1, sizeof k1, dados, 100, b);
+    CHECK(memcmp(a, b, 32) == 0);
+    dados[99] ^= 1; rede_hmac_sha256(k1, sizeof k1, dados, 100, b);
+    CHECK(memcmp(a, b, 32) != 0);
+#undef HEX
+}
+
+static void test_rede_selo(void) {
+    RedeConvite c, outra, sala2;
+    const char *sala = "0123456789abcdef0123456789abcdef", *seg = "fedcba9876543210fedcba9876543210", *seg2 = "00000000000000000000000000000001";
+    char u[400];
+    snprintf(u, sizeof u, "ws://127.0.0.1:8080/?sala=%s#%s", sala, seg);  CHECK(rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "ws://127.0.0.1:8080/?sala=%s#%s", sala, seg2); CHECK(rede_convite_ler(u, &outra));
+    snprintf(u, sizeof u, "ws://127.0.0.1:8080/?sala=%s#%s", "ffffffffffffffffffffffffffffffff", seg); CHECK(rede_convite_ler(u, &sala2));
+
+    unsigned char msg[REDE_TAM_MSG], p[REDE_TAM_PACOTE], d[REDE_TAM_MSG];
+    RedeMsg m = msg_ok();
+    CHECK(rede_codificar(&m, msg));
+    rede_selar(&c, msg, p);
+    CHECK(memcmp(p, msg, REDE_TAM_MSG) == 0);
+    CHECK(rede_abrir(&c, p, sizeof p, d) && memcmp(d, msg, REDE_TAM_MSG) == 0);
+    CHECK(!rede_abrir(&outra, p, sizeof p, d));  /* segredo de outro convite: o relay não tem o segredo */
+    CHECK(!rede_abrir(&sala2, p, sizeof p, d));  /* mesma chave, outra sala */
+    CHECK(!rede_abrir(&c, p, sizeof p - 1, d) && !rede_abrir(&c, p, sizeof p + 1, d) && !rede_abrir(&c, NULL, sizeof p, d));
+    /* qualquer bit trocado, na mensagem ou no selo, derruba */
+    int todos = 1;
+    for (int i = 0; i < REDE_TAM_PACOTE * 8; i++) {
+        unsigned char q[REDE_TAM_PACOTE];
+        memcpy(q, p, sizeof q);
+        q[i / 8] ^= (unsigned char)(1 << (i % 8));
+        if (rede_abrir(&c, q, sizeof q, d)) todos = 0;
+    }
+    CHECK(todos);
 }
 
 int main(void) {
@@ -1596,6 +1662,8 @@ int main(void) {
     test_rede_peer();
     test_rede_convite();
     test_rede_acao_do_estado();
+    test_rede_hmac();
+    test_rede_selo();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

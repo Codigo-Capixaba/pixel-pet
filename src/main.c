@@ -919,6 +919,7 @@ typedef struct {
 } Remoto;
 
 static Remoto g_remoto[REDE_MAX_PEERS];
+static RedeConvite g_rede_convite; /* o segredo da sala fica só aqui, na memória */
 static int g_rede_slot = -1, g_rede_ligada;
 static unsigned g_rede_seq;
 
@@ -953,6 +954,7 @@ static void rede_desligar(void) {
 
 static int rede_ligar(const RedeConvite *c) {
     rede_desligar();
+    g_rede_convite = *c;
     if (!rede_cli_conectar(c, g_wnd, WM_REDE)) return 0;
     g_rede_ligada = 1;
     SetTimer(g_wnd, ID_REDE, 66, NULL);
@@ -969,13 +971,15 @@ static void rede_enviar_estado(void) {
     POINT centro = { (LONG)g_pet.x + g_pet.w / 2, (LONG)g_pet.y + g_pet.h / 2 };
     Ret t = tela_do_ponto(centro);
     int w = t.r - t.l, h = t.b - t.t;
-    if (w <= 0 || h <= 0) return;
-    RedeMsg m = { .tipo = REDE_ESTADO, .bicho = g_bicho, .acao = rede_acao_do_estado(g_pet.est),
+    if (w <= 0 || h <= 0 || g_rede_slot < 0) return; /* sem slot o relay ainda não me deu lugar na sala */
+    RedeMsg m = { .tipo = REDE_ESTADO, .slot = g_rede_slot, .bicho = g_bicho, .acao = rede_acao_do_estado(g_pet.est),
                   .seq = ++g_rede_seq, .ts_ms = GetTickCount() };
     m.x_rel = limitar((int)((g_pet.x + g_pet.w / 2 - t.l) * (float)REDE_REL_MAX / w), 0, REDE_REL_MAX);
     m.y_rel = limitar((int)((g_pet.y + g_pet.h - t.t) * (float)REDE_REL_MAX / h), 0, REDE_REL_MAX);
-    unsigned char b[REDE_TAM_MSG];
-    if (rede_codificar(&m, b)) rede_cli_enviar(b);
+    unsigned char b[REDE_TAM_MSG], pacote[REDE_TAM_PACOTE];
+    if (!rede_codificar(&m, b)) return;
+    rede_selar(&g_rede_convite, b, pacote);
+    rede_cli_enviar(pacote);
 }
 
 static void rede_estado_recebido(int slot, const RedeMsg *m) {
@@ -1007,8 +1011,11 @@ static void rede_receber(const RedeEvento *ev) {
     case REDE_EV_CAIU: rede_desligar(); break;
     case REDE_EV_DADO: {
         RedeMsg m;
+        unsigned char msg[REDE_TAM_MSG];
         Remoto *r = &g_remoto[ev->slot];
-        if (ev->slot == g_rede_slot || !rede_decodificar(ev->msg, REDE_TAM_MSG, N_BICHOS, &m) || m.tipo != REDE_ESTADO) break;
+        /* selo primeiro: só quem tem o convite fala; e o slot de dentro tem que ser o que o relay diz */
+        if (ev->slot == g_rede_slot || !rede_abrir(&g_rede_convite, ev->pacote, REDE_TAM_PACOTE, msg)
+            || !rede_decodificar(msg, REDE_TAM_MSG, N_BICHOS, &m) || m.tipo != REDE_ESTADO || m.slot != ev->slot) break;
         if (rede_peer_aceita(&r->peer, &m, GetTickCount())) rede_estado_recebido(ev->slot, &m);
         break;
     }
@@ -1272,17 +1279,17 @@ static void aviso_rede(const WCHAR *txt) {
 }
 
 static void rede_criar_convite(void) {
-    unsigned char rnd[16];
+    unsigned char rnd[32];
     char url[320];
     RedeConvite c;
     if (BCryptGenRandom(NULL, rnd, sizeof rnd, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0
-        || !rede_convite_montar(g_relay, rnd, url, sizeof url) || !rede_convite_ler(url, &c)) {
+        || !rede_convite_montar(g_relay, rnd, rnd + 16, url, sizeof url) || !rede_convite_ler(url, &c)) {
         aviso_rede(L"O endere\x00e7o do relay no config.ini ([rede] relay) \x00e9 inv\x00e1lido.");
         return;
     }
     if (!rede_ligar(&c)) return;
     copiar_texto(url);
-    MessageBoxW(g_wnd, L"Convite copiado. Mande pro seu amigo, que escolhe \x201c" L"Entrar com o convite copiado\x201d no menu dele.",
+    MessageBoxW(g_wnd, L"Convite copiado. Ele \x00e9 a chave da sala: mande s\x00f3 pra quem vai entrar, e essa pessoa escolhe \x201c" L"Entrar com o convite copiado\x201d no menu.",
                 L"Pets em dupla", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
 }
 
