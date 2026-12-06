@@ -29,7 +29,7 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & .\gerar_icone.exe src/pet.ico
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-& $zig cc @comum -s "-DVERSAO=$Versao" src/main.c src/pet.c src/versao.c src/atualizar.c src/pet.rc -o pixel-pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -lole32 -lwinhttp -lbcrypt '-Wl,--subsystem,windows'
+& $zig cc @comum -s "-DVERSAO=$Versao" src/main.c src/pet.c src/rede.c src/rede_cli.c src/versao.c src/atualizar.c src/pet.rc -o pixel-pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -lole32 -lwinhttp -lbcrypt '-Wl,--subsystem,windows'
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $kb = [math]::Round((Get-Item pixel-pet.exe).Length / 1KB, 1)
 "pixel-pet.exe ($Versao): $kb KB"

@@ -1455,6 +1455,57 @@ static void test_rede_peer(void) {
     m.seq = REDE_MSG_POR_S + 1; CHECK(rede_peer_aceita(&p, &m, 1000));
 }
 
+static void test_rede_acao_do_estado(void) {
+    CHECK(rede_acao_do_estado(E_TRABALHANDO) == RA_PARADO); /* revelaria o Claude em uso */
+    CHECK(rede_acao_do_estado(E_OUVINDO) == RA_PARADO);     /* revelaria a música */
+    CHECK(rede_acao_do_estado(E_PEGO) == RA_PEGO && rede_acao_do_estado(E_CAINDO) == RA_NO_AR);
+    CHECK(rede_acao_do_estado(E_ANDANDO) == RA_ANDANDO && rede_acao_do_estado(E_DORMINDO) == RA_DORMINDO);
+    for (int e = E_PARADO; e <= E_SALTO; e++) CHECK(rede_acao_do_estado((Estado)e) != RA_DANCANDO); /* dançar não sai por padrão */
+}
+
+static void test_rede_convite(void) {
+    RedeConvite c;
+    const char *sala = "0123456789abcdef0123456789abcdef";
+    char u[300];
+    snprintf(u, sizeof u, "ws://127.0.0.1:8080/?sala=%s", sala);
+    CHECK(rede_convite_ler(u, &c) && !c.seguro && c.porta == 8080 && strcmp(c.host, "127.0.0.1") == 0 && strcmp(c.sala, sala) == 0);
+    snprintf(u, sizeof u, "  wss://relay.exemplo.com/?sala=%s\r\n", sala);
+    CHECK(rede_convite_ler(u, &c) && c.seguro && c.porta == 443 && strcmp(c.host, "relay.exemplo.com") == 0);
+    snprintf(u, sizeof u, "wss://a-b.c:65535/?sala=%s", sala);
+    CHECK(rede_convite_ler(u, &c) && c.porta == 65535);
+    snprintf(u, sizeof u, "ws://localhost/?sala=%s", sala);
+    CHECK(rede_convite_ler(u, &c) && c.porta == 80);
+
+    /* tudo que foge do formato é recusado */
+    snprintf(u, sizeof u, "ws://relay.exemplo.com/?sala=%s", sala);       CHECK(!rede_convite_ler(u, &c)); /* sem TLS fora da máquina */
+    snprintf(u, sizeof u, "http://127.0.0.1/?sala=%s", sala);              CHECK(!rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "wss://host:0/?sala=%s", sala);                  CHECK(!rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "wss://host:65536/?sala=%s", sala);              CHECK(!rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "wss://host:/?sala=%s", sala);                   CHECK(!rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "wss://host:123456/?sala=%s", sala);             CHECK(!rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "wss://user@host/?sala=%s", sala);               CHECK(!rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "wss://ho st/?sala=%s", sala);                   CHECK(!rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "wss://-host/?sala=%s", sala);                   CHECK(!rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "wss:///?sala=%s", sala);                        CHECK(!rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "wss://host/outra?sala=%s", sala);               CHECK(!rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "wss://host/?sala=%sXX", sala);                  CHECK(!rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "wss://host/?sala=%.31s", sala);                 CHECK(!rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "wss://host/?sala=0123456789ABCDEF0123456789ABCDEF"); CHECK(!rede_convite_ler(u, &c)); /* o relay só aceita minúsculo */
+    snprintf(u, sizeof u, "wss://host/?sala=0123456789abcdeg0123456789abcdef"); CHECK(!rede_convite_ler(u, &c));
+    CHECK(!rede_convite_ler("", &c) && !rede_convite_ler("   ", &c) && !rede_convite_ler(NULL, &c));
+    char longo[500]; memset(longo, 'a', sizeof longo - 1); longo[sizeof longo - 1] = 0;
+    CHECK(!rede_convite_ler(longo, &c));
+
+    unsigned char rnd[16]; for (int i = 0; i < 16; i++) rnd[i] = (unsigned char)(i * 17);
+    char out[200];
+    CHECK(rede_convite_montar("ws://127.0.0.1:8080", rnd, out, sizeof out));
+    CHECK(rede_convite_ler(out, &c) && strcmp(c.sala, "00112233445566778899aabbccddeeff") == 0);
+    CHECK(rede_convite_montar("wss://relay.exemplo.com/", rnd, out, sizeof out)); /* barra final sobra */
+    CHECK(!rede_convite_montar("ws://relay.exemplo.com", rnd, out, sizeof out));
+    CHECK(!rede_convite_montar("lixo", rnd, out, sizeof out));
+    CHECK(!rede_convite_montar("ws://127.0.0.1:8080", rnd, out, 20)); /* buffer curto */
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -1543,6 +1594,8 @@ int main(void) {
     test_rede_rejeita();
     test_rede_fuzz();
     test_rede_peer();
+    test_rede_convite();
+    test_rede_acao_do_estado();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

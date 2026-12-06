@@ -2,6 +2,7 @@
 #define REDE_H
 
 #include <stddef.h>
+#include "pet.h"
 
 /* Mensagem entre pets (docs/rede.md). Tamanho fixo, nada de string, tudo validado na entrada. */
 #define REDE_VERSAO   1
@@ -21,6 +22,9 @@ typedef struct {
     unsigned seq, ts_ms;
 } RedeMsg;
 
+/* única porta de saída do estado do pet: trabalhando e ouvindo música viram parado, de propósito */
+int rede_acao_do_estado(Estado e);
+
 int rede_codificar(const RedeMsg *m, unsigned char out[REDE_TAM_MSG]); /* 0 se a mensagem for inválida */
 /* 0 se o tamanho, a versão ou qualquer campo estiver fora do permitido; nunca lê além de n */
 int rede_decodificar(const unsigned char *buf, size_t n, int n_bichos, RedeMsg *out);
@@ -36,5 +40,12 @@ typedef struct {
 
 void rede_peer_init(RedePeer *p);
 int  rede_peer_aceita(RedePeer *p, const RedeMsg *m, unsigned agora_ms);
+
+/* Convite: ws://host[:porta]/?sala=<32 hex minúsculos> (ou wss://). ws sem TLS só pra a própria máquina. */
+#define REDE_MAX_PEERS 4
+typedef struct { int seguro, porta; char host[254]; char sala[33]; } RedeConvite;
+int rede_convite_ler(const char *txt, RedeConvite *c); /* 0 se qualquer parte fugir do formato */
+/* relay no formato do convite, sem a parte ?sala=; rnd vira o código da sala */
+int rede_convite_montar(const char *relay, const unsigned char rnd[16], char *out, size_t n);
 
 #endif
