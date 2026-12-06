@@ -7,7 +7,8 @@ notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca
 ![O pet: parado, andando, pensando, no notebook, acenando, pousando, escalando e sendo pego](docs/preview.png)
 ![Com música: o mesmo pet de fone roxo em cada pose, e a dancinha com notinhas](docs/preview-fone.png)
 
-Todas as poses, com e sem fone, a bola e a plataforma: [docs/variantes.png](docs/variantes.png).
+Todas as poses, com e sem fone, os balões, a bola e a plataforma: [docs/variantes.png](docs/variantes.png).
+As folhas saem de `python tools/gerar_variantes.py` (precisa de Pillow), lendo `src/sprites.h` e `src/bichos.h`; rode de novo ao mexer em sprite ou balão.
 
 Além do original, dá pra trocar o bicho pelo menu **Bichinho**: gato, sapo, fantasminha, pinguim,
 robozinho, gotinha, o Chico (cachorro salsicha), o Gemini (estrelinha) e o gatinho laranja (malhado).
