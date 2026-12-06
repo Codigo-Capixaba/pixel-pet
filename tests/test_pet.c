@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../src/pet.h"
+#include "../src/rede.h"
 #include "../src/sprites.h"
 #include "../src/bichos.h"
 #include "../src/versao.h"
@@ -1365,6 +1366,95 @@ static void test_sessao_claude(void) {
     CHECK(!sessao_claude_ler("", &s));
 }
 
+static RedeMsg msg_ok(void) {
+    RedeMsg m = { .tipo = REDE_ESTADO, .bicho = 3, .acao = RA_ANDANDO, .x_rel = 5000, .y_rel = 9000,
+                  .vx = -7, .vy = 12, .seq = 41, .ts_ms = 123456 };
+    return m;
+}
+
+static void test_rede_codec(void) {
+    unsigned char b[REDE_TAM_MSG];
+    RedeMsg m = msg_ok(), r;
+    CHECK(rede_codificar(&m, b));
+    CHECK(rede_decodificar(b, REDE_TAM_MSG, 9, &r));
+    CHECK(r.tipo == m.tipo && r.bicho == 3 && r.acao == RA_ANDANDO && r.x_rel == 5000 && r.y_rel == 9000);
+    CHECK(r.vx == -7 && r.vy == 12 && r.seq == 41 && r.ts_ms == 123456);
+    /* extremos válidos */
+    m.x_rel = 0; m.y_rel = REDE_REL_MAX; m.vx = -REDE_V_MAX; m.vy = REDE_V_MAX; m.seq = 0xFFFFFFFFu;
+    CHECK(rede_codificar(&m, b) && rede_decodificar(b, REDE_TAM_MSG, 9, &r) && r.vx == -REDE_V_MAX && r.seq == 0xFFFFFFFFu);
+    /* o codificador também recusa lixo */
+    m = msg_ok(); m.acao = RA_N; CHECK(!rede_codificar(&m, b));
+    m = msg_ok(); m.x_rel = REDE_REL_MAX + 1; CHECK(!rede_codificar(&m, b));
+    m = msg_ok(); m.vx = REDE_V_MAX + 1; CHECK(!rede_codificar(&m, b));
+}
+
+static void test_rede_rejeita(void) {
+    unsigned char b[REDE_TAM_MSG + 1];
+    RedeMsg m = msg_ok(), r;
+    rede_codificar(&m, b);
+    CHECK(!rede_decodificar(b, REDE_TAM_MSG - 1, 9, &r));
+    CHECK(!rede_decodificar(b, REDE_TAM_MSG + 1, 9, &r));
+    CHECK(!rede_decodificar(b, 0, 9, &r));
+    CHECK(!rede_decodificar(NULL, REDE_TAM_MSG, 9, &r));
+    unsigned char c[REDE_TAM_MSG];
+    memcpy(c, b, sizeof c); c[0] = 2; CHECK(!rede_decodificar(c, sizeof c, 9, &r));      /* versão */
+    memcpy(c, b, sizeof c); c[1] = REDE_N_TIPOS; CHECK(!rede_decodificar(c, sizeof c, 9, &r));
+    memcpy(c, b, sizeof c); c[2] = 1; CHECK(!rede_decodificar(c, sizeof c, 9, &r));      /* reservado */
+    memcpy(c, b, sizeof c); c[8] = 9; CHECK(!rede_decodificar(c, sizeof c, 9, &r));      /* bicho fora da lista */
+    memcpy(c, b, sizeof c); c[9] = RA_N; CHECK(!rede_decodificar(c, sizeof c, 9, &r));
+    memcpy(c, b, sizeof c); c[10] = 0x11; c[11] = 0x27; CHECK(!rede_decodificar(c, sizeof c, 9, &r)); /* x_rel = 10001 */
+}
+
+/* entrada hostil: nada pode quebrar, e o que passa tem que recodificar igual */
+static void test_rede_fuzz(void) {
+    unsigned s = 12345;
+    int aceitas = 0, igual = 1;
+    for (int i = 0; i < 300000; i++) {
+        unsigned char b[REDE_TAM_MSG];
+        for (int k = 0; k < REDE_TAM_MSG; k++) { s = s * 1664525u + 1013904223u; b[k] = (unsigned char)(s >> 24); }
+        if (i % 3 == 0) { /* perto do formato válido, pra o laço também exercitar os campos */
+            unsigned x = (b[10] | b[11] << 8) % 10100, y = (b[12] | b[13] << 8) % 10100;
+            b[0] = REDE_VERSAO; b[2] = b[3] = 0; b[1] %= 4; b[8] %= 12; b[9] %= 10;
+            b[10] = (unsigned char)x; b[11] = (unsigned char)(x >> 8); b[12] = (unsigned char)y; b[13] = (unsigned char)(y >> 8);
+            b[15] = b[15] & 1 ? 0xFF : 0; b[17] = b[17] & 1 ? 0xFF : 0; b[14] %= 70; b[16] %= 70;
+            if (b[15]) b[14] = (unsigned char)-b[14];
+            if (b[17]) b[16] = (unsigned char)-b[16];
+        }
+        RedeMsg r;
+        if (rede_decodificar(b, sizeof b, 9, &r)) {
+            unsigned char c[REDE_TAM_MSG];
+            aceitas++;
+            if (!rede_codificar(&r, c) || memcmp(b, c, sizeof b) != 0) { igual = 0; break; }
+        }
+    }
+    CHECK(aceitas > 0 && igual);
+}
+
+static void test_rede_peer(void) {
+    RedePeer p;
+    RedeMsg m = msg_ok();
+    rede_peer_init(&p);
+    m.seq = 10; CHECK(rede_peer_aceita(&p, &m, 1000));
+    CHECK(!rede_peer_aceita(&p, &m, 1000));            /* repetida */
+    m.seq = 9;  CHECK(!rede_peer_aceita(&p, &m, 1000)); /* velha */
+    m.seq = 11; CHECK(rede_peer_aceita(&p, &m, 1000));
+    /* a volta do contador de 32 bits continua valendo */
+    rede_peer_init(&p);
+    m.seq = 0xFFFFFFFEu; CHECK(rede_peer_aceita(&p, &m, 0));
+    m.seq = 1; CHECK(rede_peer_aceita(&p, &m, 0));
+    /* flood: no máximo REDE_MSG_POR_S de uma vez, depois só o que o tempo repõe */
+    rede_peer_init(&p);
+    int ok = 0;
+    for (unsigned i = 1; i <= 200; i++) { m.seq = i; ok += rede_peer_aceita(&p, &m, 5000); }
+    CHECK(ok == REDE_MSG_POR_S);
+    m.seq = 1000; CHECK(!rede_peer_aceita(&p, &m, 5000));
+    m.seq = 1001; CHECK(rede_peer_aceita(&p, &m, 5000 + 40)); /* 40 ms repõem ~1 ficha */
+    /* descartada por taxa não adianta o seq */
+    rede_peer_init(&p);
+    for (unsigned i = 1; i <= REDE_MSG_POR_S + 10; i++) { m.seq = i; rede_peer_aceita(&p, &m, 0); }
+    m.seq = REDE_MSG_POR_S + 1; CHECK(rede_peer_aceita(&p, &m, 1000));
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -1449,6 +1539,10 @@ int main(void) {
     test_cacos_pool_troca_os_mais_antigos();
     test_bichos();
     test_sessao_claude();
+    test_rede_codec();
+    test_rede_rejeita();
+    test_rede_fuzz();
+    test_rede_peer();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

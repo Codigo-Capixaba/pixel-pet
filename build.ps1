@@ -17,7 +17,7 @@ if (-not $zig) { throw 'zig não encontrado: winget install -e --id zig.zig' }
 $comum = @('-O2', '-std=c11', '-Wall', '-Wextra', '-target', 'x86_64-windows-gnu')
 
 if ($Alvo -eq 'test') {
-    & $zig cc @comum tests/test_pet.c src/pet.c src/versao.c -o test_pet.exe
+    & $zig cc @comum tests/test_pet.c src/pet.c src/rede.c src/versao.c -o test_pet.exe
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     & .\test_pet.exe
     exit $LASTEXITCODE
