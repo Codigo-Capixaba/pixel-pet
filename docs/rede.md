@@ -1,6 +1,6 @@
 # Pets conversando entre si — protocolo e modelo de ameaças
 
-Status: **em implementação**. Pronto: codec da mensagem (`src/rede.c`) e relay (`servidor/`). Como o repositório é público, o protocolo também é:
+Status: **em implementação**. Pronto: codec (`src/rede.c`), relay (`servidor/`) e cliente com o boneco do colega (`src/rede_cli.c`). Como o repositório é público, o protocolo também é:
 a segurança não pode depender de ninguém desconhecer o código.
 
 ## Objetivo
@@ -27,8 +27,8 @@ carrega dado do usuário.
 
 | # | Entrega | Estado |
 |---|---|---|
-| 1 | codec da mensagem + relay com sala por convite | feito, falta commitar |
-| 2 | cliente: conexão (`winhttp`), convite no menu, boneco do colega na tela | a fazer |
+| 1 | codec da mensagem + relay com sala por convite | feito |
+| 2 | cliente: conexão (`winhttp`), convite no menu, boneco do colega na tela | feito |
 | 3 | convite assinado: par de chaves por instalação, mensagens assinadas | a fazer |
 | 4 | bola compartilhada e chute | a fazer |
 | 5 | seguir um ao outro | a fazer |
@@ -120,13 +120,33 @@ Burro de propósito: não interpreta a mensagem, não guarda nada e não loga IP
 
 ## Cliente (internet)
 
-- Cada instalação gera um par de chaves ECDSA P-256 na primeira vez (`bcrypt`, já linkado) e
+Já funciona: menu **Pets em dupla** com *Criar convite*, *Entrar com o convite copiado* e *Desconectar*.
+
+- O convite é a URL completa, `wss://host/?sala=<32 hex>` (`ws://` só pra `127.0.0.1` e `localhost`). Quem
+  entra vê o endereço e confirma antes de conectar, porque o convite escolhe pra onde o pet conecta e o
+  IP fica visível pra esse servidor.
+- O relay vem do `config.ini` (`[rede]`, `relay=ws://127.0.0.1:8080` por padrão). Nada conecta sozinho:
+  só depois de *Criar* ou *Entrar*, e não reconecta ao reabrir o pet.
+- Conexão, parser e fila rodam numa thread própria; a janela só recebe um aviso. Cair a conexão
+  desliga tudo e some com os bonecos.
+- O estado do pet sai uns 15 vezes por segundo, só enquanto há alguém na sala. O boneco do colega
+  some se ficar 10 s sem mensagem.
+
+### Como testar sem um amigo
+
+```
+cd servidor && npm install && node relay.mjs            # relay em 127.0.0.1:8080
+# no pet: Pets em dupla > Criar convite; depois, com o convite copiado:
+node pet-falso.mjs "<convite>" 3                          # finge um colega (bicho 3) andando, levantado e dormindo
+```
+
+### Ainda não tem
+
+- (entrega 3) Cada instalação gera um par de chaves ECDSA P-256 na primeira vez (`bcrypt`, já linkado) e
   guarda a privada no perfil do usuário. A pública é o id do peer.
-- Convite: código aleatório de 128 bits, mostrado no menu e passado pelo próprio usuário.
-  Expira e pode ser revogado.
-- Conexão por `winhttp` (WebSocket), o mesmo que o auto-update já usa.
-- Endereço do relay configurável no `config.ini`, com um padrão oficial; o código do servidor
-  fica no repositório pra qualquer um subir o seu.
+- (entrega 3) Convite que expira e pode ser revogado.
+- Mensagens assinadas, pra o relay não poder trocar o `slot` de ninguém.
+- Padrão oficial do relay (hoje o padrão é a própria máquina).
 
 ## Fora de escopo
 
