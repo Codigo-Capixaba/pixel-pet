@@ -21,11 +21,12 @@
 
 enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3 };
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
-       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_FECHAR, IDM_BICHO0 = 200 };
+       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_ATUALIZAR, IDM_FECHAR, IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
 #define OCIOSO_MS       (5 * 60 * 1000)
+#define AVISO_TICKS     70 /* ~7 s de balão a 10 fps */
 #define VALIDADE_SINAL  (15ULL * 60 * 10000000) /* 15 min em unidades de FILETIME */
 #define MAX_JANELAS     256
 
@@ -36,6 +37,8 @@ static Bola g_bola;
 static int g_usar_bola, g_usar_plat = 1, g_quadros;
 static int g_usar_andar = 1, g_usar_escalar = 1, g_usar_dancar = 1, g_dormir_sozinho = 1;
 static int g_bicho; /* índice em BICHOS[] */
+static int g_aviso_novidade; /* o balão do pensando diz "Chegou novidade!" */
+static int g_aviso_dado;     /* já avisou nesta execução */
 static HWND g_wplat[MAX_PLAT];
 static PlatUsuario g_uplat;
 static HWND g_wuplat[MAX_PLAT_USUARIO];
@@ -390,8 +393,7 @@ static void desenhar_sprite(const char *const *linhas, int w, int h, int x0, int
         }
 }
 
-static void desenhar_balao(int x_cabeca, int y_base) {
-    static const WCHAR txt[] = L"Cerebrando\x2026";
+static void desenhar_balao(const WCHAR *txt, int x_cabeca, int y_base) {
     SIZE t;
     HGDIOBJ fonte_antiga = SelectObject(g_memdc, g_fonte);
     GetTextExtentPoint32W(g_memdc, txt, lstrlenW(txt), &t);
@@ -538,11 +540,13 @@ static void render(void) {
         }
     }
 
+    if (p->est != E_PENSANDO) g_aviso_novidade = 0;
     if (p->est == E_PENSANDO) {
         int s = g_esc;
         int ex = g_ml + g_pet.w / 2 - EST_T * s / 2, ey = g_mt - EST_T * s - s;
         desenhar_sprite(SPR_ESTRELA[(t / 2) % NQ(SPR_ESTRELA)], EST_T, EST_T, ex, ey, s, 0, cor);
-        desenhar_balao(g_ml + g_pet.w - g_esc * 3, ey + EST_T * s / 2);
+        desenhar_balao(g_aviso_novidade ? L"Chegou novidade!" : L"Cerebrando\x2026",
+                       g_ml + g_pet.w - g_esc * 3, ey + EST_T * s / 2);
     }
 
     POINT pos = { (LONG)p->x - g_ml, (LONG)p->y - g_mt }, zero = { 0, 0 };
@@ -810,8 +814,6 @@ static void checar_chao(void) {
     if (g_wbola && g_bola.est == BOLA_PARADA) bola_tick(&g_bola, chao_bola(), &g_telas);
 }
 
-/* Roda sempre (3–8 s, ou 1 s dormindo), mesmo com o timer rápido ligado: com música o rápido
-   não para, e é aqui que ele decide a próxima ação. A física fica com o rápido quando ligado. */
 /* o novo abre e entra caindo do topo, como em qualquer abertura */
 static void aplicar_atualizacao(void) {
     const WCHAR *exe = atualizacao_trocar();
@@ -834,16 +836,17 @@ static void aplicar_atualizacao(void) {
     g_mutex = CreateMutexW(NULL, TRUE, L"Local\\pixel-pet");
 }
 
+/* Roda sempre (3–8 s, ou 1 s dormindo), mesmo com o timer rápido ligado: com música o rápido
+   não para, e é aqui que ele decide a próxima ação. A física fica com o rápido quando ligado. */
 static void tick_lento(void) {
     LASTINPUTINFO li = { sizeof li, 0 };
     GetLastInputInfo(&li);
     int ocioso = GetTickCount() - li.dwTime > OCIOSO_MS;
 
-    /* troca silenciosa só com ele à toa e ninguém arrastando nada */
-    if (atualizacao_pronta() && !g_mouse.ativo
-        && (g_pet.est == E_PARADO || g_pet.est == E_SENTADO || g_pet.est == E_DORMINDO)) {
-        aplicar_atualizacao();
-        return;
+    /* a troca em si fica no menu; aqui só avisa, uma vez, quando ele está à toa */
+    if (atualizacao_pronta() && !g_aviso_dado && !g_mouse.ativo && pet_pensar(&g_pet, AVISO_TICKS)) {
+        g_aviso_dado = 1;
+        g_aviso_novidade = 1;
     }
 
     if (g_pet.est == E_DORMINDO) {
@@ -1030,6 +1033,11 @@ static void abrir_menu(void) {
     AppendMenuW(acoes, MF_STRING | (g_reagir_musica ? MF_CHECKED : 0), IDM_MUSICA, L"Reagir a m\x00fasica");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)acoes, L"A\x00e7\x00f5" L"es autom\x00e1ticas");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    if (atualizacao_pronta()) {
+        WCHAR novo[48];
+        wsprintfW(novo, L"Atualizar para %S", atualizacao_versao());
+        AppendMenuW(m, MF_STRING, IDM_ATUALIZAR, novo);
+    }
     WCHAR versao[48];
     wsprintfW(versao, L"Vers\x00e3o %S", VERSAO_ATUAL);
     AppendMenuW(m, MF_STRING | MF_GRAYED, 0, versao);
@@ -1091,6 +1099,7 @@ static void abrir_menu(void) {
     case IDM_ESCALAR: g_usar_escalar = !g_usar_escalar; aplicar_acoes(); break;
     case IDM_DANCAR: g_usar_dancar = !g_usar_dancar; aplicar_acoes(); break;
     case IDM_DORMIR_SOZINHO: g_dormir_sozinho = !g_dormir_sozinho; aplicar_acoes(); break;
+    case IDM_ATUALIZAR: aplicar_atualizacao(); break;
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
     default:
         if (id >= IDM_BICHO0 && id < IDM_BICHO0 + N_BICHOS) trocar_bicho(id - IDM_BICHO0);

@@ -17,9 +17,10 @@
 #define URL_RELEASE L"https://github.com/Codigo-Capixaba/pixel-pet/releases/download/"
 #define MAX_EXE     (8 * 1024 * 1024)
 #define ESPERA_INICIO_MS (60 * 1000)
-#define INTERVALO_MS     (24 * 60 * 60 * 1000)
+#define INTERVALO_MS     (2 * 60 * 60 * 1000)
 
 static WCHAR g_exe[MAX_PATH], g_novo[MAX_PATH], g_velho[MAX_PATH];
+static char g_tag[32];
 static volatile LONG g_pronta;
 
 /* GET inteiro na memória (segue redirect pro storage do GitHub); NULL se não for 200 */
@@ -97,6 +98,7 @@ static int verificar(void) {
     int ok = exe && n > 64 * 1024 && exe[0] == 'M' && exe[1] == 'Z' && sha256(exe, n, obtido)
              && memcmp(esperado, obtido, 32) == 0 && gravar(g_novo, exe, n);
     free(exe);
+    if (ok) lstrcpynA(g_tag, tag, sizeof g_tag); /* publicada antes de g_pronta */
     return ok;
 }
 
@@ -122,6 +124,8 @@ void atualizacao_iniciar(void) {
 }
 
 int atualizacao_pronta(void) { return g_pronta != 0; }
+
+const char *atualizacao_versao(void) { return g_pronta ? g_tag : NULL; }
 
 const WCHAR *atualizacao_trocar(void) {
     if (!g_pronta) return NULL;

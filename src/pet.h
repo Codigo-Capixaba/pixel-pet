@@ -118,6 +118,7 @@ void escada_encerrar(Pet *p);               /* todas as plataformas somem */
 void pet_plataforma_clicada(Pet *p, int i); /* some a i; se é a dele ou a próxima, acaba o evento */
 void pet_clique(Pet *p, unsigned (*rnd)(void));
 void pet_pegar(Pet *p);
+int  pet_pensar(Pet *p, int ticks); /* pensa à toa por ticks; 0 se está ocupado (não interrompe) */
 void pet_soltar(Pet *p, const Telas *t, float vx, float vy); /* velocidade do arremesso, px/tick */
 void pet_dormir(Pet *p);
 void pet_acordar(Pet *p);

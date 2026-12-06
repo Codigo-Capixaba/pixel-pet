@@ -475,6 +475,12 @@ void pet_clique(Pet *p, unsigned (*rnd)(void)) {
     }
 }
 
+int pet_pensar(Pet *p, int ticks) {
+    if (p->escada.ativa || (p->est != E_PARADO && p->est != E_SENTADO && p->est != E_ANDANDO)) return 0;
+    mudar(p, E_PENSANDO, ticks);
+    return 1;
+}
+
 void pet_pegar(Pet *p) {
     p->sono_pendente = 0;
     escada_encerrar(p);

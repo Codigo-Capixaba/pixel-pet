@@ -1020,6 +1020,27 @@ static void test_clique(void) {
     CHECK(p.est != E_DORMINDO);
 }
 
+static void test_pensar_aviso(void) {
+    Pet p = novo(500, 976);
+    CHECK(pet_pensar(&p, 70) == 1);
+    CHECK(p.est == E_PENSANDO && p.duracao == 70);
+    CHECK(pet_precisa_timer(&p) == 1);
+    int n = 0;
+    while (p.est == E_PENSANDO && n++ < 1000) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO && n == 70);
+
+    /* só interrompe quem está à toa */
+    p = novo(500, 976);
+    pet_dormir(&p);
+    CHECK(pet_pensar(&p, 70) == 0 && p.est == E_DORMINDO);
+    p = novo(500, 976);
+    pet_pegar(&p);
+    CHECK(pet_pensar(&p, 70) == 0 && p.est == E_PEGO);
+    p = novo(500, 976);
+    p.escada.ativa = 1;
+    CHECK(pet_pensar(&p, 70) == 0 && p.est == E_PARADO);
+}
+
 static void test_trabalhando(void) {
     Pet p = novo(500, 976);
     pet_set_trabalhando(&p, 1);
@@ -1350,6 +1371,7 @@ int main(void) {
     test_escala_parede();
     test_escalar_para_no_topo();
     test_escalar_cansa_e_cai_pra_longe();
+    test_pensar_aviso();
     test_clique_escalando_solta();
     test_nao_dorme_na_parede();
     test_detector_ignora_som_curto();
