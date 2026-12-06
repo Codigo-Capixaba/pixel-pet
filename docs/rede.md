@@ -16,8 +16,11 @@ carrega dado do usuário.
   fração da tela. Parado, andando ou sentado, gruda no chão da sua tela. Pego, pulando ou caindo,
   usa a altura que ele mandou, então se ele levanta o pet dele, o boneco levanta aqui também.
   É transparente ao clique, e ninguém pega o pet do outro.
-- **Bola compartilhada:** uma só, nas duas telas. Quem criou o convite calcula a física e manda a
-  posição; o outro só desenha. Chute vai como "chutei com essa força".
+- **Bola compartilhada:** uma só, nas duas telas, e só aparece se cada um estiver com "Bola" ligada.
+  O *dono* é quem chutou ou pegou por último (sem ninguém, o menor slot presente) e só ele transmite:
+  ~15/s em movimento, ~1/s parada. Quem recebe adota posição (fração da área de trabalho) e
+  velocidade (1/16 de diâmetro por tick) e segue a física local entre as mensagens. Chute é detectado
+  pela transição do pet para "chutando" com a bola.
 - **Bombinha (jogo por turnos):** arrasta do pet pra mirar, vento diferente a cada turno, e só o
   *tiro* trafega (ângulo, força, vento). Os dois PCs calculam o mesmo arco em coordenadas relativas.
   Quem decide se acertou é o PC do alvo, que sabe onde o pet dele está; acertar faz o pet ficar tonto
@@ -30,7 +33,7 @@ carrega dado do usuário.
 | 1 | codec da mensagem + relay com sala por convite | feito |
 | 2 | cliente: conexão (`winhttp`), convite no menu, boneco do colega na tela | feito |
 | 3 | convite com segredo e mensagens seladas (HMAC) | feito |
-| 4 | bola compartilhada e chute | a fazer |
+| 4 | bola compartilhada e chute | feito |
 | 5 | seguir um ao outro | a fazer |
 | 6 | bombinha (sprites de bomba, explosão e tonto, mira, vento) | a fazer |
 | 7 | vôlei (animação nova de pulo e cortada) | a fazer |

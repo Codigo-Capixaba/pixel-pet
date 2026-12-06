@@ -232,3 +232,14 @@ int rede_acao_do_estado(Estado e) {
     default: return RA_PARADO;
     }
 }
+
+int rede_vel_codificar(float v, int d) {
+    if (d <= 0) return 0;
+    float u = v * 16.0f / (float)d;
+    int r = (int)(u < 0 ? u - 0.5f : u + 0.5f);
+    return r < -REDE_V_MAX ? -REDE_V_MAX : r > REDE_V_MAX ? REDE_V_MAX : r;
+}
+
+float rede_vel_decodificar(int u, int d) {
+    return (float)u * (float)d / 16.0f;
+}

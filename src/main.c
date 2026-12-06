@@ -843,6 +843,8 @@ static void aplicar_sinal_claude(void) {
     parar_rapido_se_pode();
 }
 
+static void rede_bola_tocada(void); /* a bola foi chutada ou pega aqui: este pet vira o dono dela na dupla */
+
 static void tick_rapido(void) {
     g_quadros++;
     if (no_ar() || bola_ativa() ? g_quadros % 3 == 0 : g_quadros % 20 == 0) atualizar_janelas();
@@ -867,7 +869,11 @@ static void tick_rapido(void) {
         pet_ver_tabua(&g_pet, &g_uplat);
         pet_tick(&g_pet, chao_atual(), &g_telas, rnd);
         if ((antes == E_CAINDO || antes == E_SALTO) && !no_ar()) atualizar_janelas();
-        if (g_wbola) pet_com_bola(&g_pet, &g_bola, &g_telas, rnd);
+        if (g_wbola) {
+            Estado antes = g_pet.est;
+            pet_com_bola(&g_pet, &g_bola, &g_telas, rnd);
+            if (g_pet.est == E_CHUTANDO && antes != E_CHUTANDO) rede_bola_tocada();
+        }
         if (g_claude_ativo && g_pet.ticks % 600 == 0) { g_claude_ativo = -1; aplicar_sinal_claude(); }
     }
     if (passo_pet) render();
@@ -920,7 +926,7 @@ typedef struct {
 
 static Remoto g_remoto[REDE_MAX_PEERS];
 static RedeConvite g_rede_convite; /* o segredo da sala fica só aqui, na memória */
-static int g_rede_slot = -1, g_rede_ligada;
+static int g_rede_slot = -1, g_rede_ligada, g_rede_dono_bola = -1, g_rede_bola_ocioso;
 static unsigned g_rede_seq;
 
 #define REDE_SUMIU_MS 10000
@@ -950,6 +956,7 @@ static void rede_desligar(void) {
     for (int i = 0; i < REDE_MAX_PEERS; i++) remoto_limpar(i);
     g_rede_slot = -1;
     g_rede_ligada = 0;
+    g_rede_dono_bola = -1;
 }
 
 static int rede_ligar(const RedeConvite *c) {
@@ -1001,6 +1008,54 @@ static void rede_estado_recebido(int slot, const RedeMsg *m) {
     r->ultimo_ms = GetTickCount();
 }
 
+/* dono da bola: quem chutou ou pegou por último; sem ninguém, o menor slot da sala. Só o dono transmite. */
+static int rede_dono_bola(void) {
+    if (g_rede_dono_bola == g_rede_slot) return g_rede_slot;
+    if (g_rede_dono_bola >= 0 && g_remoto[g_rede_dono_bola].presente) return g_rede_dono_bola;
+    int menor = g_rede_slot;
+    for (int i = 0; i < REDE_MAX_PEERS; i++)
+        if (g_remoto[i].presente && i < menor) menor = i;
+    return menor;
+}
+
+static void rede_enviar_bola(void) {
+    if (!g_wbola || g_rede_slot < 0 || !rede_alguem_presente()) return;
+    POINT c = { (LONG)g_bola.x + g_bola.d / 2, (LONG)g_bola.y + g_bola.d / 2 };
+    Ret t = tela_do_ponto(c);
+    int w = t.r - t.l, h = t.b - t.t;
+    if (w <= 0 || h <= 0) return;
+    RedeMsg m = { .tipo = REDE_BOLA, .slot = g_rede_slot, .acao = g_bola.est == BOLA_PEGA ? RA_PEGO : RA_PARADO,
+                  .seq = ++g_rede_seq, .ts_ms = GetTickCount() };
+    m.x_rel = limitar((int)((c.x - t.l) * (float)REDE_REL_MAX / w), 0, REDE_REL_MAX);
+    m.y_rel = limitar((int)((c.y - t.t) * (float)REDE_REL_MAX / h), 0, REDE_REL_MAX);
+    m.vx = rede_vel_codificar(g_bola.vx, g_bola.d);
+    m.vy = rede_vel_codificar(g_bola.vy, g_bola.d);
+    unsigned char b[REDE_TAM_MSG], pacote[REDE_TAM_PACOTE];
+    if (!rede_codificar(&m, b)) return;
+    rede_selar(&g_rede_convite, b, pacote);
+    rede_cli_enviar(pacote);
+}
+
+static void rede_bola_tocada(void) {
+    if (!g_rede_ligada || g_rede_slot < 0) return;
+    g_rede_dono_bola = g_rede_slot;
+    rede_enviar_bola();
+}
+
+/* a bola de quem transmite vira a minha; a física local só preenche o espaço entre uma mensagem e outra */
+static void rede_bola_recebida(int slot, const RedeMsg *m) {
+    if (!g_wbola || (g_mouse.ativo && g_mouse.na_bola)) return;
+    Ret a = rede_area();
+    g_bola.x = a.l + m->x_rel * (float)(a.r - a.l) / REDE_REL_MAX - g_bola.d / 2.0f;
+    g_bola.y = a.t + m->y_rel * (float)(a.b - a.t) / REDE_REL_MAX - g_bola.d / 2.0f;
+    g_bola.vx = rede_vel_decodificar(m->vx, g_bola.d);
+    g_bola.vy = rede_vel_decodificar(m->vy, g_bola.d);
+    g_bola.est = m->acao == RA_PEGO ? BOLA_PEGA : (m->vx == 0 && m->vy == 0 ? BOLA_PARADA : BOLA_MOVENDO);
+    g_rede_dono_bola = slot;
+    render_bola();
+    ligar_rapido();
+}
+
 static void rede_receber(const RedeEvento *ev) {
     switch (ev->tipo) {
     case REDE_EV_BEMVINDO: g_rede_slot = ev->slot; break;
@@ -1015,8 +1070,10 @@ static void rede_receber(const RedeEvento *ev) {
         Remoto *r = &g_remoto[ev->slot];
         /* selo primeiro: só quem tem o convite fala; e o slot de dentro tem que ser o que o relay diz */
         if (ev->slot == g_rede_slot || !rede_abrir(&g_rede_convite, ev->pacote, REDE_TAM_PACOTE, msg)
-            || !rede_decodificar(msg, REDE_TAM_MSG, N_BICHOS, &m) || m.tipo != REDE_ESTADO || m.slot != ev->slot) break;
-        if (rede_peer_aceita(&r->peer, &m, GetTickCount())) rede_estado_recebido(ev->slot, &m);
+            || !rede_decodificar(msg, REDE_TAM_MSG, N_BICHOS, &m) || m.slot != ev->slot) break;
+        if (!rede_peer_aceita(&r->peer, &m, GetTickCount())) break;
+        if (m.tipo == REDE_ESTADO) rede_estado_recebido(ev->slot, &m);
+        else if (m.tipo == REDE_BOLA) rede_bola_recebida(ev->slot, &m);
         break;
     }
     }
@@ -1070,7 +1127,14 @@ static void render_remoto(Remoto *r) {
 
 static void tick_rede(void) {
     unsigned agora = GetTickCount();
-    if (rede_alguem_presente()) rede_enviar_estado();
+    if (rede_alguem_presente()) {
+        rede_enviar_estado();
+        /* bola parada só avisa de vez em quando, pra quem entrar depois a achar */
+        if (g_wbola && rede_dono_bola() == g_rede_slot && (g_bola.est != BOLA_PARADA || ++g_rede_bola_ocioso >= 15)) {
+            rede_enviar_bola();
+            g_rede_bola_ocioso = 0;
+        }
+    }
     for (int i = 0; i < REDE_MAX_PEERS; i++) {
         Remoto *r = &g_remoto[i];
         if (!r->ativo) continue;
@@ -1483,7 +1547,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             }
             if (!g_mouse.arrastando && passou) {
                 g_mouse.arrastando = 1;
-                if (g_mouse.na_bola) bola_pegar(&g_bola);
+                if (g_mouse.na_bola) { bola_pegar(&g_bola); rede_bola_tocada(); }
                 else { g_dormiu_manual = 0; pet_pegar(&g_pet); }
                 ligar_rapido();
             }

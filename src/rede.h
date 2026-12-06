@@ -51,6 +51,10 @@ int rede_convite_ler(const char *txt, RedeConvite *c); /* 0 se qualquer parte fu
 /* relay no formato do convite, sem a parte ?sala=; os dois blocos aleatórios viram a sala e o segredo */
 int rede_convite_montar(const char *relay, const unsigned char rnd_sala[16], const unsigned char rnd_segredo[16], char *out, size_t n);
 
+/* Bola: a velocidade vai em 1/16 de diâmetro da bola por tick, então não depende do tamanho do pet de cada um */
+int   rede_vel_codificar(float px_por_tick, int diametro);
+float rede_vel_decodificar(int unidades, int diametro);
+
 /* Autenticação: HMAC-SHA256(segredo, sala || mensagem), 16 bytes. O relay repassa mas não forja. */
 void rede_hmac_sha256(const unsigned char *chave, size_t nc, const unsigned char *dados, size_t n, unsigned char out[32]); /* n <= 192 */
 void rede_selar(const RedeConvite *c, const unsigned char msg[REDE_TAM_MSG], unsigned char pacote[REDE_TAM_PACOTE]);

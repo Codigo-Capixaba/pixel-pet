@@ -1572,6 +1572,17 @@ static void test_rede_selo(void) {
     CHECK(todos);
 }
 
+static void test_rede_vel_bola(void) {
+    CHECK(rede_vel_codificar(0, 40) == 0 && rede_vel_codificar(10, 0) == 0);
+    CHECK(rede_vel_codificar(10, 40) == 4 && rede_vel_codificar(-10, 40) == -4);        /* 10 px com bola de 40 */
+    CHECK(rede_vel_codificar(10, 40) == rede_vel_codificar(20, 80));                     /* mesma velocidade relativa */
+    CHECK(rede_vel_codificar(1000, 40) == REDE_V_MAX && rede_vel_codificar(-1000, 40) == -REDE_V_MAX);
+    for (int v = -25; v <= 25; v++) {
+        float volta = rede_vel_decodificar(rede_vel_codificar((float)v, 40), 40);
+        CHECK(volta - v <= 1.3f && v - volta <= 1.3f);                                   /* erro de meia unidade (d/32) */
+    }
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -1664,6 +1675,7 @@ int main(void) {
     test_rede_acao_do_estado();
     test_rede_hmac();
     test_rede_selo();
+    test_rede_vel_bola();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

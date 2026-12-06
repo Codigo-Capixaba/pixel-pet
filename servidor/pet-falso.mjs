@@ -15,12 +15,14 @@ let meuSlot = -1;
 
 const RA = { PARADO: 0, ANDANDO: 1, SENTADO: 2, DORMINDO: 3, ACENANDO: 5, PEGO: 8, NO_AR: 9 };
 
-function mensagem(seq, acao, x, y) {
+function mensagem(seq, acao, x, y, tipo = 0, vx = 0, vy = 0) {
     const b = Buffer.alloc(22);
-    b[0] = 1; b[1] = 0; b[2] = meuSlot; b.writeUInt32LE(seq, 4);
+    b[0] = 1; b[1] = tipo; b[2] = meuSlot; b.writeUInt32LE(seq, 4);
     b[8] = bicho; b[9] = acao;
     b.writeUInt16LE(Math.round(x), 10);
     b.writeUInt16LE(Math.round(y), 12);
+    b.writeInt16LE(vx, 14);
+    b.writeInt16LE(vy, 16);
     b.writeUInt32LE(Date.now() >>> 0, 18);
     const selo = createHmac('sha256', segredo).update(Buffer.concat([Buffer.from(sala, 'ascii'), b])).digest().subarray(0, 16);
     return Buffer.concat([b, selo]);
@@ -48,5 +50,9 @@ setInterval(() => {
     else if (ciclo < 20) { acao = RA.SENTADO; x = 5000; }
     else { acao = RA.DORMINDO; x = 5000; }
     ws.send(mensagem(seq++, acao, x, y));
+    // a cada 12 s o "colega" chuta a bola: ela faz um arco de 3 s e depois fica parada
+    const c = t % 12;
+    if (c < 3) { const u = c / 3; ws.send(mensagem(seq++, 0, 2000 + u * 6000, 9300 - 4 * u * (1 - u) * 4000, 1, 8, u < 0.5 ? -6 : 6)); }
+    else if (c < 4) ws.send(mensagem(seq++, 0, 8000, 9300, 1, 0, 0));
 }, 66);
 console.log('boneco pronto; Ctrl+C pra sair');
