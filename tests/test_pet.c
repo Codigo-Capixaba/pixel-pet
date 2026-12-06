@@ -2,6 +2,7 @@
 #include <string.h>
 #include "../src/pet.h"
 #include "../src/rede.h"
+#include "../src/bomba.h"
 #include "../src/sprites.h"
 #include "../src/bichos.h"
 #include "../src/versao.h"
@@ -1631,6 +1632,78 @@ static void test_rede_vel_bola(void) {
     }
 }
 
+static int voar(Bomba *b, int alvo_x, int *acertou) {
+    *acertou = 0;
+    while (bomba_tick(b)) if (bomba_acertou(b, alvo_x, BOMBA_REL)) *acertou = 1;
+    if (bomba_acertou(b, alvo_x, BOMBA_REL)) *acertou = 1;
+    return (int)b->x;
+}
+
+static void test_bombinha(void) {
+    int vx, vy;
+    CHECK(!bomba_mira(10, -10, &vx, &vy));                                  /* arrasto curto cancela */
+    CHECK(bomba_mira(125, -150, &vx, &vy) && vx == 25 && vy == -30);
+    CHECK(bomba_mira(5000, -5000, &vx, &vy) && vx == REDE_V_MAX && vy == -REDE_V_MAX); /* teto */
+
+    /* mesma entrada, mesma trajetória: é o que permite os dois PCs concordarem só com o tiro */
+    Bomba a, b;
+    int ac;
+    bomba_iniciar(&a, 1500, BOMBA_REL, 25, -30, 4);
+    bomba_iniciar(&b, 1500, BOMBA_REL, 25, -30, 4);
+    int xa = voar(&a, 99999, &ac), xb = voar(&b, 99999, &ac);
+    CHECK(xa == xb && a.ticks == b.ticks && a.fim == 1 && xa > 3000 && xa < 9500);
+
+    /* vento empurra pro lado dele */
+    bomba_iniciar(&a, 1500, BOMBA_REL, 25, -30, 10); xa = voar(&a, 99999, &ac);
+    bomba_iniciar(&b, 1500, BOMBA_REL, 25, -30, -10); xb = voar(&b, 99999, &ac);
+    CHECK(xa > xb + 500);
+
+    /* acerta quem está onde ela cai; erra quem está longe */
+    bomba_iniciar(&a, 1500, BOMBA_REL, 25, -30, 0);
+    int pouso = voar(&a, 99999, &ac);
+    bomba_iniciar(&a, 1500, BOMBA_REL, 25, -30, 0); voar(&a, pouso, &ac); CHECK(ac);
+    bomba_iniciar(&a, 1500, BOMBA_REL, 25, -30, 0); voar(&a, pouso + 3000, &ac); CHECK(!ac);
+    bomba_iniciar(&a, 1500, BOMBA_REL, 25, -30, 0); voar(&a, pouso - 3000, &ac); CHECK(!ac);
+
+    /* sai pela lateral e para; nunca voa pra sempre */
+    bomba_iniciar(&a, 9000, BOMBA_REL, 64, -64, 10); voar(&a, 5000, &ac);
+    CHECK(a.fim != 0 && a.ticks < 300);
+    bomba_iniciar(&a, 5000, BOMBA_REL, 0, -64, 0); voar(&a, 5000, &ac); CHECK(a.fim == 1); /* pra cima: cai de volta */
+    bomba_iniciar(&a, 5000, BOMBA_REL, 0, 0, 99); CHECK(a.vento == BOMBA_VENTO_MAX);        /* vento fora do limite é cortado */
+    rnd_fixo(0); CHECK(bomba_vento_sortear(rnd_seq) == -BOMBA_VENTO_MAX);
+    rnd_fixo(20); CHECK(bomba_vento_sortear(rnd_seq) == BOMBA_VENTO_MAX);
+
+    /* turnos */
+    Jogo j;
+    memset(&j, 0, sizeof j);
+    CHECK(!jogo_posso_atirar(&j, 0) && !jogo_aceita_tiro(&j, 0, 0)); /* desligado: nada entra nem sai */
+    jogo_iniciar(&j);
+    CHECK(jogo_posso_atirar(&j, 1000));
+    jogo_atirei(&j, 1000);
+    CHECK(!jogo_posso_atirar(&j, 1500));                              /* espera o colega */
+    CHECK(jogo_posso_atirar(&j, 1000 + JOGO_ESPERA_MS));              /* ele sumiu: libera */
+    CHECK(jogo_aceita_tiro(&j, 1, 2000) && jogo_posso_atirar(&j, 2000));
+    CHECK(!jogo_aceita_tiro(&j, 1, 9000));                            /* o mesmo colega não atira duas vezes seguidas */
+    CHECK(jogo_aceita_tiro(&j, 2, 2100));                             /* outro colega pode */
+    CHECK(jogo_aceita_tiro(&j, 1, 20000 - 0) == 0);                   /* ainda não é a vez dele de novo */
+    jogo_atirei(&j, 20000);
+    CHECK(jogo_aceita_tiro(&j, 1, 20100) == 1);                       /* 18 s depois do último dele: ok */
+    jogo_atirei(&j, 20200);
+    CHECK(!jogo_aceita_tiro(&j, 1, 20300));                           /* rajada: abaixo do intervalo mínimo */
+    CHECK(jogo_aceita_tiro(&j, 1, 20100 + JOGO_MIN_ENTRE_TIROS_MS + 1));
+    CHECK(!jogo_aceita_tiro(&j, -1, 99999) && !jogo_aceita_tiro(&j, REDE_MAX_PEERS, 99999));
+    jogo_colega_mudou(&j, 1);                                         /* saiu e voltou: vale de novo na hora */
+    CHECK(jogo_aceita_tiro(&j, 1, 20100 + JOGO_MIN_ENTRE_TIROS_MS + 2));
+    jogo_colega_mudou(&j, -1); jogo_colega_mudou(&j, 99);             /* slot ruim não faz nada */
+
+    /* mensagem de tiro no formato da rede */
+    RedeMsg m = { .tipo = REDE_TIRO, .slot = 1, .bicho = 0, .acao = 20, .x_rel = 3000, .y_rel = 10000, .vx = 25, .vy = -30, .seq = 5, .ts_ms = 7 }, r;
+    unsigned char buf[REDE_TAM_MSG];
+    CHECK(rede_codificar(&m, buf) && rede_decodificar(buf, sizeof buf, 9, &r) && r.tipo == REDE_TIRO && r.acao == 20 && r.vx == 25 && r.vy == -30);
+    m.acao = REDE_ACAO_TIRO_N; CHECK(!rede_codificar(&m, buf));        /* vento fora da faixa */
+    m.tipo = REDE_ESTADO; m.acao = RA_N; CHECK(!rede_codificar(&m, buf)); /* a regra larga é só do tiro */
+}
+
 static void hex20(const unsigned char *h, char out[41]) {
     for (int i = 0; i < 20; i++) sprintf(out + 2 * i, "%02x", h[i]);
 }
@@ -1712,6 +1785,7 @@ int main(void) {
     test_andar_borda();
     test_visita_ao_amigo();
     test_ws_embutido();
+    test_bombinha();
     test_superficie_varias_telas();
     test_andar_ate_tela_mais_alta_vira_parede();
     test_andar_pra_tela_mais_baixa_cai();

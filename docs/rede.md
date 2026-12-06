@@ -21,10 +21,18 @@ carrega dado do usuário.
   ~15/s em movimento, ~1/s parada. Quem recebe adota posição (fração da área de trabalho) e
   velocidade (1/16 de diâmetro por tick) e segue a física local entre as mensagens. Chute é detectado
   pela transição do pet para "chutando" com a bola.
-- **Bombinha (jogo por turnos):** arrasta do pet pra mirar, vento diferente a cada turno, e só o
-  *tiro* trafega (ângulo, força, vento). Os dois PCs calculam o mesmo arco em coordenadas relativas.
-  Quem decide se acertou é o PC do alvo, que sabe onde o pet dele está; acertar faz o pet ficar tonto
-  e dormir um instante. O remoto só manda números, quem cai no sono é o pet local.
+- **Bombinha (jogo por turnos):** menu *Pets em dupla > Jogar bombinha* (cada um liga o seu; só
+  aparece conectado). Na sua vez, arraste a partir do pet e solte: a direção e o tamanho do arrasto
+  viram a velocidade da bomba (5 px por unidade, de -64 a 64; arrasto curto cancela). O vento (-10 a 10,
+  em "km/h" = 3x) muda a cada turno e aparece no painel do topo. Só o *tiro* trafega: mensagem `TIRO`
+  com a origem (pés de quem atirou), a velocidade e o vento (`acao` = vento + 10).
+  Os dois PCs simulam o mesmo arco em coordenadas relativas (`src/bomba.c`: gravidade, vento e
+  elipse de acerto fixos). Quem decide o acerto é o PC do alvo; o atirador vê a bomba terminar no
+  boneco do colega, e o pet alvo ganha estrelinhas e dorme 3 s. Nada força isso no pet de fora:
+  sem "Jogar bombinha" ligado o tiro é ignorado.
+  Regras de turno (`Jogo`): depois de atirar espera o colega; cada colega só atira de novo depois de
+  mim (e no mínimo 800 ms entre tiros); sem resposta em 20 s o tiro é liberado; quem sai ou entra
+  recomeça do zero. O arco é desenhado numa janela transparente sobre a tela principal, sem clique.
 
 ## Roteiro
 
@@ -35,7 +43,7 @@ carrega dado do usuário.
 | 3 | convite com segredo e mensagens seladas (HMAC) | feito |
 | 4 | bola compartilhada e chute | feito |
 | 5 | seguir um ao outro (pet visita o colega e acena) | feito |
-| 6 | bombinha (sprites de bomba, explosão e tonto, mira, vento) | a fazer |
+| 6 | bombinha (mira com o mouse, vento, tiro pela rede, tonto) | feito |
 | 7 | vôlei (animação nova de pulo e cortada) | a fazer |
 | 8 | LAN por UDP, só com assinatura | opcional |
 
@@ -60,7 +68,7 @@ Binária, tamanho fixo (38 bytes com o selo), little-endian. O receptor confere 
 ```
 offset  tam  campo
 0       1    versao      (1)
-1       1    tipo        (0=estado, 1=bola, 2=tchau)
+1       1    tipo        (0=estado, 1=bola, 2=tchau, 3=tiro)
 2       1    slot        (0..3: o de quem mandou; tem que bater com o que o relay diz)
 3       1    reservado   (0; descarta se diferente)
 4       4    seq         (cresce a cada mensagem do emissor)

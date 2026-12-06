@@ -11,7 +11,7 @@ static int gs16(const unsigned char *b) { unsigned v = g16(b); return v >= 0x800
 
 static int valida(const RedeMsg *m, int n_bichos) {
     return m->tipo >= 0 && m->tipo < REDE_N_TIPOS && m->slot >= 0 && m->slot < REDE_MAX_PEERS && m->bicho >= 0 && m->bicho < n_bichos && m->acao >= 0 &&
-           m->acao < RA_N && m->x_rel >= 0 && m->x_rel <= REDE_REL_MAX && m->y_rel >= 0 && m->y_rel <= REDE_REL_MAX &&
+           m->acao < (m->tipo == REDE_TIRO ? REDE_ACAO_TIRO_N : RA_N) && m->x_rel >= 0 && m->x_rel <= REDE_REL_MAX && m->y_rel >= 0 && m->y_rel <= REDE_REL_MAX &&
            m->vx >= -REDE_V_MAX && m->vx <= REDE_V_MAX && m->vy >= -REDE_V_MAX && m->vy <= REDE_V_MAX;
 }
 

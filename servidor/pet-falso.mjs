@@ -1,10 +1,12 @@
 // Finge ser o pet de um colega numa sala, pra testar o cliente sem duas máquinas.
-// Uso: node pet-falso.mjs "<convite>" [bicho]
+// Uso: node pet-falso.mjs "<convite>" [bicho] [tiro]
+// Com "tiro" o colega fica parado e joga uma bombinha no pet a cada 8 s (e mostra os tiros que receber).
 import { createHmac } from 'node:crypto';
 import { WebSocket } from 'ws';
 
 const convite = process.argv[2];
 const bicho = Number(process.argv[3] ?? 1);
+const modoTiro = process.argv[4] === 'tiro';
 if (!convite) { console.error('uso: node pet-falso.mjs "<convite>" [bicho]'); process.exit(1); }
 
 const url = new URL(convite);
@@ -30,17 +32,48 @@ function mensagem(seq, acao, x, y, tipo = 0, vx = 0, vy = 0) {
 
 const ws = new WebSocket(convite.split('#')[0]);
 ws.on('open', () => console.log('conectado'));
+let petX = 5000;
 ws.on('message', (d) => {
     if (d[0] === 3) meuSlot = d[1];
+    if (d[0] === 0 && d.length === 40) {
+        const m = d.subarray(2);
+        if (m[1] === 0) petX = m.readUInt16LE(10);
+        if (m[1] === 3) console.log(`tiro recebido: vx=${m.readInt16LE(14)} vy=${m.readInt16LE(16)} vento=${m[9] - 10} origem=${m.readUInt16LE(10)},${m.readUInt16LE(12)}`);
+        return;
+    }
     console.log('relay:', [...d.subarray(0, 2)].join(','));
 });
+
+// mesma física do cliente (src/bomba.c): onde a bomba cai, a partir de x
+function pouso(x0, vx, vy, vento) {
+    let x = x0, y = 10000 - 600, ax = vx * 8, ay = vy * 8;
+    for (let i = 0; i < 300; i++) { ax += vento * 0.15; ay += 14; x += ax; y += ay; if (y >= 10000) break; }
+    return x;
+}
+function atirarNoPet() {
+    const vento = Math.round(Math.random() * 20) - 10, vy = -24;
+    let vx = 0, x = 0;
+    // procura uma força cujo ponto de saída fique dentro da tela e a bomba caia em cima do pet
+    for (const lado of [1, -1]) {
+        for (let u = 8; u <= 40; u++) {
+            const cand = petX - pouso(0, lado * u, vy, vento);
+            if (cand >= 300 && cand <= 9700) { vx = lado * u; x = cand; break; }
+        }
+        if (vx) break;
+    }
+    if (!vx) { console.log('sem solução pra esse vento'); return; }
+    console.log(`atirando: origem=${Math.round(x)} vx=${vx} vy=${vy} vento=${vento}`);
+    ws.send(mensagem(seq++, vento + 10, x, 10000, 3, vx, vy));
+}
+if (modoTiro) setInterval(() => { if (ws.readyState === ws.OPEN && meuSlot >= 0) atirarNoPet(); }, 8000);
 ws.on('close', () => { console.log('fechou'); process.exit(0); });
 ws.on('error', (e) => { console.error(e.message); process.exit(1); });
 
-let seq = 0, t = 0;
+var seq = 0, t = 0;
 setInterval(() => {
     if (ws.readyState !== ws.OPEN || meuSlot < 0) return;
     t += 1 / 15;
+    if (modoTiro) { ws.send(mensagem(seq++, RA.PARADO, 8000, 10000)); return; }
     const ciclo = t % 24;
     let acao = RA.PARADO, x = 50 * 100, y = 10000;
     if (ciclo < 8) { acao = RA.ANDANDO; x = (1000 + (ciclo / 8) * 8000); }

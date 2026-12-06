@@ -10,7 +10,9 @@
 #include <bcrypt.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "pet.h"
+#include "bomba.h"
 #include "rede_cli.h"
 #include "rede_srv.h"
 #include "sprites.h"
@@ -22,9 +24,9 @@
 #define DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ((DPI_AWARENESS_CONTEXT)-4)
 #endif
 
-enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3, ID_REDE = 4 };
+enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3, ID_REDE = 4, ID_JOGO = 5 };
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
-       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR, IDM_BICHO0 = 200 };
+       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_JOGO, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR, IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define WM_REDE         (WM_APP + 2)
 #define TICK_MS         100
@@ -929,6 +931,7 @@ static Remoto g_remoto[REDE_MAX_PEERS];
 static RedeConvite g_rede_convite; /* o segredo da sala fica só aqui, na memória */
 static int g_rede_slot = -1, g_rede_ligada, g_rede_dono_bola = -1, g_rede_bola_ocioso;
 static unsigned g_rede_seq;
+static void jogo_parar(void);
 
 #define REDE_SUMIU_MS 10000
 
@@ -961,6 +964,7 @@ static void rede_desligar_cliente(void) {
 }
 
 static void rede_desligar(void) {
+    jogo_parar();
     rede_desligar_cliente();
     rede_srv_parar();
 }
@@ -1062,13 +1066,250 @@ static void rede_bola_recebida(int slot, const RedeMsg *m) {
     ligar_rapido();
 }
 
+/* ---------- bombinha (docs/rede.md) ---------- */
+
+static Jogo g_jogo;
+static HWND g_wjogo;
+static HDC g_jogo_dc;
+static HBITMAP g_jogo_dib, g_jogo_orig;
+static unsigned *g_jogo_px;
+static int g_jogo_w, g_jogo_h, g_vento, g_bomba_voando, g_bomba_minha, g_expl_t, g_mira_ativa, g_n_trilha;
+static Bomba g_bomba;
+static POINT g_expl, g_mira_fim, g_trilha[14];
+static ULONGLONG g_tonto_ate;
+
+static void jogo_timer(void) { SetTimer(g_wnd, ID_JOGO, 33, NULL); }
+
+/* posição do meu pet em fração da tela onde ele está, igual à que vai no estado */
+static int pet_rel(int *x, int *y) {
+    POINT centro = { (LONG)g_pet.x + g_pet.w / 2, (LONG)g_pet.y + g_pet.h / 2 };
+    Ret t = tela_do_ponto(centro);
+    int w = t.r - t.l, h = t.b - t.t;
+    if (w <= 0 || h <= 0) return 0;
+    *x = limitar((int)((g_pet.x + g_pet.w / 2 - t.l) * (float)REDE_REL_MAX / w), 0, REDE_REL_MAX);
+    *y = limitar((int)((g_pet.y + g_pet.h - t.t) * (float)REDE_REL_MAX / h), 0, REDE_REL_MAX);
+    return 1;
+}
+
+/* o arco é sempre desenhado na tela principal, que é onde o boneco do colega aparece */
+static POINT rel_para_tela(float x, float y) {
+    POINT p = { limitar((int)x, 0, BOMBA_REL) * (LONG)g_jogo_w / BOMBA_REL, limitar((int)y, 0, BOMBA_REL) * (LONG)g_jogo_h / BOMBA_REL };
+    return p;
+}
+
+static void j_disco(int cx, int cy, int r, unsigned c) {
+    for (int dy = -r; dy <= r; dy++)
+        for (int dx = -r; dx <= r; dx++) {
+            int x = cx + dx, y = cy + dy;
+            if (dx * dx + dy * dy <= r * r && x >= 0 && y >= 0 && x < g_jogo_w && y < g_jogo_h) g_jogo_px[y * g_jogo_w + x] = c;
+        }
+}
+
+static void j_pontilhado(POINT a, POINT b, unsigned c) {
+    float dx = (float)(b.x - a.x), dy = (float)(b.y - a.y), n = sqrtf(dx * dx + dy * dy);
+    int passos = (int)(n / 14);
+    for (int i = 0; i <= passos; i++) j_disco(a.x + (int)(dx * i / (passos ? passos : 1)), a.y + (int)(dy * i / (passos ? passos : 1)), 3, c);
+}
+
+static void j_painel(const WCHAR *txt) {
+    SIZE t;
+    HGDIOBJ antiga = SelectObject(g_jogo_dc, g_fonte);
+    GetTextExtentPoint32W(g_jogo_dc, txt, lstrlenW(txt), &t);
+    int pad = 10, bw = t.cx + pad * 2, bh = t.cy + pad, x = (g_jogo_w - bw) / 2, y = 6;
+    for (int j = 0; j < bh; j++)
+        for (int i = 0; i < bw; i++) {
+            int borda = i == 0 || j == 0 || i == bw - 1 || j == bh - 1;
+            if (x + i >= 0 && x + i < g_jogo_w && y + j < g_jogo_h) g_jogo_px[(y + j) * g_jogo_w + x + i] = borda ? 0xFFFFC800u : 0xFF2B1D17u;
+        }
+    SetBkMode(g_jogo_dc, TRANSPARENT);
+    SetTextColor(g_jogo_dc, RGB(0xFF, 0xF0, 0xC8));
+    TextOutW(g_jogo_dc, x + pad, y + pad / 2, txt, lstrlenW(txt));
+    SelectObject(g_jogo_dc, antiga);
+    /* o GDI zera o alpha do que escreve: o painel inteiro é opaco */
+    for (int j = 0; j < bh; j++)
+        for (int i = 0; i < bw; i++)
+            if (x + i >= 0 && x + i < g_jogo_w && y + j < g_jogo_h) g_jogo_px[(y + j) * g_jogo_w + x + i] |= 0xFF000000u;
+}
+
+static void render_jogo(void) {
+    if (!g_wjogo || !g_jogo_px) return;
+    memset(g_jogo_px, 0, (size_t)g_jogo_w * g_jogo_h * 4);
+    Ret a = rede_area();
+    WCHAR txt[120];
+    int kmh = (g_vento < 0 ? -g_vento : g_vento) * 3;
+    if (!rede_alguem_presente()) lstrcpyW(txt, L"Bombinha: esperando o colega entrar");
+    else if (jogo_posso_atirar(&g_jogo, GetTickCount()))
+        wsprintfW(txt, L"Bombinha: sua vez! Arraste a partir do pet   |   Vento %d km/h %s", kmh, g_vento > 0 ? L">>" : g_vento < 0 ? L"<<" : L"");
+    else lstrcpyW(txt, L"Bombinha: vez do colega");
+    j_painel(txt);
+
+    int r = g_esc * 2 < 6 ? 6 : g_esc * 2;
+    for (int i = 0; i < g_n_trilha; i++) j_disco(g_trilha[i].x, g_trilha[i].y, 1 + i / 5, 0xFF8A8A8Au);
+    if (g_bomba_voando) {
+        POINT p = rel_para_tela(g_bomba.x, g_bomba.y);
+        j_disco(p.x, p.y, r, 0xFF1E1E1Eu);
+        j_disco(p.x - r / 3, p.y - r / 3, r / 3 + 1, 0xFF7A7A7Au);
+        j_disco(p.x + r * 2 / 3, p.y - r - 1, 3, 0xFFFFA000u);
+    }
+    if (g_expl_t > 0) {
+        int k = 15 - g_expl_t, rr = (k < 8 ? k : 15 - k) * r;
+        j_disco(g_expl.x, g_expl.y, rr, 0xFFFF6A00u);
+        j_disco(g_expl.x, g_expl.y, rr * 2 / 3, 0xFFFFC800u);
+        j_disco(g_expl.x, g_expl.y, rr / 3, 0xFFFFF4B0u);
+    }
+    if (g_mira_ativa) {
+        POINT de = { (LONG)g_pet.x + g_pet.w / 2 - a.l, (LONG)g_pet.y + g_pet.h / 2 - a.t }, ate = { g_mira_fim.x - a.l, g_mira_fim.y - a.t };
+        j_pontilhado(de, ate, 0xFFFF3B3Bu);
+        j_disco(ate.x, ate.y, 8, 0xFFFF3B3Bu);
+    }
+    if (g_tonto_ate) {
+        float ang = GetTickCount() / 120.0f;
+        for (int k = 0; k < 3; k++)
+            j_disco((int)(g_pet.x + g_pet.w / 2 - a.l + cosf(ang + k * 2.094f) * g_pet.w / 2), (int)(g_pet.y - a.t + sinf(ang + k * 2.094f) * 10), 4, 0xFFFFE000u);
+    }
+    POINT pos = { a.l, a.t }, zero = { 0, 0 };
+    SIZE tam = { g_jogo_w, g_jogo_h };
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    UpdateLayeredWindow(g_wjogo, NULL, &pos, &tam, g_jogo_dc, &zero, 0, &bf, ULW_ALPHA);
+    if (!IsWindowVisible(g_wjogo)) ShowWindow(g_wjogo, SW_SHOWNOACTIVATE);
+}
+
+static int jogo_janela(void) {
+    if (g_wjogo) return 1;
+    Ret a = rede_area();
+    g_jogo_w = a.r - a.l;
+    g_jogo_h = a.b - a.t;
+    if (g_jogo_w <= 0 || g_jogo_h <= 0) return 0;
+    if (!g_jogo_dc) g_jogo_dc = CreateCompatibleDC(NULL);
+    BITMAPINFO bi = { 0 };
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = g_jogo_w;
+    bi.bmiHeader.biHeight = -g_jogo_h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    g_jogo_dib = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&g_jogo_px, NULL, 0);
+    if (!g_jogo_dib) { g_jogo_px = NULL; return 0; }
+    g_jogo_orig = SelectObject(g_jogo_dc, g_jogo_dib);
+    g_wjogo = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                              L"pixel-pet-bola", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+    if (!g_wjogo) {
+        SelectObject(g_jogo_dc, g_jogo_orig);
+        DeleteObject(g_jogo_dib);
+        g_jogo_dib = NULL;
+        g_jogo_px = NULL;
+        return 0;
+    }
+    return 1;
+}
+
+static void jogo_parar(void) {
+    if (g_tonto_ate) { g_tonto_ate = 0; g_dormiu_manual = 0; pet_acordar(&g_pet); }
+    if (g_mira_ativa) { g_mira_ativa = 0; ReleaseCapture(); }
+    memset(&g_jogo, 0, sizeof g_jogo);
+    g_bomba_voando = g_expl_t = g_n_trilha = 0;
+    KillTimer(g_wnd, ID_JOGO);
+    if (g_wjogo) {
+        DestroyWindow(g_wjogo);
+        g_wjogo = NULL;
+        SelectObject(g_jogo_dc, g_jogo_orig);
+        DeleteObject(g_jogo_dib);
+        g_jogo_dib = NULL;
+        g_jogo_px = NULL;
+    }
+}
+
+static void jogo_alternar(void) {
+    if (g_jogo.ativo) { jogo_parar(); render(); return; }
+    if (!jogo_janela()) return;
+    jogo_iniciar(&g_jogo);
+    g_vento = bomba_vento_sortear(rnd);
+    render_jogo();
+}
+
+/* acerto no meu pet: o PC do alvo é quem decide, então só aqui ele fica tonto */
+static void jogo_tonto(void) {
+    g_tonto_ate = GetTickCount64() + 3000;
+    g_dormiu_manual = 1;
+    pet_dormir(&g_pet);
+    render();
+    ligar_rapido();
+    jogo_timer();
+}
+
+/* só pra desenhar: o meu tiro termina onde o boneco do colega está, mesmo que ele decida diferente */
+static int bomba_no_fantasma(void) {
+    Ret a = rede_area();
+    int w = a.r - a.l, h = a.b - a.t;
+    if (w <= 0 || h <= 0) return 0;
+    for (int i = 0; i < REDE_MAX_PEERS; i++) {
+        if (!g_remoto[i].ativo) continue;
+        int x = (int)((g_remoto[i].x + SPR_W * g_esc / 2.0f - a.l) * BOMBA_REL / w);
+        int y = (int)((g_remoto[i].y - a.t) * (float)BOMBA_REL / h);
+        if (bomba_acertou(&g_bomba, x, y)) return 1;
+    }
+    return 0;
+}
+
+static void tick_jogo(void) {
+    if (g_bomba_voando) {
+        POINT p = rel_para_tela(g_bomba.x, g_bomba.y);
+        if (g_n_trilha == 14) { memmove(g_trilha, g_trilha + 1, 13 * sizeof g_trilha[0]); g_n_trilha = 13; }
+        g_trilha[g_n_trilha++] = p;
+        int voando = bomba_tick(&g_bomba), mx, my;
+        int acertou = g_bomba_minha ? bomba_no_fantasma() : (pet_rel(&mx, &my) && bomba_acertou(&g_bomba, mx, my));
+        if (acertou || !voando) {
+            g_bomba_voando = 0;
+            g_n_trilha = 0;
+            g_expl = rel_para_tela(g_bomba.x, g_bomba.y);
+            g_expl_t = 15;
+            if (acertou && !g_bomba_minha) jogo_tonto();
+        }
+    }
+    if (g_expl_t > 0) g_expl_t--;
+    if (g_tonto_ate && GetTickCount64() >= g_tonto_ate) {
+        g_tonto_ate = 0;
+        g_dormiu_manual = 0;
+        pet_acordar(&g_pet);
+        render();
+    }
+    render_jogo();
+    if (!g_bomba_voando && g_expl_t <= 0 && !g_mira_ativa && !g_tonto_ate) KillTimer(g_wnd, ID_JOGO);
+}
+
+static void jogo_disparar(int vx, int vy) {
+    int x, y;
+    if (!pet_rel(&x, &y) || g_rede_slot < 0) return;
+    RedeMsg m = { .tipo = REDE_TIRO, .slot = g_rede_slot, .bicho = g_bicho, .acao = g_vento + BOMBA_VENTO_MAX, .x_rel = x, .y_rel = y,
+                  .vx = vx, .vy = vy, .seq = ++g_rede_seq, .ts_ms = GetTickCount() };
+    unsigned char b[REDE_TAM_MSG], pacote[REDE_TAM_PACOTE];
+    if (!rede_codificar(&m, b)) return;
+    rede_selar(&g_rede_convite, b, pacote);
+    rede_cli_enviar(pacote);
+    jogo_atirei(&g_jogo, GetTickCount());
+    bomba_iniciar(&g_bomba, x, y, vx, vy, g_vento);
+    g_bomba_voando = 1;
+    g_bomba_minha = 1;
+    g_n_trilha = 0;
+    jogo_timer();
+}
+
+static void rede_tiro_recebido(int slot, const RedeMsg *m) {
+    if (!g_jogo.ativo || g_bomba_voando || !jogo_aceita_tiro(&g_jogo, slot, GetTickCount())) return;
+    bomba_iniciar(&g_bomba, m->x_rel, m->y_rel, m->vx, m->vy, m->acao - BOMBA_VENTO_MAX);
+    g_bomba_voando = 1;
+    g_bomba_minha = 0;
+    g_n_trilha = 0;
+    g_vento = bomba_vento_sortear(rnd); /* vento da minha próxima jogada */
+    jogo_timer();
+}
+
 static void rede_receber(const RedeEvento *ev) {
     switch (ev->tipo) {
     case REDE_EV_BEMVINDO: g_rede_slot = ev->slot; break;
     case REDE_EV_ENTROU:
-        if (ev->slot != g_rede_slot) { remoto_limpar(ev->slot); g_remoto[ev->slot].presente = 1; }
+        if (ev->slot != g_rede_slot) { remoto_limpar(ev->slot); g_remoto[ev->slot].presente = 1; jogo_colega_mudou(&g_jogo, ev->slot); }
         break;
-    case REDE_EV_SAIU: remoto_limpar(ev->slot); break;
+    case REDE_EV_SAIU: remoto_limpar(ev->slot); jogo_colega_mudou(&g_jogo, ev->slot); break;
     case REDE_EV_CAIU: rede_desligar(); break;
     case REDE_EV_DADO: {
         RedeMsg m;
@@ -1080,6 +1321,7 @@ static void rede_receber(const RedeEvento *ev) {
         if (!rede_peer_aceita(&r->peer, &m, GetTickCount())) break;
         if (m.tipo == REDE_ESTADO) rede_estado_recebido(ev->slot, &m);
         else if (m.tipo == REDE_BOLA) rede_bola_recebida(ev->slot, &m);
+        else if (m.tipo == REDE_TIRO) rede_tiro_recebido(ev->slot, &m);
         break;
     }
     }
@@ -1141,6 +1383,8 @@ static void tick_rede(void) {
             g_rede_bola_ocioso = 0;
         }
     }
+    static int hud_tick;
+    if (g_jogo.ativo && ++hud_tick >= 15) { hud_tick = 0; render_jogo(); } /* painel de turno e vento atualiza a cada 1 s */
     int tem_amigo = 0;
     float amigo_x = 0, melhor = 1e9f;
     for (int i = 0; i < REDE_MAX_PEERS; i++) {
@@ -1447,6 +1691,7 @@ static void abrir_menu(void) {
     AppendMenuW(dupla, MF_STRING, IDM_REDE_SALA, L"Criar sala neste PC (mesma rede)");
     AppendMenuW(dupla, MF_STRING, IDM_REDE_CRIAR, L"Criar convite em servidor externo");
     AppendMenuW(dupla, MF_STRING, IDM_REDE_ENTRAR, L"Entrar com o convite copiado");
+    if (g_rede_ligada) AppendMenuW(dupla, MF_STRING | (g_jogo.ativo ? MF_CHECKED : 0), IDM_JOGO, L"Jogar bombinha");
     if (g_rede_ligada) AppendMenuW(dupla, MF_STRING, IDM_REDE_SAIR, L"Desconectar");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)dupla, L"Pets em dupla");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
@@ -1520,6 +1765,7 @@ static void abrir_menu(void) {
     case IDM_REDE_SALA: rede_criar_sala(); break;
     case IDM_REDE_CRIAR: rede_criar_convite(); break;
     case IDM_REDE_ENTRAR: rede_entrar_com_convite(); break;
+    case IDM_JOGO: jogo_alternar(); break;
     case IDM_REDE_SAIR: rede_desligar(); break;
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
     default:
@@ -1537,6 +1783,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (w == ID_LENTO) tick_lento();
         else if (w == ID_AUDIO) tick_audio();
         else if (w == ID_REDE) tick_rede();
+        else if (w == ID_JOGO) tick_jogo();
         return 0;
     case WM_REDE: {
         RedeEvento ev;
@@ -1551,6 +1798,13 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             pet_plataforma_clicada(&g_pet, indice_plataforma(h));
             render();
             ligar_rapido();
+            return 0;
+        }
+        if (h == g_wnd && g_jogo.ativo && !g_bomba_voando && rede_alguem_presente() && jogo_posso_atirar(&g_jogo, GetTickCount())) {
+            SetCapture(h);
+            g_mira_ativa = 1;
+            GetCursorPos(&g_mira_fim);
+            jogo_timer();
             return 0;
         }
         SetCapture(h);
@@ -1569,6 +1823,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         g_mouse.off.y = g_mouse.inicio.y - (LONG)(g_mouse.na_bola ? g_bola.y : g_pet.y);
         return 0;
     case WM_MOUSEMOVE:
+        if (g_mira_ativa) { GetCursorPos(&g_mira_fim); return 0; } /* o timer do jogo redesenha */
         if (g_mouse.ativo) {
             POINT c;
             GetCursorPos(&c);
@@ -1607,6 +1862,17 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_LBUTTONUP:
     case WM_CAPTURECHANGED:
+        if (g_mira_ativa) {
+            g_mira_ativa = 0;
+            if (m == WM_LBUTTONUP) {
+                int vx, vy;
+                GetCursorPos(&g_mira_fim);
+                ReleaseCapture();
+                if (bomba_mira(g_mira_fim.x - ((LONG)g_pet.x + g_pet.w / 2), g_mira_fim.y - ((LONG)g_pet.y + g_pet.h / 2), &vx, &vy)) jogo_disparar(vx, vy);
+            }
+            render_jogo();
+            return 0;
+        }
         if (g_mouse.ativo) {
             int arrastou = g_mouse.arrastando;
             g_mouse.ativo = 0;

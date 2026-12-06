@@ -12,7 +12,9 @@
 #define REDE_REL_MAX  10000 /* x_rel e y_rel: fração da tela em 1/10000 */
 #define REDE_V_MAX    64    /* px/tick, com sinal */
 
-typedef enum { REDE_ESTADO, REDE_BOLA, REDE_TCHAU, REDE_N_TIPOS } RedeTipo;
+typedef enum { REDE_ESTADO, REDE_BOLA, REDE_TCHAU, REDE_TIRO, REDE_N_TIPOS } RedeTipo;
+/* tiro: x_rel,y_rel = pés de quem atirou; vx,vy = velocidade inicial (unidades da bomba); acao = vento + 10 */
+#define REDE_ACAO_TIRO_N 21
 /* só estes saem do processo; trabalhando e ouvindo música não (revelariam o que a pessoa faz) */
 typedef enum {
     RA_PARADO, RA_ANDANDO, RA_SENTADO, RA_DORMINDO, RA_DANCANDO, RA_ACENANDO, RA_CORRENDO, RA_CHUTANDO,
