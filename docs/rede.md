@@ -1,23 +1,40 @@
 # Pets conversando entre si — protocolo e modelo de ameaças
 
-Status: **proposta**, nada implementado. Como o repositório é público, o protocolo também é:
+Status: **em implementação**. Pronto: codec da mensagem (`src/rede.c`) e relay (`servidor/`). Como o repositório é público, o protocolo também é:
 a segurança não pode depender de ninguém desconhecer o código.
 
 ## Objetivo
 
-Pets de instâncias diferentes se enxergam e interagem (visitar, passar a bola, dançar junto,
-dormir junto). **Só diversão**: a rede nunca carrega dado do usuário.
+Dois amigos, cada um no seu PC, e **os dois pets aparecem nos dois PCs**. Na sua tela ficam o seu
+pet (real) e o do colega (um boneco comandado pela rede); na dele é igual. Daí saem as brincadeiras:
+seguir um ao outro, bola de futebol, vôlei e um jogo de bombinha. **Só diversão**: a rede nunca
+carrega dado do usuário.
 
-## Fases
+## Como funciona
 
-| Fase | Alcance | Transporte | Superfície de ataque |
-|---|---|---|---|
-| 1 | mesmo PC | named pipe local, ACL só pro usuário atual | mínima |
-| 2 | internet, entre amigos | relay WebSocket sobre TLS, convite + mensagens assinadas | média |
-| 3 | mesma rede (opcional) | UDP, só com assinatura | alta, nunca em rede pública |
+- **Boneco do colega:** desenhado com o bicho que ele escolheu, a partir de estado e posição em
+  fração da tela. Parado, andando ou sentado, gruda no chão da sua tela. Pego, pulando ou caindo,
+  usa a altura que ele mandou, então se ele levanta o pet dele, o boneco levanta aqui também.
+  É transparente ao clique, e ninguém pega o pet do outro.
+- **Bola compartilhada:** uma só, nas duas telas. Quem criou o convite calcula a física e manda a
+  posição; o outro só desenha. Chute vai como "chutei com essa força".
+- **Bombinha (jogo por turnos):** arrasta do pet pra mirar, vento diferente a cada turno, e só o
+  *tiro* trafega (ângulo, força, vento). Os dois PCs calculam o mesmo arco em coordenadas relativas.
+  Quem decide se acertou é o PC do alvo, que sabe onde o pet dele está; acertar faz o pet ficar tonto
+  e dormir um instante. O remoto só manda números, quem cai no sono é o pet local.
 
-A fase 1 valida o protocolo antes de qualquer exposição na rede. As fases 2 e 3 reaproveitam
-as mesmas mensagens.
+## Roteiro
+
+| # | Entrega | Estado |
+|---|---|---|
+| 1 | codec da mensagem + relay com sala por convite | feito, falta commitar |
+| 2 | cliente: conexão (`winhttp`), convite no menu, boneco do colega na tela | a fazer |
+| 3 | convite assinado: par de chaves por instalação, mensagens assinadas | a fazer |
+| 4 | bola compartilhada e chute | a fazer |
+| 5 | seguir um ao outro | a fazer |
+| 6 | bombinha (sprites de bomba, explosão e tonto, mira, vento) | a fazer |
+| 7 | vôlei (animação nova de pulo e cortada) | a fazer |
+| 8 | LAN por UDP, só com assinatura | opcional |
 
 ## Princípios
 
@@ -50,14 +67,17 @@ offset  tam  campo
 14      2    vx          (px/tick, com sinal, limitado)
 16      2    vy
 18      4    ts_ms       (relógio do emissor, só pra ordenar/descartar velhas)
-22      ...  assinatura  (fase 2 e 3: ECDSA P-256 sobre os 22 bytes acima + id da sala)
+22      ...  assinatura  (entrega 3: ECDSA P-256 sobre os 22 bytes acima + id da sala)
 ```
 
 - Posição em **fração da tela**, não em pixel: as telas dos peers têm tamanhos diferentes.
-- `acao` aceita só: parado, andando, sentado, dormindo, dançando, acenando, correndo, chutando.
-  Valor fora da lista = descarta a mensagem inteira. Estados internos (`E_PEGO`, `E_CAINDO`,
-  `E_TRABALHANDO`) **não saem do processo**: `E_TRABALHANDO` revelaria que o Claude está em uso.
-- Todo número é limitado (clamp) ao intervalo válido antes de usar.
+- `acao` aceita só: parado, andando, sentado, dormindo, dançando, acenando, correndo, chutando, pego,
+  no ar. Valor fora da lista = descarta a mensagem inteira.
+  Não saem do processo: `E_TRABALHANDO` (revelaria que o Claude está em uso) e `E_OUVINDO` (revelaria
+  a música). Por isso o emissor **não** manda `dançando`, que só acontece com música tocando; o
+  receptor aceita o valor, mas ele só sai se o usuário ligar essa opção.
+- Todo número é validado contra o intervalo (`x_rel` e `y_rel` de 0 a 10000, `vx` e `vy` de -64 a 64).
+  Fora dele, a mensagem inteira é descartada, e o que passa recodifica byte a byte igual (testado com fuzz).
 - `seq` menor ou igual ao último visto daquele peer = descarta (anti-replay e reordenação).
 
 ## Modelo de ameaças
@@ -68,36 +88,49 @@ offset  tam  campo
 | Peer falso se passa por amigo | convite aleatório e assinatura por instalação; fingerprint confirmado na conversa entre os amigos |
 | Adivinhar sala alheia | código de convite com 128 bits ou mais, nunca nome escolhido |
 | Replay de mensagem antiga | `seq` monotônico por peer + janela de `ts_ms` |
-| Flood de mensagens (DoS no cliente) | limite de taxa por peer (ex.: 30 msg/s), descarta o excesso, desconecta reincidente |
+| Flood de mensagens (DoS no cliente) | limite de taxa por peer (60 msg/s, no cliente e no relay), descarta o excesso, desconecta reincidente |
 | Peer manda o pet fazer algo ruim | não existe comando; só estados da whitelist, e o pet local decide |
 | Vazamento de atividade do usuário | campos proibidos (princípio 5), revisão obrigatória em PR que mexa no protocolo |
-| Vazamento de IP (dado pessoal, LGPD) | aviso no opt-in; relay sem log persistente de IP; fase 2 só entre quem trocou convite |
+| Vazamento de IP (dado pessoal, LGPD) | aviso no opt-in; relay sem log de IP; só entre quem trocou convite |
 | Relay malicioso ou comprometido | só vê estado genérico; não consegue forjar mensagem (assinada); é self-hostable, quem não confia sobe o seu |
-| Atacante na LAN (fase 3) | só aceita mensagem assinada de peer conhecido; desliga em rede pública |
+| Atacante na LAN (UDP, opcional) | só aceita mensagem assinada de peer conhecido; desliga em rede pública |
 | Peer incomoda o usuário | bloquear peer no menu, limite de peers por sala (4), timeout de quem some |
 
-## Fase 1 — detalhes (mesmo PC)
+## Relay (`servidor/`)
 
-- Named pipe `\\.\pipe\pixel-pet-<sid-do-usuário>` com ACL só pro usuário atual (outros usuários
-  do mesmo Windows não conectam).
-- `PIPE_REJECT_REMOTE_CLIENTS` ligado: nunca aceita conexão de outra máquina.
-- A primeira instância vira a "sala"; as demais conectam e trocam as mensagens acima.
-- Sem assinatura na fase 1: o canal já é restrito ao usuário. A assinatura entra na fase 2.
+Burro de propósito: não interpreta a mensagem, não guarda nada e não loga IP. Node + `ws`.
 
-## Fase 2 — detalhes (internet)
+- Conexão: `ws://host/?sala=<32 hex>` (o código tem 128 bits, só quem recebeu o convite acha a sala).
+  Código fora do formato = 400; sala cheia = 409; relay lotado = 503.
+- Quadros do relay pro cliente, todos binários:
+
+  | primeiro byte | conteúdo |
+  |---|---|
+  | 0 dado | `[0, slot, ...22 bytes]`, repassado aos outros da sala (nunca ecoa pra quem mandou) |
+  | 1 entrou | `[1, slot]` |
+  | 2 saiu | `[2, slot]` |
+  | 3 bem-vindo | `[3, meu_slot]`, o primeiro quadro que o cliente recebe |
+
+- O cliente manda só os 22 bytes da mensagem. Tamanho errado fecha a conexão (1009), texto fecha (1003)
+  e passar de 60 msg/s fecha (1008). Máximo de 4 peers por sala; sala vazia some.
+- Sem resposta ao ping a cada 30 s a conexão cai. Cliente lento (buffer cheio) é pulado, não trava a sala.
+- TLS fica por conta de um proxy na frente (Caddy ou nginx), pra o pet usar `wss://`. O relay só
+  ouve em `127.0.0.1` por padrão (`HOST` e `PORT` por variável de ambiente).
+- O `slot` vem do relay, então um relay malicioso poderia trocá-lo. A assinatura (entrega 3) fecha isso.
+
+## Cliente (internet)
 
 - Cada instalação gera um par de chaves ECDSA P-256 na primeira vez (`bcrypt`, já linkado) e
   guarda a privada no perfil do usuário. A pública é o id do peer.
 - Convite: código aleatório de 128 bits, mostrado no menu e passado pelo próprio usuário.
   Expira e pode ser revogado.
-- Relay: WebSocket sobre TLS (`winhttp`, já usado no auto-update). Servidor sem estado persistente,
-  com limite de tamanho (mensagem fixa), taxa por conexão, peers por sala e salas por IP.
+- Conexão por `winhttp` (WebSocket), o mesmo que o auto-update já usa.
 - Endereço do relay configurável no `config.ini`, com um padrão oficial; o código do servidor
   fica no repositório pra qualquer um subir o seu.
 
 ## Fora de escopo
 
-Chat, nomes, avatares customizados, troca de arquivo, voz. Não entram: cada um deles abriria
+Chat, nomes, avatares customizados, troca de arquivo, voz, pegar o pet do outro com o mouse. Não entram: cada um deles abriria
 exatamente a superfície que este desenho evita.
 
 ## Checklist de PR que mexe na rede
