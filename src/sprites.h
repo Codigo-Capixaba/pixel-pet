@@ -522,6 +522,20 @@ static const char *const SPR_BOLA[][BOLA_T] = {
     { "...GGGG...", ".GGWWKKGG.", ".GKWgWKWG.", "GKgWWWWWKG", "GWWKWgWWKG", "GWKKKWWgWG", "GWKKKWWWZG", ".GWKWgKKG.", ".GGWWWKGG.", "...GGGG..." },
 };
 
+/* bola de vôlei 10x10 estilo Mikasa: gomos amarelos e azuis em espiral; 4 quadros = 1/3 de volta.
+   Paleta própria: a PALETA global vira o ícone de 16 cores e não cabe mais nada nela. */
+static const Cor PALETA_VOLEI[] = {
+    { 'B', 0x1A2766 }, /* contorno */
+    { 'A', 0x2346B0 }, { 'a', 0x18307E }, /* azul e azul na sombra */
+    { 'M', 0xFFC21C }, { 'm', 0xE0960E }, /* amarelo e amarelo na sombra */
+};
+static const char *const SPR_VOLEI[][BOLA_T] = {
+    { "...BBBB...", ".BBAMMMBB.", ".BAAAAMMB.", "BAMMMAMMAB", "BMMMMAMMaB", "BMMAMAAaaB", "BMAAMAaamB", ".BAAMmmmB.", ".BBAammBB.", "...BBBB..." },
+    { "...BBBB...", ".BBMMMABB.", ".BAAMMMAB.", "BAAAAMMAAB", "BAMMMMMAmB", "BMMAAAAamB", "BMMAAMmmmB", ".BMAAmmmB.", ".BBMaaaBB.", "...BBBB..." },
+    { "...BBBB...", ".BBMMAABB.", ".BMMMMAAB.", "BMAAAMAAMB", "BAAAAMAMmB", "BAMMAMMmmB", "BAMMAMmmaB", ".BMMAaaaB.", ".BBMmmaBB.", "...BBBB..." },
+    { "...BBBB...", ".BBAAAMBB.", ".BMMMAAMB.", "BMMMMAAMMB", "BMAAAAAMmB", "BMAMMMMmaB", "BAAMMAaaaB", ".BAMMmaaB.", ".BBAmmmBB.", "...BBBB..." },
+};
+
 #define NOTA_W 5
 #define NOTA_H 6
 static const char *const SPR_NOTA[NOTA_H] = { "..YY.", "..Y.Y", "..Y..", "..Y..", "YYY..", "YYY.." };

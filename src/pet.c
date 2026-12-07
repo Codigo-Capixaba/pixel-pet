@@ -77,8 +77,11 @@ static void voltar_ao_normal(Pet *p) {
 
 static int ocioso(const Pet *p) {
     return p->est == E_PARADO || p->est == E_ANDANDO || p->est == E_SENTADO || p->est == E_DORMINDO
-        || p->est == E_CORRENDO || p->est == E_CHUTANDO;
+        || p->est == E_CORRENDO || p->est == E_CHUTANDO
+        || p->est == E_SEGURANDO || p->est == E_LANCANDO || p->est == E_APROXIMANDO || p->est == E_IMPULSO;
 }
+
+static int no_ar(const Pet *p) { return p->est == E_CAINDO || p->est == E_SALTO || p->est == E_SAQUE; }
 
 int escada_gerar(Escada *e, const Pet *p, const Telas *t, unsigned (*rnd)(void)) {
     int w = p->w, h = p->h, pw = 2 * w, ph = h / 4;
@@ -236,7 +239,7 @@ void plat_remover(PlatUsuario *u, int i) {
 
 int pet_em_cima(const Pet *p, const Ret *r) {
     int cx = (int)p->x + p->w / 2;
-    return p->est != E_CAINDO && p->est != E_SALTO && p->est != E_PEGO && (int)p->y + p->h == r->t && cobre_x(r, cx);
+    return !no_ar(p) && p->est != E_PEGO && (int)p->y + p->h == r->t && cobre_x(r, cx);
 }
 
 void pet_ver_tabua(Pet *p, const PlatUsuario *u) {
@@ -369,7 +372,7 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
         if (p->tempo_estado >= p->duracao) soltar_da_parede(p);
         return;
     }
-    if (p->est == E_CAINDO || p->est == E_SALTO) {
+    if (no_ar(p)) {
         p->vy += GRAVIDADE;
         if (p->vy > VY_MAX) p->vy = VY_MAX;
         if (cabe(t, p->x + p->vx, p->w, (int)p->y + p->h / 2)) p->x += p->vx;
@@ -385,9 +388,10 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
         if (p->vy >= 0 && p->y + p->h >= chao_y) {
             p->y = (float)(chao_y - p->h);
             p->vx = p->vy = 0;
+            p->sacou = p->est == E_SAQUE;
             if (p->escada.ativa && p->escada.pulou) escada_pousou(p);
-            if (p->sono_pendente) { p->sono_pendente = 0; mudar(p, E_DORMINDO, 0); }
-            else mudar(p, E_POUSO, p->escada.ativa ? 5 : 3);
+            if (p->sono_pendente) { p->sono_pendente = 0; p->sacou = 0; mudar(p, E_DORMINDO, 0); }
+            else mudar(p, E_POUSO, p->sacou ? 6 : p->escada.ativa ? 5 : 3);
         }
         return;
     }
@@ -419,7 +423,17 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
         else p->dir = -p->dir;
         if (p->tempo_estado >= p->duracao) voltar_ao_normal(p);
         break;
-    case E_POUSO: case E_PENSANDO: case E_PULO: case E_ACENO: case E_OUVINDO: case E_CORRENDO:
+    case E_POUSO:
+        if (p->tempo_estado < p->duracao) break;
+        /* pousou do saque: se ainda não cansou, volta pra bola */
+        if (p->sacou) {
+            p->sacou = 0;
+            if (p->bola && p->volei && p->chutes < p->limite && !p->trabalhando) { mudar(p, E_CORRENDO, TEMPO_CORRIDA); break; }
+            p->chutes = 0;
+        }
+        voltar_ao_normal(p);
+        break;
+    case E_PENSANDO: case E_PULO: case E_ACENO: case E_OUVINDO: case E_CORRENDO:
         if (p->tempo_estado >= p->duracao) voltar_ao_normal(p);
         break;
     case E_CHUTANDO:
@@ -439,7 +453,7 @@ static void brincar(Pet *p, unsigned (*rnd)(void)) {
 }
 
 void pet_chamar_pra_bola(Pet *p, unsigned (*rnd)(void)) {
-    if (!p->bola || p->escada.ativa || p->est == E_TRABALHANDO || p->est == E_PEGO || p->est == E_CAINDO || p->est == E_SALTO || p->est == E_ESCALANDO) return;
+    if (!p->bola || p->escada.ativa || p->est == E_TRABALHANDO || p->est == E_PEGO || no_ar(p) || p->est == E_ESCALANDO) return;
     brincar(p, rnd);
 }
 
@@ -486,7 +500,7 @@ void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
 }
 
 void pet_clique(Pet *p, unsigned (*rnd)(void)) {
-    if (p->est == E_PEGO || p->est == E_CAINDO || p->est == E_SALTO || p->escada.ativa) return;
+    if (p->est == E_PEGO || no_ar(p) || p->escada.ativa) return;
     if (p->est == E_ESCALANDO) { soltar_da_parede(p); return; }
     switch (rnd() % 3) {
     case 0:  mudar(p, E_PENSANDO, 30); break;
@@ -528,7 +542,7 @@ void pet_dormir(Pet *p) {
         if (!pulando) { p->vy = 0; mudar(p, E_CAINDO, 0); }
         return;
     }
-    if (p->est != E_PEGO && p->est != E_CAINDO && p->est != E_SALTO && p->est != E_ESCALANDO) mudar(p, E_DORMINDO, 0);
+    if (p->est != E_PEGO && !no_ar(p) && p->est != E_ESCALANDO) mudar(p, E_DORMINDO, 0);
 }
 
 void pet_acordar(Pet *p) {
@@ -580,7 +594,7 @@ void bola_init(Bola *b, int d, float x, float y) {
 }
 
 void bola_tick(Bola *b, int chao_y, const Telas *t) {
-    if (b->est == BOLA_PEGA) return;
+    if (b->est == BOLA_PEGA || b->est == BOLA_NA_MAO) return;
     if (b->est == BOLA_PARADA) {
         if (b->y + b->d < chao_y - 1) b->est = BOLA_MOVENDO; /* chão sumiu */
         else return;
@@ -624,7 +638,148 @@ static void desistir(Pet *p) {
     mudar(p, E_PARADO, 0);
 }
 
+static int sacando_no_chao(const Pet *p) {
+    return p->est == E_SEGURANDO || p->est == E_LANCANDO || p->est == E_APROXIMANDO || p->est == E_IMPULSO;
+}
+
+int pet_sacando(const Pet *p) {
+    return sacando_no_chao(p) || p->est == E_SAQUE || (p->est == E_POUSO && p->sacou);
+}
+
+/* vy (negativo) que sobe pelo menos `altura`, na ordem do tick: v += g, depois y += v */
+static float vel_para_subir(float altura, float g) {
+    float vy0 = 0, alto;
+    do {
+        vy0 -= 0.5f;
+        float v = vy0;
+        alto = 0;
+        while (v < 0) { v += g; if (v < 0) alto -= v; }
+    } while (alto < altura);
+    return vy0;
+}
+
+static int ticks_ate_o_pico(float vy0) {
+    int n = 0;
+    for (float v = vy0; v < 0; n++) v = proximo_vy(v);
+    return n;
+}
+
+static float centro_x(const Pet *p) { return p->x + p->w / 2.0f; }
+
+/* quanto a pata do golpe fica à frente do centro do corpo: um pouco além da cabeça */
+static float alcance_mao(const Pet *p) { return p->cabeca_dx + p->w / 4.0f; }
+
+/* onde a bola fica levantada: em cima da cabeça, entre as duas patas */
+static void bola_em_cima(const Pet *p, const Bola *b, float *x, float *y) {
+    *x = centro_x(p) + p->dir * (p->cabeca_dx + p->w / 20.0f) - b->d / 2.0f;
+    *y = p->y + p->h / 8.0f - b->d;
+}
+
+/* agacha e pega do chão, depois levanta até em cima da cabeça; no fim joga pro alto */
+static void segurar(Pet *p, Bola *b) {
+    int ti = p->tempo_estado;
+    if (ti < TEMPO_PEGAR) {
+        /* rola até encostar na pata esticada, no chão */
+        float frente = p->w * 0.45f > p->cabeca_dx + p->w / 5.0f ? p->w * 0.45f : p->cabeca_dx + p->w / 5.0f;
+        float encosta = centro_x(p) + p->dir * frente - (p->dir < 0 ? b->d : 0);
+        b->x += (encosta - b->x) / 2;
+        b->y = p->y + p->h - b->d;
+        return;
+    }
+    float tx, ty;
+    bola_em_cima(p, b, &tx, &ty);
+    int falta = TEMPO_PEGAR + 4 - ti; /* sobe em 4 ticks */
+    if (falta > 1) { b->x += (tx - b->x) / falta; b->y += (ty - b->y) / falta; }
+    else { b->x = tx; b->y = ty; }
+    if (ti < p->duracao) return;
+    b->vy = vel_para_subir(LANCE_ALTURA * p->h, BOLA_GRAVIDADE);
+    b->vx = p->dir * (float)p->w / LANCE_FRENTE;
+    b->est = BOLA_MOVENDO;
+    mudar(p, E_LANCANDO, TEMPO_LANCAR);
+}
+
+/* prevê a bola: em quantos ticks o centro dela desce até a pata no alto do salto, e onde estará */
+static int prever(const Pet *p, const Bola *b, float *bx_out) {
+    float mao = p->y - SAQUE_ALTURA * p->h - p->h / 8.0f;
+    float by = b->y + b->d / 2.0f, bvy = b->vy, bx = b->x + b->d / 2.0f, bvx = b->vx;
+    int n = 0;
+    while (n < 90) {
+        bvy += BOLA_GRAVIDADE;
+        by += bvy;
+        bx += bvx;
+        bvx *= ATRITO_AR;
+        n++;
+        if (bvy > 0 && by >= mao) break;
+    }
+    *bx_out = bx;
+    return n;
+}
+
+/* sai do chão: o salto ainda leva ele pra frente até o ponto do golpe (o "viagem") */
+static void saltar(Pet *p, const Bola *b) {
+    float bx, vy_pulo = vel_para_subir(SAQUE_ALTURA * p->h, GRAVIDADE);
+    int n = prever(p, b, &bx), pico = ticks_ate_o_pico(vy_pulo);
+    if (n > pico) n = pico; /* chegou cedo: sobe e espera a bola no alto */
+    float a = 1, alvo = bx - p->dir * alcance_mao(p), max = (float)p->w / 6;
+    for (int i = 0; i < n; i++) a *= ATRITO_AR;
+    float vx = (alvo - centro_x(p)) * (1 - ATRITO_AR) / (1 - a);
+    if (vx > max) vx = max;
+    if (vx < -max) vx = -max;
+    p->vx = p->na_tabua ? 0 : vx;
+    p->vy = vy_pulo;
+    p->bateu = 0;
+    mudar(p, E_SAQUE, 0);
+}
+
+/* corre pra debaixo da bola e agacha pro impulso quando o tempo de subir bate com o dela descer */
+static void aproximar(Pet *p, Bola *b, const Telas *t) {
+    if (p->tempo_estado >= p->duracao || b->est == BOLA_PARADA) { desistir(p); return; }
+    float bx;
+    int n = prever(p, b, &bx), pico = ticks_ate_o_pico(vel_para_subir(SAQUE_ALTURA * p->h, GRAVIDADE));
+    if (n <= pico + TEMPO_IMPULSO) { mudar(p, E_IMPULSO, TEMPO_IMPULSO); return; }
+    float cx = centro_x(p), alvo = bx - p->dir * alcance_mao(p); /* a bola na frente, onde a pata alcança */
+    if (bx - cx > 2) p->dir = 1;
+    else if (bx - cx < -2) p->dir = -1;
+    float onde = alvo - p->dir * p->w / 3.0f, dx = onde - cx, passo = (float)p->w / APROX_PASSO;
+    if (dx > -passo && dx < passo) return; /* já no lugar: espera a bola */
+    float mv = dx > 0 ? passo : -passo;
+    if (!sai_da_tabua(p, mv) && cabe(t, p->x + mv, p->w, (int)p->y + p->h - 1)) p->x += mv;
+}
+/* no ar: a pata alta encontra a bola e manda ela forte pra frente */
+static void golpear(Pet *p, Bola *b, unsigned (*rnd)(void)) {
+    if (p->bateu || b->est != BOLA_MOVENDO) return;
+    float hx = centro_x(p) + p->dir * alcance_mao(p), hy = p->y - p->h / 8.0f;
+    float dx = b->x + b->d / 2.0f - hx, dy = b->y + b->d / 2.0f - hy;
+    float rx = b->d / 2.0f + p->w / 5.0f, ry = b->d / 2.0f + p->h / 5.0f;
+    if (dx < -rx || dx > rx || dy < -ry || dy > ry) return;
+    b->vx = p->dir * ((float)p->w / SAQUE_FORCA + (float)(rnd() % (unsigned)(p->w / 10 + 1)));
+    b->vy = -(float)p->h / 8.0f;
+    p->bateu = p->tempo_estado + 1;
+    p->chutes++;
+}
+
+static void soltar_da_mao(Bola *b) {
+    if (b->est != BOLA_NA_MAO) return;
+    b->vx = b->vy = 0;
+    b->est = BOLA_MOVENDO;
+}
+
 void pet_com_bola(Pet *p, Bola *b, const Telas *t, unsigned (*rnd)(void)) {
+    /* largou no meio (pego, trabalho, sono, clique...): a bola cai de onde estava */
+    if (p->est != E_SEGURANDO) soltar_da_mao(b);
+    if (sacando_no_chao(p) || p->est == E_SAQUE) {
+        if (!p->bola || !p->volei || b->est == BOLA_PEGA) {
+            soltar_da_mao(b);
+            if (p->est != E_SAQUE) desistir(p); /* no ar ele só termina o salto */
+            return;
+        }
+        if (p->est == E_SEGURANDO) segurar(p, b);
+        else if (p->est == E_LANCANDO) { if (p->tempo_estado >= p->duracao) mudar(p, E_APROXIMANDO, TEMPO_APROX_MAX); }
+        else if (p->est == E_APROXIMANDO) aproximar(p, b, t);
+        else if (p->est == E_IMPULSO) { if (p->tempo_estado >= p->duracao) saltar(p, b); }
+        else golpear(p, b, rnd);
+        return;
+    }
     if (p->est != E_CORRENDO) return;
     int pes = (int)p->y + p->h, fundo = (int)b->y + b->d;
     /* parada em cima de outra janela fica fora de alcance */
@@ -637,6 +792,14 @@ void pet_com_bola(Pet *p, Bola *b, const Telas *t, unsigned (*rnd)(void)) {
     else if (dx < -2) p->dir = -1;
     float alcance = (p->w + b->d) / 2.0f - 2;
     if ((dx < 0 ? -dx : dx) <= alcance && fundo >= (int)p->y + p->h / 2 && fundo <= pes + 2) {
+        if (p->volei) {
+            /* vôlei: pega com as mãos em vez de chutar */
+            b->vx = b->vy = 0;
+            b->est = BOLA_NA_MAO;
+            mudar(p, E_SEGURANDO, TEMPO_PEGAR + TEMPO_LEVANTAR);
+            segurar(p, b);
+            return;
+        }
         b->vx = p->dir * (10.0f + (float)(rnd() % 8));
         b->vy = -(6.0f + (float)(rnd() % 8));
         b->est = BOLA_MOVENDO;

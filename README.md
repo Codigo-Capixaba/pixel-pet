@@ -44,6 +44,12 @@ Todos fazem as mesmas coisas; as poses de cada um:
 - **Bola:** liga pelo menu. Você pega a bola com o mouse e arremessa (ou clica pra dar um toquinho);
   ela quica, rola e para. De vez em quando ele corre atrás e fica chutando, até cansar depois de
   alguns chutes. Se a bola parar em cima de outra janela, ele desiste.
+- **Bola de vôlei:** no estilo Mikasa (gomos amarelos e azuis em espiral), no lugar da de futebol
+  (as duas ficam no menu, uma de cada vez). Quando alcança a bola ele agacha e pega com as mãos,
+  levanta acima da cabeça, joga pro alto e um pouco pra frente, corre, agacha pro impulso e salta pro
+  **saque viagem**: arma o braço com o corpo em arco, acerta a bola no ar, o braço desce na frente e
+  ele pousa agachado. Quem corre de lado (gato, sapo, pinguim, Chico) faz tudo de lado; os outros,
+  de frente, inclinando o corpo. Vale pra todos os bichinhos (poses no fim de cada folha de variantes).
 - **Plataformas:** de vez em quando ele sobe uma escada de 3 a 6 tábuas em zigue-zague, pulando de
   uma pra outra: cada tábua surge quando ele pousa na anterior, e a de duas etapas atrás some. Lá no alto acena, senta um pouco e tudo
   some, e ele cai. Clicar numa tábua quebra ela em pedaços que caem até bater em algo e somem (se ele

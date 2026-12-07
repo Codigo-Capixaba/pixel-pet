@@ -26,7 +26,7 @@
 
 enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6 };
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
-       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_JOGO, IDM_SOLO, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR, IDM_BICHO0 = 200 };
+       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_JOGO, IDM_SOLO, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR, IDM_VOLEI, IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define WM_REDE         (WM_APP + 2)
 #define TICK_MS         100
@@ -40,7 +40,7 @@ static HWND g_wnd, g_wbola;
 static HANDLE g_mutex;
 static Pet g_pet;
 static Bola g_bola;
-static int g_usar_bola, g_usar_plat = 1, g_quadros;
+static int g_usar_bola, g_usar_volei, g_usar_plat = 1, g_quadros; /* volei: a bola ligada é a de vôlei */
 static int g_usar_andar = 1, g_usar_escalar = 1, g_usar_dancar = 1, g_dormir_sozinho = 1;
 static int g_bicho; /* índice em BICHOS[] */
 static char g_relay[256]; /* [rede] relay no config.ini */
@@ -128,6 +128,12 @@ static unsigned cor(char c) {
     return 0;
 }
 
+static unsigned cor_volei(char c) {
+    for (int i = 0; i < NQ(PALETA_VOLEI); i++)
+        if (PALETA_VOLEI[i].c == c) return 0xFF000000u | PALETA_VOLEI[i].rgb;
+    return cor(c);
+}
+
 /* pet e ícone: paleta do bicho; fone e notebook caem na PALETA */
 static int g_bicho_cor = -1; /* paleta do pet de um colega enquanto ele é desenhado; -1 = o meu */
 static unsigned cor_pet(char c) {
@@ -164,6 +170,7 @@ static void ler_config(void) {
     g_reagir_claude = GetPrivateProfileIntW(L"pet", L"claude", 1, g_ini) != 0;
     g_reagir_musica = GetPrivateProfileIntW(L"pet", L"musica", 1, g_ini) != 0;
     g_usar_bola = GetPrivateProfileIntW(L"pet", L"bola", 0, g_ini) != 0;
+    g_usar_volei = GetPrivateProfileIntW(L"pet", L"volei", 0, g_ini) != 0;
     g_usar_plat = GetPrivateProfileIntW(L"pet", L"plataformas", 1, g_ini) != 0;
     g_usar_andar = GetPrivateProfileIntW(L"pet", L"andar", 1, g_ini) != 0;
     g_usar_escalar = GetPrivateProfileIntW(L"pet", L"escalar", 1, g_ini) != 0;
@@ -183,6 +190,7 @@ static void salvar_config(void) {
     WritePrivateProfileStringW(L"pet", L"claude", g_reagir_claude ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"musica", g_reagir_musica ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"bola", g_usar_bola ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"volei", g_usar_volei ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"plataformas", g_usar_plat ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"andar", g_usar_andar ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"escalar", g_usar_escalar ? L"1" : L"0", g_ini);
@@ -439,7 +447,7 @@ static int chao_bola(void) {
     return chao_em((int)g_bola.x + g_bola.d / 2, (int)g_bola.y + g_bola.d);
 }
 
-static int no_ar(void) { return g_pet.est == E_CAINDO || g_pet.est == E_SALTO; }
+static int no_ar(void) { return g_pet.est == E_CAINDO || g_pet.est == E_SALTO || g_pet.est == E_SAQUE; }
 
 static int bola_ativa(void) {
     return g_wbola && bola_precisa_timer(&g_bola);
@@ -570,7 +578,7 @@ static void render(void) {
     case E_PEGO:        q = QUADRO(P_PEGO, p->ticks / 3); break;
     case E_CAINDO:      q = QUADRO(P_CAINDO, 0); break;
     case E_SALTO:       q = p->vy < 0 ? QUADRO(P_PULO, 2) : QUADRO(P_CAINDO, 0); break;
-    case E_POUSO:       q = QUADRO(P_POUSO, 0); break;
+    case E_POUSO:       q = p->sacou ? QUADRO(P_SAQUE, 5) : QUADRO(P_POUSO, 0); break;
     case E_ACENO:       q = QUADRO(P_ACENO, t < p->duracao - 2 ? (t / 3) % 2 : 2); break;
     case E_TRABALHANDO: q = QUADRO(P_TRABALHANDO, p->ticks / 2); break;
     case E_PULO:
@@ -584,6 +592,16 @@ static void render(void) {
     case E_ESCALANDO:   q = QUADRO(P_ESCALANDO, t / 3); esp = 0; break;
     case E_CORRENDO:    q = QUADRO(P_ANDAR, t); break;
     case E_CHUTANDO:    q = QUADRO(P_CHUTANDO, 0); break;
+    /* vôlei: do pegar ao pouso o pet roda a 30 fps, então os quadros trocam a cada 2-3 ticks */
+    case E_SEGURANDO:   q = t < TEMPO_PEGAR ? QUADRO(P_PEGANDO, 0) : QUADRO(P_LEVANTANDO, 0); break;
+    case E_LANCANDO:    q = QUADRO(P_LEVANTANDO, 0); break;
+    case E_APROXIMANDO: q = QUADRO(P_ANDAR, t / 2); break;
+    /* saque: 0 impulso, 1 subindo, 2 armando, 3 golpe, 4 braço descendo, 5 pouso */
+    case E_IMPULSO:     q = QUADRO(P_SAQUE, 0); break;
+    case E_SAQUE:
+        if (!p->bateu) q = QUADRO(P_SAQUE, t < TEMPO_SUBINDO ? 1 : 2);
+        else q = QUADRO(P_SAQUE, t - (p->bateu - 1) < TEMPO_CORTADA ? 3 : 4);
+        break;
     case E_OUVINDO:     q = b->pose[P_OUVINDO].q[(p->ticks / 3) % b->pose[P_OUVINDO].n]; break;
     default:            q = QUADRO(P_PARADO, 0); break;
     }
@@ -631,11 +649,13 @@ static void render_bola(void) {
     if (!g_wbola || !g_bola_px) return;
     int d = g_bola.d, s = d / BOLA_T;
     memset(g_bola_px, 0, (size_t)d * d * 4);
-    const char *const *q = SPR_BOLA[((int)g_bola.x / (d / 2)) & 1]; /* troca a cada meia volta */
+    /* futebol troca a cada meia volta rolando; a de vôlei gira também subindo e descendo */
+    const char *const *q = g_usar_volei ? SPR_VOLEI[(((int)g_bola.x + (int)g_bola.y) / (d / 3)) & 3]
+                                        : SPR_BOLA[((int)g_bola.x / (d / 2)) & 1];
     for (int y = 0; y < BOLA_T; y++)
         for (int x = 0; x < BOLA_T; x++) {
             if (q[y][x] == '.') continue;
-            unsigned c = cor(q[y][x]);
+            unsigned c = g_usar_volei ? cor_volei(q[y][x]) : cor(q[y][x]);
             for (int j = 0; j < s; j++)
                 for (int i = 0; i < s; i++) g_bola_px[(y * s + j) * d + x * s + i] = c;
         }
@@ -716,6 +736,7 @@ static void criar_superficie(void) {
     g_mt = 14 * g_esc;
     int pes = (int)g_pet.y + g_pet.h;
     g_pet.w = SPR_W * g_esc;
+    g_pet.cabeca_dx = (float)(BICHOS[g_bicho].cabeca * g_esc);
     g_pet.h = SPR_H * g_esc;
     g_pet.y = (float)(pes - g_pet.h);
     g_ww = g_pet.w + 2 * g_ml;
@@ -755,9 +776,9 @@ static void agendar_lento(void) {
     SetTimer(g_wnd, ID_LENTO, g_pet.est == E_DORMINDO ? 200 : 3000 + rnd() % 5000, NULL);
 }
 
-/* 30 fps só com o bicho (ou a bola) na mão ou no ar; o resto se vira com 10 fps. */
+/* 30 fps só com o bicho (ou a bola) na mão ou no ar, ou sacando; o resto se vira com 10 fps. */
 static int intervalo_desejado(void) {
-    return no_ar() || g_pet.est == E_PEGO || bola_ativa() || cacos_ativos(&g_cacos) ? TICK_QUEDA_MS : TICK_MS;
+    return no_ar() || g_pet.est == E_PEGO || pet_sacando(&g_pet) || bola_ativa() || cacos_ativos(&g_cacos) ? TICK_QUEDA_MS : TICK_MS;
 }
 
 static int precisa_timer(void) {
@@ -863,22 +884,29 @@ static void tick_rapido(void) {
         }
         render_cacos();
     }
-    /* timer a 30 fps só por causa da bola: o pet segue no passo dele, de 10 fps */
-    int passo_pet = g_rapido != TICK_QUEDA_MS || no_ar() || g_pet.est == E_PEGO || g_quadros % 3 == 0;
+    /* timer a 30 fps só por causa da bola: o pet segue no passo dele, de 10 fps (menos no saque,
+       que precisa acompanhar a bola tick a tick) */
+    int passo_pet = g_rapido != TICK_QUEDA_MS || no_ar() || g_pet.est == E_PEGO || pet_sacando(&g_pet) || g_quadros % 3 == 0;
     if (g_pet.est == E_PEGO) {
         g_pet.ticks++;
+        if (g_wbola) pet_com_bola(&g_pet, &g_bola, &g_telas, rnd); /* larga a bola se estava segurando */
     } else if (passo_pet) {
         Estado antes = g_pet.est;
         pet_ver_tabua(&g_pet, &g_uplat);
         pet_tick(&g_pet, chao_atual(), &g_telas, rnd);
-        if ((antes == E_CAINDO || antes == E_SALTO) && !no_ar()) atualizar_janelas();
+        if ((antes == E_CAINDO || antes == E_SALTO || antes == E_SAQUE) && !no_ar()) atualizar_janelas();
         if (g_wbola) {
             Estado antes = g_pet.est;
+            int bateu = g_pet.bateu;
             pet_com_bola(&g_pet, &g_bola, &g_telas, rnd);
-            if (g_pet.est == E_CHUTANDO && antes != E_CHUTANDO) rede_bola_tocada();
+            /* chutou, pegou, lançou ou golpeou no saque: este pet vira o dono da bola na dupla */
+            Estado e = g_pet.est;
+            if (e != antes && (e == E_CHUTANDO || e == E_SEGURANDO || e == E_LANCANDO)) rede_bola_tocada();
+            else if (e == E_SAQUE && g_pet.bateu && !bateu) rede_bola_tocada();
         }
         if (g_claude_ativo && g_pet.ticks % 600 == 0) { g_claude_ativo = -1; aplicar_sinal_claude(); }
     }
+    if (g_wbola && g_bola.est == BOLA_NA_MAO) render_bola(); /* quem move a bola agora é o pet */
     if (passo_pet) render();
     parar_rapido_se_pode();
     if (g_rapido) ligar_rapido();
@@ -1034,7 +1062,7 @@ static void rede_enviar_bola(void) {
     Ret t = tela_do_ponto(c);
     int w = t.r - t.l, h = t.b - t.t;
     if (w <= 0 || h <= 0) return;
-    RedeMsg m = { .tipo = REDE_BOLA, .slot = g_rede_slot, .acao = g_bola.est == BOLA_PEGA ? RA_PEGO : RA_PARADO,
+    RedeMsg m = { .tipo = REDE_BOLA, .slot = g_rede_slot, .acao = g_bola.est == BOLA_PEGA || g_bola.est == BOLA_NA_MAO ? RA_PEGO : RA_PARADO,
                   .seq = ++g_rede_seq, .ts_ms = GetTickCount() };
     m.x_rel = limitar((int)((c.x - t.l) * (float)REDE_REL_MAX / w), 0, REDE_REL_MAX);
     m.y_rel = limitar((int)((c.y - t.t) * (float)REDE_REL_MAX / h), 0, REDE_REL_MAX);
@@ -1614,6 +1642,7 @@ static void adicionar_bandeja(void) {
 
 static void trocar_bicho(int i) {
     g_bicho = i;
+    g_pet.cabeca_dx = (float)(BICHOS[g_bicho].cabeca * g_esc); /* onde a mão e a bola ficam no saque */
     salvar_config();
     HICON antigo = g_nid.hIcon;
     g_nid.hIcon = criar_icone();
@@ -1796,6 +1825,7 @@ static void aplicar_acoes(void) {
     g_pet.escalar = g_usar_escalar;
     g_pet.dancar = g_usar_dancar;
     g_pet.plataformas = g_usar_plat;
+    g_pet.volei = g_usar_volei;
     salvar_config();
 }
 
@@ -1815,7 +1845,8 @@ static void abrir_menu(void) {
     AppendMenuW(acoes, MF_STRING | (g_usar_andar ? MF_CHECKED : 0), IDM_ANDAR, L"Andar");
     AppendMenuW(acoes, MF_STRING | (g_usar_escalar ? MF_CHECKED : 0), IDM_ESCALAR, L"Escalar a borda");
     AppendMenuW(acoes, MF_STRING | (g_usar_plat ? MF_CHECKED : 0), IDM_PLAT, L"Plataformas");
-    AppendMenuW(acoes, MF_STRING | (g_usar_bola ? MF_CHECKED : 0), IDM_BOLA, L"Bola");
+    AppendMenuW(acoes, MF_STRING | (g_usar_bola && !g_usar_volei ? MF_CHECKED : 0), IDM_BOLA, L"Bola de futebol");
+    AppendMenuW(acoes, MF_STRING | (g_usar_bola && g_usar_volei ? MF_CHECKED : 0), IDM_VOLEI, L"Bola de v\x00f4lei");
     AppendMenuW(acoes, MF_STRING | (g_usar_dancar ? MF_CHECKED : 0), IDM_DANCAR, L"Dan\x00e7" L"ar com m\x00fasica");
     AppendMenuW(acoes, MF_STRING | (g_dormir_sozinho ? MF_CHECKED : 0), IDM_DORMIR_SOZINHO, L"Dormir sozinho (5 min sem uso)");
     AppendMenuW(acoes, MF_SEPARATOR, 0, NULL);
@@ -1884,10 +1915,17 @@ static void abrir_menu(void) {
         configurar_audio();
         break;
     case IDM_BOLA:
-        g_usar_bola = !g_usar_bola;
+    case IDM_VOLEI: {
+        /* uma bola só: marcar a outra troca o tipo; marcar a que já está ligada desliga */
+        int volei = id == IDM_VOLEI;
+        g_usar_bola = !(g_usar_bola && g_usar_volei == volei);
+        if (g_usar_bola) g_usar_volei = volei;
+        g_pet.volei = g_usar_volei;
         salvar_config();
         mostrar_bola(g_usar_bola);
+        render_bola();
         break;
+    }
     case IDM_PLAT:
         g_usar_plat = !g_usar_plat;
         salvar_config();
