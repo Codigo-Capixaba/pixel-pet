@@ -446,7 +446,10 @@ typedef struct {
     int bola, chutes, limite; /* bola ligada no menu; chutes até cansar */
     int plataformas; /* ligadas no menu */
     int andar, escalar, dancar; /* ações ligadas no menu (pet_init liga) */
+    int amigo; float amigo_x; /* boneco de um colega na tela: x do centro dele (main atualiza) */
+    int seguindo; /* anda até o colega e acena; vale só durante o E_ANDANDO que começou assim */
     int sono_pendente; /* mandaram dormir lá no alto: dorme ao pousar */
+    int na_tabua; Ret tabua; /* em cima de plataforma do usuário: não sai dela andando nem escala */
     Escada escada;
     int digitando, arremessar; /* você digitando; arremessar ligado no menu (pet_init liga) */
     int desligado;             /* Desligar na bandeja: escondido, ignora digitação, Claude e música */
@@ -512,9 +515,12 @@ typedef struct {
 } PlatUsuario;
 int  plat_criar(PlatUsuario *u, int cx, int cy, const Pet *p, const Telas *t); /* devolve o slot; cheio = troca a mais antiga */
 void plat_remover(PlatUsuario *u, int i);
-void plat_mover(PlatUsuario *u, int i, int l, int topo, const Telas *t, Pet *p); /* pet em cima vai junto */
+/* pet em cima vai junto; puxão rápido (vx,vy da tábua em px/tick) tira a tábua de baixo e ele cai */
+#define PUXAO_RAPIDO 1.0f /* fração da largura do pet por tick */
+void plat_mover(PlatUsuario *u, int i, int l, int topo, const Telas *t, Pet *p, float vx, float vy);
 int  plat_vivas(const PlatUsuario *u, Ret *out);
 int  pet_em_cima(const Pet *p, const Ret *r);
+void pet_ver_tabua(Pet *p, const PlatUsuario *u); /* antes de pet_tick e pet_decidir */
 
 /* tábua clicada racha em pedaços que caem, pousam, esperam e somem com fade */
 #define MAX_CACOS 25
@@ -539,6 +545,7 @@ void escada_encerrar(Pet *p);               /* acaba o evento de subir: as tábu
 void pet_plataforma_clicada(Pet *p, int i); /* some a i; se é a dele ou a próxima, acaba o evento */
 void pet_clique(Pet *p, unsigned (*rnd)(void));
 void pet_pegar(Pet *p);
+int  pet_pensar(Pet *p, int ticks); /* pensa à toa por ticks; 0 se está ocupado (não interrompe) */
 void pet_soltar(Pet *p, const Telas *t, float vx, float vy); /* velocidade do arremesso, px/tick */
 /* o usuário soltou o arrasto: quem voa (SUBIDA_VOO) desliza com o impulso, paira 3 a 10 s e desce flutuando
    (encostado no chão, fica); os outros caem, como no pet_soltar */
@@ -656,6 +663,10 @@ int  pet_martelo_agora(Pet *p, const Telas *t, unsigned (*rnd)(void));
 
 void pet_desligar(Pet *p);              /* larga trabalho, música, digitação e escada */
 void pet_ligar(Pet *p, const Telas *t); /* volta caindo de onde estava */
+
+/* ~/.claude/sessions/<pid>.json: o Claude Code grava o estado da própria sessão */
+typedef struct { unsigned long pid; unsigned long long inicio; int ocupado; } SessaoClaude;
+int  sessao_claude_ler(const char *json, SessaoClaude *s); /* 0 se faltar pid ou status */
 
 void bola_init(Bola *b, int d, float x, float y);
 void bola_tick(Bola *b, int chao_y, const Telas *t);

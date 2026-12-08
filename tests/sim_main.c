@@ -185,10 +185,10 @@ static BOOL WINAPI f_ReleaseCapture(void) {
     return TRUE;
 }
 static BOOL WINAPI f_SetForegroundWindow(HWND h) { (void)h; return TRUE; }
-#define SIM_IDM_LUTAR 117      /* o IDM_LUTAR do main.c (conferido depois do #include) */
-#define SIM_IDM_WAKANDA 118    /* o IDM_WAKANDA, idem */
-#define SIM_IDM_MARTELO 119    /* o IDM_MARTELO, idem */
-#define SIM_IDM_ARREMESSAR 115 /* o IDM_ARREMESSAR, idem */
+#define SIM_IDM_LUTAR 124      /* o IDM_LUTAR do main.c (conferido depois do #include) */
+#define SIM_IDM_WAKANDA 125    /* o IDM_WAKANDA, idem */
+#define SIM_IDM_MARTELO 126    /* o IDM_MARTELO, idem */
+#define SIM_IDM_ARREMESSAR 122 /* o IDM_ARREMESSAR, idem */
 static BOOL WINAPI f_TrackPopupMenu(HMENU m, UINT f, int x, int y, int r, HWND h, const RECT *rc) {
     (void)f; (void)x; (void)y; (void)r; (void)h; (void)rc;
     S.menu_lutar = GetMenuState(m, SIM_IDM_LUTAR, MF_BYCOMMAND);
@@ -763,7 +763,7 @@ static void montar(unsigned semente, int x, int musica, int bola, int quant) {
     S.peak = musica ? 0.5f : 0.0f;
     atualizar_telas();
     g_semente = semente | 1;
-    g_bicho = 9; /* o Dr. Domm */
+    g_bicho = BICHO_DOMM; /* o Dr. Domm */
     g_tamanho = 4;
     g_reagir_musica = g_reagir_claude = 1;
     g_usar_bola = bola;

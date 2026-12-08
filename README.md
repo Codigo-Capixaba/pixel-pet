@@ -7,10 +7,12 @@ notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca
 ![O pet: parado, andando, pensando, no notebook, acenando, pousando, escalando e sendo pego](docs/preview.png)
 ![Com música: o mesmo pet de fone roxo em cada pose, e a dancinha com notinhas](docs/preview-fone.png)
 
-Todas as poses, com e sem fone, a bola e a plataforma: [docs/variantes.png](docs/variantes.png).
+Todas as poses, com e sem fone, os balões, a bola e a plataforma: [docs/variantes.png](docs/variantes.png).
+As folhas saem de `python tools/gerar_variantes.py` (precisa de Pillow), lendo `src/sprites.h` e `src/bichos.h`; rode de novo ao mexer em sprite ou balão.
 
 Além do original, dá pra trocar o bicho pelo menu **Bichinho**: gato, sapo, fantasminha, pinguim,
-robozinho, gotinha, o Chico (cachorro salsicha), a bola de basquete (de gorro de Natal) e o
+robozinho, gotinha, o Chico (cachorro salsicha), o Gemini (estrelinha), o gatinho laranja (malhado),
+a bola de basquete (de gorro de Natal) e o
 **Dr. Domm**, um vilão caricato de máscara de metal, capuz e capa verde, que fala de si mesmo na
 terceira pessoa. Todos fazem as mesmas coisas (o Dr. Domm voa parede acima em vez de escalar, voa
 em vez de subir a escada de tábuas, enquanto você digita dispara o Raio Domm no lugar da cesta e,
@@ -19,7 +21,8 @@ cada um:
 [gato](docs/variantes-gato.png), [sapo](docs/variantes-sapo.png),
 [fantasminha](docs/variantes-fantasminha.png), [pinguim](docs/variantes-pinguim.png),
 [robozinho](docs/variantes-robozinho.png), [gotinha](docs/variantes-gotinha.png),
-[Chico](docs/variantes-chico.png).
+[Chico](docs/variantes-chico.png), [Gemini](docs/variantes-gemini.png),
+[gatinho laranja](docs/variantes-gato-laranja.png).
 
 > **Projeto de fã, não oficial.** Inspirado no mascote do Claude Code, mas com personagem e sprites
 > desenhados do zero. Não é afiliado, patrocinado nem endossado pela Anthropic. "Claude" e
@@ -131,8 +134,9 @@ cada um:
   pedido começa no chão); Desligar e trocar de bicho tiram ele do voo na hora; arrastar de novo pega,
   e solto, sorteia outro tempo; clique no ar não faz nada.
 - **Sua plataforma:** "Criar plataforma" no menu põe uma tábua embaixo do mouse (até 4; a quinta
-  substitui a mais antiga). Segure e arraste pra mover, e se o pet estiver em cima ele vai junto.
-  Um clique quebra a tábua em pedaços. Coloque o pet lá pegando e soltando ele em cima.
+  substitui a mais antiga). Segure e arraste pra mover, e se o pet estiver em cima ele vai junto;
+  num puxão bem rápido (de lado ou pra baixo) a tábua escapa e ele cai. Em cima dela ele anda de
+  ponta a ponta sem cair nem escalar, e não puxa a escada de plataformas. Um clique quebra a tábua em pedaços. Coloque o pet lá pegando e soltando ele em cima.
 - **Clique passa através:** fora dos pixels do bicho, o clique vai pra janela de trás.
 
 ## Leve de verdade
@@ -157,6 +161,11 @@ computador": clique em **Mais informações → Executar assim mesmo**. Quem pre
 do código, como abaixo; a release é gerada pelo GitHub Actions a partir da tag
 (`.github/workflows/release.yml`).
 
+**Atualiza sozinho.** O exe da release confere a última versão no GitHub 1 minuto depois de abrir e
+depois uma vez por dia. Achando uma nova, baixa, confere o SHA-256 publicado junto e, na próxima vez
+que o pet estiver parado, sentado ou dormindo, troca o próprio arquivo e reabre. A versão aparece no
+menu. Compilado na mão (`dev`) não se atualiza.
+
 ## Requisitos pra compilar
 
 - Windows 10 ou 11, 64 bits.
@@ -170,6 +179,7 @@ winget install -e --id zig.zig
 .\build.ps1 test     # roda os testes da lógica
 .\pixel-pet.exe
 .\build.ps1 install  # compila, copia pra %USERPROFILE%\tools\pixel-pet e reinicia o pet
+.\build.ps1 install -Versao v1.6.0  # grava a versão no exe; só assim ele se atualiza depois
 ```
 
 Ele aparece caindo do topo da tela onde está o mouse. Só uma instância roda por vez.
@@ -217,27 +227,39 @@ em até ~24 s e a Cena do martelo em até ~33 s) e anota o estado, com o nome da
 
 O menu segue o tema do Windows (escuro ou claro) e troca junto quando você muda o tema.
 
-## Integração com o Claude Code
+## Integração com o Claude Code e o Codex
 
-O próprio executável funciona como hook do Claude Code. Cada sessão marca o início e o fim do
-trabalho em `%LOCALAPPDATA%\pixel-pet\ativo\`, e o pet vigia essa pasta pelo Windows, sem
-polling. Adicione ao seu `~/.claude/settings.json`, trocando `<voce>` pelo seu usuário (é onde o
-`.\build.ps1 install` coloca o exe; se usar outro lugar, troque o caminho):
+**Claude Code: não precisa configurar nada.** O Claude Code grava o estado de cada sessão
+(`ocupado` ou `ocioso`) em `~/.claude/sessions/<pid>.json`, e o pet vigia essa pasta pelo Windows,
+sem polling. Ele só lê esses arquivos e só considera sessão cujo processo ainda existe, então
+chat fechado no meio do turno e interrupção com Esc são percebidos na hora. Se você usa
+`CLAUDE_CONFIG_DIR`, o pet respeita. Funciona no terminal e na extensão do VS Code.
+
+Isso depende de um formato que o Claude Code não documenta. Se uma versão futura mudar, o pet
+continua funcionando com os hooks abaixo.
+
+### Hooks (Claude Code antigo, Codex ou quem quiser o sinal exato)
+
+O próprio executável funciona como hook: `--hook start` marca o início do trabalho e `--hook stop`
+o fim, em `%LOCALAPPDATA%\pixel-pet\ativo\`. Serve pro Claude Code (`~/.claude/settings.json`)
+e pro Codex (`~/.codex/hooks.json`, o Codex pede pra você revisar e confiar no hook em `/hooks`).
+Troque `<voce>` pelo seu usuário (é onde o `.uild.ps1 install` coloca o exe):
 
 ```json
 "hooks": {
   "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook start" }] }],
   "PreToolUse":       [{ "matcher": "*", "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook start" }] }],
-  "Stop":             [{ "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook stop" }] }],
-  "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook stop" }] }]
+  "Stop":             [{ "hooks": [{ "type": "command", "command": "C:/Users/<voce>/tools/pixel-pet/pixel-pet.exe --hook stop" }] }]
 }
 ```
 
+No Claude Code, junte também o `SessionEnd` com `--hook stop`.
+
 - O hook roda em ~10 ms e nunca falha a sessão.
-- Se você fechar o chat no meio de um turno, o pet percebe em até ~1 min (o hook grava o PID do
-  `claude.exe` e o pet confere se ele ainda existe).
-- Se você interromper o Claude com Esc, o `Stop` não dispara: o sinal expira sozinho em 15 min
-  sem atividade.
+- O hook grava o PID do `claude.exe` ou `codex.exe`, e o pet apaga o arquivo se o processo morreu.
+- No Codex, se a sua versão tiver o evento `Interrupt`, aponte ele pra `--hook stop`; sem isso, o
+  sinal expira sozinho em 15 min sem atividade.
+- Quando o Claude Code informa o estado pelo `~/.claude/sessions`, ele vale mais que o hook.
 - Se apagar ou mover o executável, remova os hooks; senão cada sessão mostra um erro de hook (não
   bloqueia nada).
 - Desligado pela bandeja, o pet ignora os hooks; ao Ligar ele relê a pasta e volta ao notebook se
@@ -301,6 +323,7 @@ Wakanda e da luta.
 | `src/pet.c`, `src/pet.h` | Lógica pura, sem Win32: estados, física, escolha de superfície, telas, detectores de música e de digitação, arremesso, raio, luta com o Tór, Chegada em Wakanda e Cena do martelo (inclusive o desenho do raio, dos raios do martelo, dos raios do céu e do feixe em grades de letras, os caminhos da travessia e da investida e a quebra de linha dos balões) |
 | `src/main.c` | Janela layered, render, timers, mouse, bandeja (Ligar/Desligar), hooks, leitura do pico de áudio e da digitação, janelas da cesta, do raio, da luta, dos raios do céu, do feixe e dos atores da Wakanda e da Cena do martelo, balões, Lutar agora, Chegada em Wakanda, Cena do martelo |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
+| `src/versao.c`, `src/atualizar.c` | Versão gravada no build e atualização automática (WinHTTP, SHA-256, troca do exe) |
 | `tools/gerar_bichos.mjs` | Gera `src/bichos.h` (commitado; o build não roda Node): poses de cada bicho, ação de digitação (cesta ou raio), balão do clique, bordões, o Tór (quadros, paleta e as falas da luta), os atores da Chegada em Wakanda (Tór de machado, Roque, Grut, feixe e impacto) e os da Cena do martelo (Tanus, Capitão Estrela, Tór sentado, martelo, portal e a fala do Tór) |
 | `tools/gerar_icone.c` | Gera o `.ico` do exe a partir do sprite, no build |
 | `tests/test_pet.c` | Testes da lógica (`.\build.ps1 test`) |

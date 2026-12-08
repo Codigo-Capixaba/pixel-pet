@@ -4,8 +4,11 @@
 #include <wchar.h>
 #include <math.h>
 #include "../src/pet.h"
+#include "../src/rede.h"
+#include "../src/bomba.h"
 #include "../src/sprites.h"
 #include "../src/bichos.h"
+#include "../src/versao.h"
 #include "sim_main.h"
 
 static int falhas, total;
@@ -160,6 +163,43 @@ static void test_andar_borda(void) {
         if (p.dir < 0) inverteu = 1;
     }
     CHECK(inverteu);
+}
+
+static void test_visita_ao_amigo(void) {
+    Pet p = novo(200, 1040 - 64);
+    p.amigo = 1; p.amigo_x = 1000;
+    rnd_vals(0, 2, 0); /* não senta nem fica parado; sorteio cai na visita */
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_ANDANDO && p.seguindo);
+    for (int i = 0; i < 1000 && p.est == E_ANDANDO; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_ACENO && !p.seguindo);
+    CHECK(p.x + p.w / 2.0f > 1000 - p.w - 3 && p.x + p.w / 2.0f < 1000 + p.w + 3);
+
+    /* já está do lado: só acena */
+    p = novo(960, 1040 - 64); p.amigo = 1; p.amigo_x = 1000;
+    rnd_vals(0, 2, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_ACENO);
+
+    /* amigo some no meio do caminho: desiste */
+    p = novo(200, 1040 - 64); p.amigo = 1; p.amigo_x = 1000;
+    rnd_vals(0, 2, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    p.amigo = 0;
+    pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO && !p.seguindo);
+
+    /* sem amigo ou sem "andar" ligado, nunca visita */
+    p = novo(200, 1040 - 64); p.amigo = 1; p.andar = 0;
+    rnd_vals(0, 0, 0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(!p.seguindo);
+
+    /* parede no caminho: desiste em vez de escalar */
+    p = novo(AREA.r - 81, 1040 - 64); p.amigo = 1; p.amigo_x = AREA.r + 500;
+    p.est = E_ANDANDO; p.seguindo = 1; p.duracao = 300;
+    for (int i = 0; i < 100 && p.est == E_ANDANDO; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est != E_ESCALANDO && p.x + p.w <= AREA.r);
 }
 
 /* ---------- várias telas ----------
@@ -1023,6 +1063,27 @@ static void test_clique(void) {
     CHECK(p.est != E_DORMINDO);
 }
 
+static void test_pensar_aviso(void) {
+    Pet p = novo(500, 976);
+    CHECK(pet_pensar(&p, 70) == 1);
+    CHECK(p.est == E_PENSANDO && p.duracao == 70);
+    CHECK(pet_precisa_timer(&p) == 1);
+    int n = 0;
+    while (p.est == E_PENSANDO && n++ < 1000) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO && n == 70);
+
+    /* só interrompe quem está à toa */
+    p = novo(500, 976);
+    pet_dormir(&p);
+    CHECK(pet_pensar(&p, 70) == 0 && p.est == E_DORMINDO);
+    p = novo(500, 976);
+    pet_pegar(&p);
+    CHECK(pet_pensar(&p, 70) == 0 && p.est == E_PEGO);
+    p = novo(500, 976);
+    p.escada.ativa = 1;
+    CHECK(pet_pensar(&p, 70) == 0 && p.est == E_PARADO);
+}
+
 static void test_trabalhando(void) {
     Pet p = novo(500, 976);
     pet_set_trabalhando(&p, 1);
@@ -1097,6 +1158,89 @@ static void test_plat_usuario(void) {
     CHECK(plat_vivas(&u, v) == 3);
 }
 
+static void test_tabua_prende_o_pet(void) {
+    PlatUsuario u = { 0 };
+    Pet p = novo(500, 100);
+    int i = plat_criar(&u, 960, 500, &p, &UMA); /* tábua 880..1040, topo 500 */
+    p.x = 900; p.y = 500 - 64;
+    p.est = E_ANDANDO; p.duracao = 1000; p.dir = -1;
+    rnd_fixo(0); /* escalaria sempre, se pudesse */
+    int virou = 0;
+    for (int k = 0; k < 200; k++) {
+        pet_ver_tabua(&p, &u);
+        int d = p.dir;
+        pet_tick(&p, 500, &UMA, rnd_seq);
+        virou += p.dir != d;
+        CHECK(p.est == E_ANDANDO);
+        CHECK(p.x >= 880 && p.x + p.w <= 1040);
+    }
+    CHECK(virou >= 2);
+
+    /* lá em cima não puxa a escada de plataformas */
+    p.est = E_PARADO; p.plataformas = 1; p.bola = 0; p.musica = 0;
+    pet_ver_tabua(&p, &u);
+    for (unsigned r = 0; r < 8; r++) {
+        rnd_vals(r, 0, 0);
+        p.est = E_PARADO;
+        pet_decidir(&p, &UMA, rnd_seq);
+        CHECK(!p.escada.ativa);
+    }
+
+    /* tábua quebrou: volta a ser pet normal */
+    plat_remover(&u, i);
+    pet_ver_tabua(&p, &u);
+    CHECK(!p.na_tabua);
+}
+
+static void test_puxao_rapido_derruba(void) {
+    PlatUsuario u = { 0 };
+    Pet p = novo(500, 100);
+    int i = plat_criar(&u, 960, 500, &p, &UMA);
+    p.x = 920; p.y = 500 - 64; p.est = E_PARADO;
+
+    /* devagar leva junto */
+    plat_mover(&u, i, 890, 500, &UMA, &p, 70, 0);
+    CHECK(p.est == E_PARADO && (int)p.x == 930);
+
+    /* puxão de lado: a tábua sai, ele fica e cai com um pouco do embalo */
+    plat_mover(&u, i, 1300, 500, &UMA, &p, 90, 0);
+    CHECK(p.est == E_CAINDO && (int)p.x == 930 && p.vx > 0);
+
+    /* puxão pra baixo também derruba; pra cima rápido ele vai junto */
+    p.x = 1340; p.y = 500 - 64; p.est = E_PARADO;
+    plat_mover(&u, i, 1300, 700, &UMA, &p, 0, 90);
+    CHECK(p.est == E_CAINDO && (int)p.y + p.h == 500);
+    p.y = 700 - 64; p.est = E_PARADO;
+    plat_mover(&u, i, 1300, 300, &UMA, &p, 0, -90);
+    CHECK(p.est == E_PARADO && (int)p.y + p.h == 300);
+}
+
+static void test_versao(void) {
+    int v[3];
+    CHECK(versao_ler("v1.6.0", v) && v[0] == 1 && v[1] == 6 && v[2] == 0);
+    CHECK(!versao_ler("dev", v) && !versao_ler("1.6.0", v) && !versao_ler("v1.6", v) && !versao_ler("v1.6.0-rc", v));
+    CHECK(versao_mais_nova("v1.5.0", "v1.6.0"));
+    CHECK(versao_mais_nova("v1.9.9", "v1.10.0")); /* número, não texto */
+    CHECK(versao_mais_nova("v1.5.0", "v2.0.0"));
+    CHECK(!versao_mais_nova("v1.6.0", "v1.6.0"));
+    CHECK(!versao_mais_nova("v1.6.0", "v1.5.9"));
+    CHECK(!versao_mais_nova("dev", "v9.0.0")); /* build local nunca se atualiza */
+    CHECK(!versao_mais_nova("v1.5.0", "lixo"));
+    CHECK(strcmp(VERSAO_ATUAL, "dev") == 0);
+
+    char tag[32];
+    CHECK(json_tag("{\"url\":\"x\",\"tag_name\": \"v1.6.0\",\"name\":\"y\"}", tag, sizeof tag) && strcmp(tag, "v1.6.0") == 0);
+    CHECK(!json_tag("{\"name\":\"v1.6.0\"}", tag, sizeof tag));
+    CHECK(!json_tag("{\"tag_name\":\"vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\"}", tag, sizeof tag));
+
+    unsigned char h[32];
+    const char *ok = "\xEF\xBB\xBF  9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\r\n";
+    CHECK(sha_hex(ok, h) && h[0] == 0x9f && h[31] == 0x08);
+    CHECK(sha_hex("9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08", h));
+    CHECK(!sha_hex("9f86d0", h));
+    CHECK(!sha_hex("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08ff", h));
+}
+
 static void test_plat_usuario_vira_chao(void) {
     Pet p = novo(500, 100);
     PlatUsuario u = { 0 };
@@ -1114,7 +1258,7 @@ static void test_plat_usuario_leva_o_pet(void) {
     p.est = E_ANDANDO;
     CHECK(pet_em_cima(&p, &u.r[i]));
 
-    plat_mover(&u, i, 1000, 300, &UMA, &p);
+    plat_mover(&u, i, 1000, 300, &UMA, &p, 0, 0);
     CHECK(u.r[i].l == 1000 && u.r[i].t == 300);
     CHECK((int)p.y + p.h == 300);
     CHECK((int)p.x == 500 + (1000 - 460));
@@ -1122,18 +1266,18 @@ static void test_plat_usuario_leva_o_pet(void) {
     /* sem o pet em cima, só a tábua anda */
     p.x = 100;
     float y0 = p.y;
-    plat_mover(&u, i, 1200, 400, &UMA, &p);
+    plat_mover(&u, i, 1200, 400, &UMA, &p, 0, 0);
     CHECK((int)p.x == 100 && p.y == y0);
 
     /* destino fora da tela é preso */
-    plat_mover(&u, i, -50, -50, &UMA, &p);
+    plat_mover(&u, i, -50, -50, &UMA, &p, 0, 0);
     CHECK(u.r[i].l == 0 && u.r[i].t == 64);
 
     /* elevador até a borda: tábua presa na tela, pet inteiro dentro dela e ainda em cima */
-    plat_mover(&u, i, 1000, 500, &UMA, &p);
+    plat_mover(&u, i, 1000, 500, &UMA, &p, 0, 0);
     p.x = 1110;
     p.y = 500 - 64;
-    plat_mover(&u, i, 1900, 500, &UMA, &p);
+    plat_mover(&u, i, 1900, 500, &UMA, &p, 0, 0);
     CHECK(u.r[i].l == 1760);
     CHECK(p.x + p.w <= 1920);
     CHECK(pet_em_cima(&p, &u.r[i]));
@@ -1230,10 +1374,10 @@ static int tem_cor(const Bicho *b, char c) {
 /* todo bicho tem todas as poses, com quadros 20x16 e letras com cor; o arremesso e o raio são
    opcionais (quem não tem usa as poses de sempre), mas o Basquete desenha os seus N_ARQ quadros e o
    Dr. Domm os seus N_RQ, com e sem fone. A ação de digitação é de cada bicho: o raio só no Dr. Domm */
-#define BASQUETE 8
-#define DOMM 9
+#define BASQUETE BICHO_BASQUETE
+#define DOMM BICHO_DOMM
 static void test_bichos(void) {
-    CHECK(N_BICHOS == 10);
+    CHECK(N_BICHOS == 12);
     CHECK(BICHOS[BASQUETE].pose[P_ARREMESSO].n == N_ARQ && BICHOS[BASQUETE].fone[P_ARREMESSO].n == N_ARQ);
     CHECK(BICHOS[0].pose[P_ARREMESSO].q == NULL && BICHOS[0].pose[P_ARREMESSO].n == 0);
     CHECK(BICHOS[DOMM].pose[P_RAIO].n == N_RQ && BICHOS[DOMM].fone[P_RAIO].n == N_RQ);
@@ -5062,7 +5206,7 @@ static void test_luta_rede_janela_sem_cena(void) {
 
 /* ---------- travessia e raios do céu no main.c de verdade ---------- */
 
-/* O Lutar agora pelo WM_COMMAND (o id 117) nos monitores do Davi, Domm em x: a cena inteira acaba
+/* O Lutar agora pelo WM_COMMAND (o id 124) nos monitores do Davi, Domm em x: a cena inteira acaba
    sozinha, sem violação, sem a rede. Devolve 1 se a luta começou. */
 static int sim_luta_a_mao(unsigned semente, int x) {
     sim_montar(semente, x, 0, 0);
@@ -5252,7 +5396,7 @@ static void test_luta_sem_vazar(void) {
         case 0: sim_acao(SIM_CLIQUE); break;
         case 1: sim_acao(SIM_ARRASTO); break;
         case 2: sim_menu(sim_id_ligar()); sim_rodar(100); sim_menu(sim_id_ligar()); break;
-        case 3: sim_bicho(0); sim_rodar(100); sim_bicho(9); break;
+        case 3: sim_bicho(0); sim_rodar(100); sim_bicho(DOMM); break;
         case 4: sim_mudar_telas(); break;
         default: sim_acao(SIM_DORMIR); sim_rodar(500); sim_acao(SIM_CLIQUE); break;
         }
@@ -5356,7 +5500,7 @@ static void wk_sim_conferir(void) {
     CHECK(sim_disparos() == 0); /* acabou sozinha: a rede não precisou agir */
 }
 
-/* a Chegada em Wakanda pelo WM_COMMAND (o id 118), Domm em x: devolve 1 se a cena começou */
+/* a Chegada em Wakanda pelo WM_COMMAND (o id 125), Domm em x: devolve 1 se a cena começou */
 static int sim_wakanda_a_mao(unsigned semente, int x, int quant) {
     sim_montar(semente, x, 0, quant);
     sim_rodar(2000);
@@ -5638,7 +5782,7 @@ static void test_wakanda_sem_vazar(void) {
         case 0: sim_acao(SIM_CLIQUE); break;
         case 1: sim_acao(SIM_ARRASTO); break;
         case 2: sim_menu(sim_id_ligar()); sim_rodar(100); sim_menu(sim_id_ligar()); break;
-        case 3: sim_bicho(0); sim_rodar(100); sim_bicho(9); break;
+        case 3: sim_bicho(0); sim_rodar(100); sim_bicho(DOMM); break;
         case 4: sim_mudar_telas(); break;
         default: sim_acao(SIM_DORMIR); sim_rodar(500); sim_acao(SIM_CLIQUE); break;
         }
@@ -5687,7 +5831,7 @@ static void mt_sim_conferir(void) {
     CHECK(sim_disparos() == 0); /* acabou sozinha: a rede não precisou agir */
 }
 
-/* a Cena do martelo pelo WM_COMMAND (o id 119), Domm em x: devolve 1 se a cena começou */
+/* a Cena do martelo pelo WM_COMMAND (o id 126), Domm em x: devolve 1 se a cena começou */
 static int sim_martelo_a_mao(unsigned semente, int x, int quant) {
     sim_montar(semente, x, 0, quant);
     sim_rodar(2000);
@@ -5973,7 +6117,7 @@ static void test_martelo_sem_vazar(void) {
         case 0: sim_acao(SIM_CLIQUE); break;
         case 1: sim_acao(SIM_ARRASTO); break;
         case 2: sim_menu(sim_id_ligar()); sim_rodar(100); sim_menu(sim_id_ligar()); break;
-        case 3: sim_bicho(0); sim_rodar(100); sim_bicho(9); break;
+        case 3: sim_bicho(0); sim_rodar(100); sim_bicho(DOMM); break;
         case 4: sim_mudar_telas(); break;
         default: sim_acao(SIM_DORMIR); sim_rodar(500); sim_acao(SIM_CLIQUE); break;
         }
@@ -6011,6 +6155,411 @@ static void test_martelo_brilho(void) {
     sim_medir_brilho(0);
 }
 
+static void test_sessao_claude(void) {
+    SessaoClaude s;
+    const char *busy = "{\"pid\":6128,\"sessionId\":\"x\",\"procStart\":\"134410342623323360\",\"pidDomain\":\"win32:pc\","
+                       "\"name\":\"a\\\"status\\\":\\\"busy\\\"\",\"status\":\"busy\",\"statusUpdatedAt\":1}";
+    CHECK(sessao_claude_ler(busy, &s) && s.pid == 6128 && s.ocupado && s.inicio == 134410342623323360ULL);
+    const char *idle = "{\"pid\":17876,\"procStart\":\"5\",\"status\":\"idle\",\"statusUpdatedAt\":9}";
+    CHECK(sessao_claude_ler(idle, &s) && s.pid == 17876 && !s.ocupado && s.inicio == 5);
+    CHECK(sessao_claude_ler("{\"pid\":7,\"status\":\"waiting\"}", &s) && !s.ocupado && s.inicio == 0);
+    CHECK(!sessao_claude_ler("{\"pid\":7}", &s));
+    CHECK(!sessao_claude_ler("{\"status\":\"busy\"}", &s));
+    CHECK(!sessao_claude_ler("{\"pid\":\"7\",\"status\":\"busy\"}", &s));
+    CHECK(!sessao_claude_ler("{\"pid\":0,\"status\":\"busy\"}", &s));
+    CHECK(!sessao_claude_ler("", &s));
+}
+
+static RedeMsg msg_ok(void) {
+    RedeMsg m = { .tipo = REDE_ESTADO, .slot = 1, .bicho = 3, .acao = RA_ANDANDO, .x_rel = 5000, .y_rel = 9000,
+                  .vx = -7, .vy = 12, .seq = 41, .ts_ms = 123456 };
+    return m;
+}
+
+static void test_rede_codec(void) {
+    unsigned char b[REDE_TAM_MSG];
+    RedeMsg m = msg_ok(), r;
+    CHECK(rede_codificar(&m, b));
+    CHECK(rede_decodificar(b, REDE_TAM_MSG, 9, &r));
+    CHECK(r.tipo == m.tipo && r.bicho == 3 && r.acao == RA_ANDANDO && r.x_rel == 5000 && r.y_rel == 9000);
+    CHECK(r.vx == -7 && r.vy == 12 && r.seq == 41 && r.ts_ms == 123456 && r.slot == 1);
+    /* extremos válidos */
+    m.x_rel = 0; m.y_rel = REDE_REL_MAX; m.vx = -REDE_V_MAX; m.vy = REDE_V_MAX; m.seq = 0xFFFFFFFFu;
+    CHECK(rede_codificar(&m, b) && rede_decodificar(b, REDE_TAM_MSG, 9, &r) && r.vx == -REDE_V_MAX && r.seq == 0xFFFFFFFFu);
+    /* o codificador também recusa lixo */
+    m = msg_ok(); m.acao = RA_N; CHECK(!rede_codificar(&m, b));
+    m = msg_ok(); m.slot = REDE_MAX_PEERS; CHECK(!rede_codificar(&m, b));
+    m = msg_ok(); m.slot = -1; CHECK(!rede_codificar(&m, b));
+    m = msg_ok(); m.x_rel = REDE_REL_MAX + 1; CHECK(!rede_codificar(&m, b));
+    m = msg_ok(); m.vx = REDE_V_MAX + 1; CHECK(!rede_codificar(&m, b));
+}
+
+static void test_rede_rejeita(void) {
+    unsigned char b[REDE_TAM_MSG + 1];
+    RedeMsg m = msg_ok(), r;
+    rede_codificar(&m, b);
+    CHECK(!rede_decodificar(b, REDE_TAM_MSG - 1, 9, &r));
+    CHECK(!rede_decodificar(b, REDE_TAM_MSG + 1, 9, &r));
+    CHECK(!rede_decodificar(b, 0, 9, &r));
+    CHECK(!rede_decodificar(NULL, REDE_TAM_MSG, 9, &r));
+    unsigned char c[REDE_TAM_MSG];
+    memcpy(c, b, sizeof c); c[0] = 2; CHECK(!rede_decodificar(c, sizeof c, 9, &r));      /* versão */
+    memcpy(c, b, sizeof c); c[1] = REDE_N_TIPOS; CHECK(!rede_decodificar(c, sizeof c, 9, &r));
+    memcpy(c, b, sizeof c); c[3] = 1; CHECK(!rede_decodificar(c, sizeof c, 9, &r));      /* reservado */
+    memcpy(c, b, sizeof c); c[2] = REDE_MAX_PEERS; CHECK(!rede_decodificar(c, sizeof c, 9, &r)); /* slot fora da sala */
+    memcpy(c, b, sizeof c); c[8] = 9; CHECK(!rede_decodificar(c, sizeof c, 9, &r));      /* bicho fora da lista */
+    memcpy(c, b, sizeof c); c[9] = RA_N; CHECK(!rede_decodificar(c, sizeof c, 9, &r));
+    memcpy(c, b, sizeof c); c[10] = 0x11; c[11] = 0x27; CHECK(!rede_decodificar(c, sizeof c, 9, &r)); /* x_rel = 10001 */
+}
+
+/* entrada hostil: nada pode quebrar, e o que passa tem que recodificar igual */
+static void test_rede_fuzz(void) {
+    unsigned s = 12345;
+    int aceitas = 0, igual = 1;
+    for (int i = 0; i < 300000; i++) {
+        unsigned char b[REDE_TAM_MSG];
+        for (int k = 0; k < REDE_TAM_MSG; k++) { s = s * 1664525u + 1013904223u; b[k] = (unsigned char)(s >> 24); }
+        if (i % 3 == 0) { /* perto do formato válido, pra o laço também exercitar os campos */
+            unsigned x = (b[10] | b[11] << 8) % 10100, y = (b[12] | b[13] << 8) % 10100;
+            b[0] = REDE_VERSAO; b[2] %= 5; b[3] = 0; b[1] %= 4; b[8] %= 12; b[9] %= 10;
+            b[10] = (unsigned char)x; b[11] = (unsigned char)(x >> 8); b[12] = (unsigned char)y; b[13] = (unsigned char)(y >> 8);
+            b[15] = b[15] & 1 ? 0xFF : 0; b[17] = b[17] & 1 ? 0xFF : 0; b[14] %= 70; b[16] %= 70;
+            if (b[15]) b[14] = (unsigned char)-b[14];
+            if (b[17]) b[16] = (unsigned char)-b[16];
+        }
+        RedeMsg r;
+        if (rede_decodificar(b, sizeof b, 9, &r)) {
+            unsigned char c[REDE_TAM_MSG];
+            aceitas++;
+            if (!rede_codificar(&r, c) || memcmp(b, c, sizeof b) != 0) { igual = 0; break; }
+        }
+    }
+    CHECK(aceitas > 0 && igual);
+}
+
+static void test_rede_peer(void) {
+    RedePeer p;
+    RedeMsg m = msg_ok();
+    rede_peer_init(&p);
+    m.seq = 10; CHECK(rede_peer_aceita(&p, &m, 1000));
+    CHECK(!rede_peer_aceita(&p, &m, 1000));            /* repetida */
+    m.seq = 9;  CHECK(!rede_peer_aceita(&p, &m, 1000)); /* velha */
+    m.seq = 11; CHECK(rede_peer_aceita(&p, &m, 1000));
+    /* a volta do contador de 32 bits continua valendo */
+    rede_peer_init(&p);
+    m.seq = 0xFFFFFFFEu; CHECK(rede_peer_aceita(&p, &m, 0));
+    m.seq = 1; CHECK(rede_peer_aceita(&p, &m, 0));
+    /* flood: no máximo REDE_MSG_POR_S de uma vez, depois só o que o tempo repõe */
+    rede_peer_init(&p);
+    int ok = 0;
+    for (unsigned i = 1; i <= 200; i++) { m.seq = i; ok += rede_peer_aceita(&p, &m, 5000); }
+    CHECK(ok == REDE_MSG_POR_S);
+    m.seq = 1000; CHECK(!rede_peer_aceita(&p, &m, 5000));
+    m.seq = 1001; CHECK(rede_peer_aceita(&p, &m, 5000 + 40)); /* 40 ms repõem ~1 ficha */
+    /* descartada por taxa não adianta o seq */
+    rede_peer_init(&p);
+    for (unsigned i = 1; i <= REDE_MSG_POR_S + 10; i++) { m.seq = i; rede_peer_aceita(&p, &m, 0); }
+    m.seq = REDE_MSG_POR_S + 1; CHECK(rede_peer_aceita(&p, &m, 1000));
+}
+
+static void test_rede_acao_do_estado(void) {
+    CHECK(rede_acao_do_estado(E_TRABALHANDO) == RA_PARADO); /* revelaria o Claude em uso */
+    CHECK(rede_acao_do_estado(E_OUVINDO) == RA_PARADO);     /* revelaria a música */
+    CHECK(rede_acao_do_estado(E_PEGO) == RA_PEGO && rede_acao_do_estado(E_CAINDO) == RA_NO_AR);
+    CHECK(rede_acao_do_estado(E_ANDANDO) == RA_ANDANDO && rede_acao_do_estado(E_DORMINDO) == RA_DORMINDO);
+    for (int e = E_PARADO; e <= E_SALTO; e++) CHECK(rede_acao_do_estado((Estado)e) != RA_DANCANDO); /* dançar não sai por padrão */
+}
+
+static void test_rede_convite(void) {
+    RedeConvite c;
+    const char *sala = "0123456789abcdef0123456789abcdef", *seg = "fedcba9876543210fedcba9876543210";
+    char u[400];
+#define U(fmt, ...) snprintf(u, sizeof u, fmt, __VA_ARGS__)
+    U("ws://127.0.0.1:8080/?sala=%s#%s", sala, seg);
+    CHECK(rede_convite_ler(u, &c) && !c.seguro && c.porta == 8080 && strcmp(c.host, "127.0.0.1") == 0 && strcmp(c.sala, sala) == 0);
+    CHECK(strcmp(c.segredo, seg) == 0 && c.chave[0] == 0xfe && c.chave[1] == 0xdc && c.chave[15] == 0x10);
+    U("  wss://relay.exemplo.com/?sala=%s#%s\r\n", sala, seg);
+    CHECK(rede_convite_ler(u, &c) && c.seguro && c.porta == 443 && strcmp(c.host, "relay.exemplo.com") == 0);
+    U("wss://a-b.c:65535/?sala=%s#%s", sala, seg);
+    CHECK(rede_convite_ler(u, &c) && c.porta == 65535);
+    U("ws://localhost/?sala=%s#%s", sala, seg);
+    CHECK(rede_convite_ler(u, &c) && c.porta == 80);
+
+    /* tudo que foge do formato é recusado */
+    U("ws://relay.exemplo.com/?sala=%s#%s", sala, seg);   CHECK(!rede_convite_ler(u, &c)); /* sem TLS fora da máquina */
+    U("ws://192.168.0.15:8080/?sala=%s#%s", sala, seg);   CHECK(rede_convite_ler(u, &c) && c.porta == 8080);
+    U("ws://10.1.2.3/?sala=%s#%s", sala, seg);            CHECK(rede_convite_ler(u, &c));
+    U("ws://172.16.0.1/?sala=%s#%s", sala, seg);          CHECK(rede_convite_ler(u, &c));
+    U("ws://172.31.255.254/?sala=%s#%s", sala, seg);      CHECK(rede_convite_ler(u, &c));
+    U("ws://172.32.0.1/?sala=%s#%s", sala, seg);          CHECK(!rede_convite_ler(u, &c));
+    U("ws://172.15.0.1/?sala=%s#%s", sala, seg);          CHECK(!rede_convite_ler(u, &c));
+    U("ws://8.8.8.8/?sala=%s#%s", sala, seg);             CHECK(!rede_convite_ler(u, &c));
+    U("ws://192.168.0.1.evil.com/?sala=%s#%s", sala, seg); CHECK(!rede_convite_ler(u, &c));
+    U("ws://192.168.0/?sala=%s#%s", sala, seg);           CHECK(!rede_convite_ler(u, &c));
+    U("ws://192.168.0.256/?sala=%s#%s", sala, seg);       CHECK(!rede_convite_ler(u, &c));
+    U("ws://192.168.01.1/?sala=%s#%s", sala, seg);        CHECK(!rede_convite_ler(u, &c));
+    U("http://127.0.0.1/?sala=%s#%s", sala, seg);          CHECK(!rede_convite_ler(u, &c));
+    U("wss://host:0/?sala=%s#%s", sala, seg);              CHECK(!rede_convite_ler(u, &c));
+    U("wss://host:65536/?sala=%s#%s", sala, seg);          CHECK(!rede_convite_ler(u, &c));
+    U("wss://host:/?sala=%s#%s", sala, seg);               CHECK(!rede_convite_ler(u, &c));
+    U("wss://host:123456/?sala=%s#%s", sala, seg);         CHECK(!rede_convite_ler(u, &c));
+    U("wss://user@host/?sala=%s#%s", sala, seg);           CHECK(!rede_convite_ler(u, &c));
+    U("wss://ho st/?sala=%s#%s", sala, seg);               CHECK(!rede_convite_ler(u, &c));
+    U("wss://-host/?sala=%s#%s", sala, seg);               CHECK(!rede_convite_ler(u, &c));
+    U("wss:///?sala=%s#%s", sala, seg);                    CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/outra?sala=%s#%s", sala, seg);           CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%sXX#%s", sala, seg);              CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%.31s#%s", sala, seg);             CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%s", sala);                        CHECK(!rede_convite_ler(u, &c)); /* sem segredo */
+    U("wss://host/?sala=%s#", sala);                       CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%s#%.31s", sala, seg);             CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%s#%sab", sala, seg);              CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%s?%s", sala, seg);                CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=%s#FEDCBA9876543210FEDCBA9876543210", sala); CHECK(!rede_convite_ler(u, &c)); /* minúsculo só */
+    U("wss://host/?sala=%s#fedcba987654321gfedcba9876543210", sala); CHECK(!rede_convite_ler(u, &c));
+    U("wss://host/?sala=0123456789ABCDEF0123456789ABCDEF#%s", seg);  CHECK(!rede_convite_ler(u, &c));
+#undef U
+    CHECK(!rede_convite_ler("", &c) && !rede_convite_ler("   ", &c) && !rede_convite_ler(NULL, &c));
+    char longo[500]; memset(longo, 'a', sizeof longo - 1); longo[sizeof longo - 1] = 0;
+    CHECK(!rede_convite_ler(longo, &c));
+
+    unsigned char rs[16], rg[16]; for (int i = 0; i < 16; i++) { rs[i] = (unsigned char)(i * 17); rg[i] = (unsigned char)(255 - i * 17); }
+    char out[200];
+    CHECK(rede_convite_montar("ws://127.0.0.1:8080", rs, rg, out, sizeof out));
+    CHECK(rede_convite_ler(out, &c) && strcmp(c.sala, "00112233445566778899aabbccddeeff") == 0 && strcmp(c.segredo, "ffeeddccbbaa99887766554433221100") == 0);
+    CHECK(rede_convite_montar("wss://relay.exemplo.com/", rs, rg, out, sizeof out)); /* barra final sobra */
+    CHECK(!rede_convite_montar("ws://relay.exemplo.com", rs, rg, out, sizeof out));
+    CHECK(!rede_convite_montar("lixo", rs, rg, out, sizeof out));
+    CHECK(!rede_convite_montar("ws://127.0.0.1:8080", rs, rg, out, 20)); /* buffer curto */
+}
+
+static void test_rede_hmac(void) {
+    unsigned char o[32];
+    static const char *hex = "0123456789abcdef";
+    char h[65];
+#define HEX() for (int i = 0; i < 32; i++) { h[2 * i] = hex[o[i] >> 4]; h[2 * i + 1] = hex[o[i] & 15]; } h[64] = 0
+    /* RFC 4231, casos 1 e 2 */
+    unsigned char k1[20]; memset(k1, 0x0b, sizeof k1);
+    rede_hmac_sha256(k1, sizeof k1, (const unsigned char *)"Hi There", 8, o); HEX();
+    CHECK(strcmp(h, "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7") == 0);
+    rede_hmac_sha256((const unsigned char *)"Jefe", 4, (const unsigned char *)"what do ya want for nothing?", 28, o); HEX();
+    CHECK(strcmp(h, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843") == 0);
+    /* RFC 4231, caso 6: chave maior que o bloco (131 bytes) */
+    unsigned char k6[131]; memset(k6, 0xaa, sizeof k6);
+    rede_hmac_sha256(k6, sizeof k6, (const unsigned char *)"Test Using Larger Than Block-Size Key - Hash Key First", 54, o); HEX();
+    CHECK(strcmp(h, "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54") == 0);
+    /* dados longos o bastante pra o preenchimento do SHA virar dois blocos */
+    unsigned char dados[100]; for (int i = 0; i < 100; i++) dados[i] = (unsigned char)i;
+    unsigned char a[32], b[32];
+    rede_hmac_sha256(k1, sizeof k1, dados, 100, a);
+    rede_hmac_sha256(k1, sizeof k1, dados, 100, b);
+    CHECK(memcmp(a, b, 32) == 0);
+    dados[99] ^= 1; rede_hmac_sha256(k1, sizeof k1, dados, 100, b);
+    CHECK(memcmp(a, b, 32) != 0);
+#undef HEX
+}
+
+static void test_rede_selo(void) {
+    RedeConvite c, outra, sala2;
+    const char *sala = "0123456789abcdef0123456789abcdef", *seg = "fedcba9876543210fedcba9876543210", *seg2 = "00000000000000000000000000000001";
+    char u[400];
+    snprintf(u, sizeof u, "ws://127.0.0.1:8080/?sala=%s#%s", sala, seg);  CHECK(rede_convite_ler(u, &c));
+    snprintf(u, sizeof u, "ws://127.0.0.1:8080/?sala=%s#%s", sala, seg2); CHECK(rede_convite_ler(u, &outra));
+    snprintf(u, sizeof u, "ws://127.0.0.1:8080/?sala=%s#%s", "ffffffffffffffffffffffffffffffff", seg); CHECK(rede_convite_ler(u, &sala2));
+
+    unsigned char msg[REDE_TAM_MSG], p[REDE_TAM_PACOTE], d[REDE_TAM_MSG];
+    RedeMsg m = msg_ok();
+    CHECK(rede_codificar(&m, msg));
+    rede_selar(&c, msg, p);
+    CHECK(memcmp(p, msg, REDE_TAM_MSG) == 0);
+    CHECK(rede_abrir(&c, p, sizeof p, d) && memcmp(d, msg, REDE_TAM_MSG) == 0);
+    CHECK(!rede_abrir(&outra, p, sizeof p, d));  /* segredo de outro convite: o relay não tem o segredo */
+    CHECK(!rede_abrir(&sala2, p, sizeof p, d));  /* mesma chave, outra sala */
+    CHECK(!rede_abrir(&c, p, sizeof p - 1, d) && !rede_abrir(&c, p, sizeof p + 1, d) && !rede_abrir(&c, NULL, sizeof p, d));
+    /* qualquer bit trocado, na mensagem ou no selo, derruba */
+    int todos = 1;
+    for (int i = 0; i < REDE_TAM_PACOTE * 8; i++) {
+        unsigned char q[REDE_TAM_PACOTE];
+        memcpy(q, p, sizeof q);
+        q[i / 8] ^= (unsigned char)(1 << (i % 8));
+        if (rede_abrir(&c, q, sizeof q, d)) todos = 0;
+    }
+    CHECK(todos);
+}
+
+static void test_rede_vel_bola(void) {
+    CHECK(rede_vel_codificar(0, 40) == 0 && rede_vel_codificar(10, 0) == 0);
+    CHECK(rede_vel_codificar(10, 40) == 4 && rede_vel_codificar(-10, 40) == -4);        /* 10 px com bola de 40 */
+    CHECK(rede_vel_codificar(10, 40) == rede_vel_codificar(20, 80));                     /* mesma velocidade relativa */
+    CHECK(rede_vel_codificar(1000, 40) == REDE_V_MAX && rede_vel_codificar(-1000, 40) == -REDE_V_MAX);
+    for (int v = -25; v <= 25; v++) {
+        float volta = rede_vel_decodificar(rede_vel_codificar((float)v, 40), 40);
+        CHECK(volta - v <= 1.3f && v - volta <= 1.3f);                                   /* erro de meia unidade (d/32) */
+    }
+}
+
+static int voar_bomba(Bomba *b, int alvo_x, int *acertou) {
+    *acertou = 0;
+    while (bomba_tick(b)) if (bomba_acertou(b, alvo_x, BOMBA_REL)) *acertou = 1;
+    if (bomba_acertou(b, alvo_x, BOMBA_REL)) *acertou = 1;
+    return (int)b->x;
+}
+
+static void test_bombinha(void) {
+    int vx, vy;
+    CHECK(!bomba_mira(10, -10, &vx, &vy));                                  /* arrasto curto cancela */
+    CHECK(bomba_mira(125, -150, &vx, &vy) && vx == 25 && vy == -30);
+    CHECK(bomba_mira(5000, -5000, &vx, &vy) && vx == REDE_V_MAX && vy == -REDE_V_MAX); /* teto */
+
+    /* mesma entrada, mesma trajetória: é o que permite os dois PCs concordarem só com o tiro */
+    Bomba a, b;
+    int ac;
+    bomba_iniciar(&a, 1500, BOMBA_REL, 25, -30, 4);
+    bomba_iniciar(&b, 1500, BOMBA_REL, 25, -30, 4);
+    int xa = voar_bomba(&a, 99999, &ac), xb = voar_bomba(&b, 99999, &ac);
+    CHECK(xa == xb && a.ticks == b.ticks && a.fim == 1 && xa > 3000 && xa < 9500);
+
+    /* vento empurra pro lado dele */
+    bomba_iniciar(&a, 1500, BOMBA_REL, 25, -30, 10); xa = voar_bomba(&a, 99999, &ac);
+    bomba_iniciar(&b, 1500, BOMBA_REL, 25, -30, -10); xb = voar_bomba(&b, 99999, &ac);
+    CHECK(xa > xb + 500);
+
+    /* acerta quem está onde ela cai; erra quem está longe */
+    bomba_iniciar(&a, 1500, BOMBA_REL, 25, -30, 0);
+    int pouso = voar_bomba(&a, 99999, &ac);
+    bomba_iniciar(&a, 1500, BOMBA_REL, 25, -30, 0); voar_bomba(&a, pouso, &ac); CHECK(ac);
+    bomba_iniciar(&a, 1500, BOMBA_REL, 25, -30, 0); voar_bomba(&a, pouso + 3000, &ac); CHECK(!ac);
+    bomba_iniciar(&a, 1500, BOMBA_REL, 25, -30, 0); voar_bomba(&a, pouso - 3000, &ac); CHECK(!ac);
+
+    /* sai pela lateral e para; nunca voa pra sempre */
+    bomba_iniciar(&a, 9000, BOMBA_REL, 64, -64, 10); voar_bomba(&a, 5000, &ac);
+    CHECK(a.fim != 0 && a.ticks < 300);
+    bomba_iniciar(&a, 5000, BOMBA_REL, 0, -64, 0); voar_bomba(&a, 5000, &ac); CHECK(a.fim == 1); /* pra cima: cai de volta */
+    bomba_iniciar(&a, 5000, BOMBA_REL, 0, 0, 99); CHECK(a.vento == BOMBA_VENTO_MAX);        /* vento fora do limite é cortado */
+    rnd_fixo(0); CHECK(bomba_vento_sortear(rnd_seq) == -BOMBA_VENTO_MAX);
+    rnd_fixo(20); CHECK(bomba_vento_sortear(rnd_seq) == BOMBA_VENTO_MAX);
+
+    /* robô sem erro cai em cima do alvo, com e sem vento, pros dois lados */
+    int casos[][3] = { { 1500, 6000, 0 }, { 8500, 3000, 0 }, { 2000, 8000, 7 }, { 7000, 2500, -8 }, { 5000, 8500, 10 }, { 4000, 1500, -10 } };
+    for (size_t i = 0; i < sizeof casos / sizeof *casos; i++) {
+        int bx, by, ac2;
+        rnd_fixo(0);
+        bot_mirar(casos[i][0], casos[i][1], casos[i][2], 0, rnd_seq, &bx, &by);
+        bomba_iniciar(&a, casos[i][0], BOMBA_REL, bx, by, casos[i][2]);
+        voar_bomba(&a, casos[i][1], &ac2);
+        CHECK(ac2);
+    }
+    /* com erro a mira varia, mas fica dentro da faixa */
+    int menor = 99, maior = -99;
+    for (unsigned v = 0; v < 7; v++) {
+        int bx, by;
+        rnd_fixo(v);
+        bot_mirar(1500, 6000, 0, 3, rnd_seq, &bx, &by);
+        if (bx < menor) menor = bx;
+        if (bx > maior) maior = bx;
+        CHECK(bx >= -REDE_V_MAX && bx <= REDE_V_MAX && by == -24);
+    }
+    CHECK(maior - menor == 6);
+
+    /* turnos */
+    Jogo j;
+    memset(&j, 0, sizeof j);
+    CHECK(!jogo_posso_atirar(&j, 0) && !jogo_aceita_tiro(&j, 0, 0)); /* desligado: nada entra nem sai */
+    jogo_iniciar(&j);
+    CHECK(jogo_posso_atirar(&j, 1000));
+    jogo_atirei(&j, 1000);
+    CHECK(!jogo_posso_atirar(&j, 1500));                              /* espera o colega */
+    CHECK(jogo_posso_atirar(&j, 1000 + JOGO_ESPERA_MS));              /* ele sumiu: libera */
+    CHECK(jogo_aceita_tiro(&j, 1, 2000) && jogo_posso_atirar(&j, 2000));
+    CHECK(!jogo_aceita_tiro(&j, 1, 9000));                            /* o mesmo colega não atira duas vezes seguidas */
+    CHECK(jogo_aceita_tiro(&j, 2, 2100));                             /* outro colega pode */
+    CHECK(jogo_aceita_tiro(&j, 1, 20000 - 0) == 0);                   /* ainda não é a vez dele de novo */
+    jogo_atirei(&j, 20000);
+    CHECK(jogo_aceita_tiro(&j, 1, 20100) == 1);                       /* 18 s depois do último dele: ok */
+    jogo_atirei(&j, 20200);
+    CHECK(!jogo_aceita_tiro(&j, 1, 20300));                           /* rajada: abaixo do intervalo mínimo */
+    CHECK(jogo_aceita_tiro(&j, 1, 20100 + JOGO_MIN_ENTRE_TIROS_MS + 1));
+    CHECK(!jogo_aceita_tiro(&j, -1, 99999) && !jogo_aceita_tiro(&j, REDE_MAX_PEERS, 99999));
+    jogo_colega_mudou(&j, 1);                                         /* saiu e voltou: vale de novo na hora */
+    CHECK(jogo_aceita_tiro(&j, 1, 20100 + JOGO_MIN_ENTRE_TIROS_MS + 2));
+    jogo_colega_mudou(&j, -1); jogo_colega_mudou(&j, 99);             /* slot ruim não faz nada */
+
+    /* mensagem de tiro no formato da rede */
+    RedeMsg m = { .tipo = REDE_TIRO, .slot = 1, .bicho = 0, .acao = 20, .x_rel = 3000, .y_rel = 10000, .vx = 25, .vy = -30, .seq = 5, .ts_ms = 7 }, r;
+    unsigned char buf[REDE_TAM_MSG];
+    CHECK(rede_codificar(&m, buf) && rede_decodificar(buf, sizeof buf, 9, &r) && r.tipo == REDE_TIRO && r.acao == 20 && r.vx == 25 && r.vy == -30);
+    m.acao = REDE_ACAO_TIRO_N; CHECK(!rede_codificar(&m, buf));        /* vento fora da faixa */
+    m.tipo = REDE_ESTADO; m.acao = RA_N; CHECK(!rede_codificar(&m, buf)); /* a regra larga é só do tiro */
+}
+
+static void hex20(const unsigned char *h, char out[41]) {
+    for (int i = 0; i < 20; i++) sprintf(out + 2 * i, "%02x", h[i]);
+}
+
+static void test_ws_embutido(void) {
+    unsigned char h[20];
+    char hx[41];
+    rede_sha1((const unsigned char *)"", 0, h); hex20(h, hx);
+    CHECK(strcmp(hx, "da39a3ee5e6b4b0d3255bfef95601890afd80709") == 0);
+    rede_sha1((const unsigned char *)"abc", 3, h); hex20(h, hx);
+    CHECK(strcmp(hx, "a9993e364706816aba3e25717850c26c9cd0d89d") == 0);
+    const char *longo = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"; /* vetor do FIPS 180: 56 bytes */
+    rede_sha1((const unsigned char *)longo, strlen(longo), h); hex20(h, hx);
+    CHECK(strcmp(hx, "84983e441c3bd26ebaae4aa1f95129e5e54670f1") == 0);
+    unsigned char a64[64]; memset(a64, 'a', 64);
+    rede_sha1(a64, 56, h); hex20(h, hx); /* 56: pad precisa de dois blocos */
+    CHECK(strcmp(hx, "c2db330f6083854c99d4b5bfb6e8f29f201be699") == 0);
+
+    char ac[29];
+    rede_ws_aceite("dGhlIHNhbXBsZSBub25jZQ==", ac);
+    CHECK(strcmp(ac, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") == 0);
+
+    const char *sala = "0123456789abcdef0123456789abcdef";
+    char req[600], chave[25];
+    const char *bom = "GET /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nHost: 192.168.0.2:50000\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+    CHECK(rede_ws_pedido(bom, strlen(bom), sala, chave) && strcmp(chave, "dGhlIHNhbXBsZSBub25jZQ==") == 0);
+    snprintf(req, sizeof req, "%s", bom);
+    CHECK(!rede_ws_pedido(req, strlen(req), "ffffffffffffffffffffffffffffffff", chave));            /* outra sala */
+    const char *ruins[] = {
+        "GET /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n", /* sem versão */
+        "GET /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\r\n",                 /* sem chave */
+        "GET /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n", /* sem upgrade */
+        "GET /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: curta\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        "GET /x?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        "POST /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        "GET /?sala=0123456789abcdef0123456789abcdef HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 8\r\n\r\n",
+        "", "GET", "\r\n\r\n",
+    };
+    for (size_t i = 0; i < sizeof ruins / sizeof *ruins; i++) CHECK(!rede_ws_pedido(ruins[i], strlen(ruins[i]), sala, chave));
+    CHECK(!rede_ws_pedido(bom, 10, sala, chave));                                                    /* cortado */
+
+    /* quadros do cliente */
+    RedeWsQuadro q;
+    unsigned char f[6 + 38] = { 0x82, 0x80 | 38, 1, 2, 3, 4 };
+    CHECK(rede_ws_cabecalho(f, 1, &q) == 0 && rede_ws_cabecalho(f, 5, &q) == 0);
+    CHECK(rede_ws_cabecalho(f, sizeof f, &q) == 6 && q.op == REDE_WS_BIN && q.len == 38 && q.mascara[3] == 4);
+    f[0] = 0x02; CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1);   /* fragmento */
+    f[0] = 0xC2; CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1);   /* RSV1 */
+    f[0] = 0x81; CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1);   /* texto */
+    f[0] = 0x82; f[1] = 38;   CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1); /* sem máscara */
+    f[1] = 0x80 | 126;        CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1); /* tamanho estendido */
+    f[1] = 0x80 | 127;        CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1);
+    f[0] = 0x88; f[1] = 0x80; CHECK(rede_ws_cabecalho(f, sizeof f, &q) == 6 && q.op == REDE_WS_FECHAR && q.len == 0);
+    f[0] = 0x89;              CHECK(rede_ws_cabecalho(f, sizeof f, &q) == 6 && q.op == REDE_WS_PING);
+    f[0] = 0x83;              CHECK(rede_ws_cabecalho(f, sizeof f, &q) == -1); /* op reservado */
+
+    unsigned char dados[5] = { 'o', 'l', 'a', '!', 'x' }, m[4] = { 9, 8, 7, 6 };
+    rede_ws_desmascarar(dados, 5, m); rede_ws_desmascarar(dados, 5, m);
+    CHECK(memcmp(dados, "ola!x", 5) == 0);
+    unsigned char o[130];
+    CHECK(rede_ws_quadro_servidor(REDE_WS_BIN, dados, 5, o) == 7 && o[0] == 0x82 && o[1] == 5 && memcmp(o + 2, "ola!x", 5) == 0);
+    CHECK(rede_ws_quadro_servidor(REDE_WS_PONG, NULL, 0, o) == 2 && o[0] == 0x8A && o[1] == 0);
+
+    CHECK(rede_ip_privado(0xC0A86415u) && rede_ip_privado(0x0A000001u) && rede_ip_privado(0xAC100001u) && rede_ip_privado(0xAC1FFFFFu) && rede_ip_privado(0x7F000001u));
+    CHECK(!rede_ip_privado(0xAC200001u) && !rede_ip_privado(0xAC0FFFFFu) && !rede_ip_privado(0x08080808u) && !rede_ip_privado(0xC0A70001u) && !rede_ip_privado(0));
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -6022,6 +6571,9 @@ int main(void) {
     test_soltar_fora();
     test_cai_se_chao_some();
     test_andar_borda();
+    test_visita_ao_amigo();
+    test_ws_embutido();
+    test_bombinha();
     test_superficie_varias_telas();
     test_andar_ate_tela_mais_alta_vira_parede();
     test_andar_pra_tela_mais_baixa_cai();
@@ -6032,6 +6584,7 @@ int main(void) {
     test_escala_parede();
     test_escalar_para_no_topo();
     test_escalar_cansa_e_cai_pra_longe();
+    test_pensar_aviso();
     test_clique_escalando_solta();
     test_nao_dorme_na_parede();
     test_detector_ignora_som_curto();
@@ -6083,6 +6636,9 @@ int main(void) {
     test_clique();
     test_trabalhando();
     test_plat_usuario();
+    test_versao();
+    test_tabua_prende_o_pet();
+    test_puxao_rapido_derruba();
     test_plat_usuario_vira_chao();
     test_plat_usuario_leva_o_pet();
     test_cacos_quebrar();
@@ -6183,6 +6739,16 @@ int main(void) {
     test_martelo_fuzz();
     test_martelo_sem_vazar();
     test_martelo_brilho();
+    test_sessao_claude();
+    test_rede_codec();
+    test_rede_rejeita();
+    test_rede_fuzz();
+    test_rede_peer();
+    test_rede_convite();
+    test_rede_acao_do_estado();
+    test_rede_hmac();
+    test_rede_selo();
+    test_rede_vel_bola();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

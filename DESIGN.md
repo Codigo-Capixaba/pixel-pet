@@ -43,7 +43,9 @@ leve possível em RAM e CPU**.
   15,625 ms, 33 vira 46,875 e os 3 a 10 s viram 4,2 a 14 s (o simulador mede os dois).
 - **Plataformas do usuário:** "Criar plataforma" no menu; até 4 em slots fixos (`PlatUsuario`), a
   mais antiga é trocada. Mesma janela e sprite das tábuas da escada, mas arrastar move (com o pet junto
-  se ele estiver em cima) e só o clique quebra. Topo fica ao menos uma altura do pet abaixo do topo
+  se ele estiver em cima; acima de `PUXAO_RAPIDO` larguras do pet por tick, de lado ou pra baixo,
+  ele fica e cai) e só o clique quebra. Em cima de uma (`pet_ver_tabua`, antes de cada tick e
+  decisão) ele vira na ponta em vez de cair ou escalar, e a escada não é sorteada. Topo fica ao menos uma altura do pet abaixo do topo
   da tela. Somem ao mudar o tamanho. Spec:
   [docs/superpowers/specs/2026-12-04-plataforma-manual-design.md](docs/superpowers/specs/2026-12-04-plataforma-manual-design.md).
 - **Tábua quebrando:** só no clique (dele ou da escada), a tábua vira 5 pedaços (`Cacos`, pool de 25),
@@ -69,14 +71,15 @@ leve possível em RAM e CPU**.
   (P/M/G), Bichinho, Reagir ao Claude Code (liga/desliga) e Fechar. Config salva em
   `%LOCALAPPDATA%\pixel-pet\config.ini`.
 - **Bichinhos:** submenu "Bichinho" troca o personagem (original + gato, sapo, fantasminha,
-  pinguim, robozinho, gotinha, Chico, basquete, Dr. Domm); muda o visual e, por bicho, a ação de
+  pinguim, robozinho, gotinha, Chico, Gemini, gatinho laranja, basquete, Dr. Domm); muda o visual e, por bicho, a ação de
   digitação (`acao`: cesta, o padrão, ou raio), o balão do clique (`pensando`, NULL =
   "Cerebrando…") e os bordões. Novos bichos entram sempre no fim da tabela, para o índice salvo no
   `config.ini` continuar valendo. Os novos saem de `tools/gerar_bichos.mjs`,
   que monta as 49 poses de cada um a partir de um desenho base com as mesmas regras do original
   (piscar, pés alternados ou onda, sentar, amassar, costas, fone, notebook); gato, sapo, pinguim
   e Chico têm andar de lado e escalada de costas desenhados à mão no próprio gerador; a bola de
-  basquete (sem pé, com braços) anda quicando e acena, escala e dá o tapa no lugar do chute com os braços. Ele escreve
+  basquete (sem pé, com braços) anda quicando e acena, escala e dá o tapa no lugar do chute com os braços. O gatinho
+  laranja reaproveita o desenho do gato com outra paleta e listras de malhado (letra `T`). O gerador escreve
   `src/bichos.h` (commitado; o build não roda Node). Cada bicho tem paleta própria; fone e notebook
   usam a `PALETA` global, por isso `P/p/G/g` são reservadas. Spec:
   [docs/superpowers/specs/2026-12-04-bichinhos-design.md](docs/superpowers/specs/2026-12-04-bichinhos-design.md).
@@ -174,7 +177,7 @@ leve possível em RAM e CPU**.
     investida começa e destruída (com DIB, DC e grades) no contato, em qualquer aborto ou pela rede;
     só vai pra tela quando o desenho troca e só apaga as colunas que tinham raio. Sem memória pra
     ela, a investida segue sem os raios do céu.
-  - **Lutar agora** (menu da bandeja; `IDM_LUTAR` = 117, que também funciona como `WM_COMMAND` na
+  - **Lutar agora** (menu da bandeja; `IDM_LUTAR` = 124, que também funciona como `WM_COMMAND` na
     janela principal): só pro bicho com `acao` raio; cinza desligado ou com o raio ou a luta em cena
     (`pet_pode_lutar_agora`: fora do `E_ARREMESSO`, que inclui o ciclo da digitação). O
     `pet_lutar_agora` marca `luta_pedida`: no chão (ou dormindo, que acorda) a cena começa já, com
@@ -207,7 +210,7 @@ leve possível em RAM e CPU**.
   `test_digitar_so_raio` (na lógica do `pet.c`) e `test_digitar_sem_luta_sim` (no simulador) digitam várias
   sessões em um e dois monitores e conferem que só sai raio e que a janela da luta nunca abre.
 - **Chegada em Wakanda (`RAIO_WAKANDA`, só sob demanda):** só pelo item **Chegada em Wakanda** do menu
-  (`IDM_WAKANDA` = 118, que também funciona como `WM_COMMAND` na janela principal); digitar nunca a
+  (`IDM_WAKANDA` = 125, que também funciona como `WM_COMMAND` na janela principal); digitar nunca a
   dispara. O pedido é o mesmo do Lutar agora (`pedir_cena` marca `luta_pedida` = `CENA_WAKANDA`, e
   `raio.cena` diz ao `raio_inicio` qual cena tentar): no chão começa já, voando desce e começa ao
   pousar, dormindo acorda; sem lugar pra ela, o raio comum; sem lugar nem pro raio, nada. As duas
@@ -248,7 +251,7 @@ leve possível em RAM e CPU**.
   de 352x256 px, nenhuma troca grande. Encerram a cena os mesmos eventos da luta: clique, arrastar,
   Desligar, trocar de bicho, mudança de tela, dormir, o Domm sair do lugar e o chão sumir.
 - **Cena do martelo (`RAIO_MARTELO`, só sob demanda):** só pelo item **Cena do martelo** do menu
-  (`IDM_MARTELO` = 119, que também funciona como `WM_COMMAND` na janela principal); digitar nunca a
+  (`IDM_MARTELO` = 126, que também funciona como `WM_COMMAND` na janela principal); digitar nunca a
   dispara. O mesmo pedido das outras duas (`pedir_cena` com `CENA_MARTELO`; `pet_pode_martelo` é o
   `pet_pode_lutar_agora`): no chão começa já, voando desce e começa ao pousar, dormindo acorda; sem
   lugar pra ela, o raio comum; sem lugar nem pro raio, nada. Raio, luta, Wakanda e martelo usam o
@@ -290,6 +293,13 @@ leve possível em RAM e CPU**.
   `pixel-pet-martelo` na busca de órfãs; o limite chama `martelo_abortar` e `soltar_martelo`.
   Clarão medido no simulador na tela inteira composta: maior fração 18,8% de uma janela de 352x256 px,
   nenhuma troca grande; o feixe sem branco puro. Encerram a cena os mesmos eventos da luta.
+- **Atualização automática (silenciosa):** o build grava a tag (`-Versao`, padrão `dev`); só exe
+  com `vA.B.C` confere `releases/latest` numa thread (1 min após abrir, depois a cada 24 h). Versão
+  maior → baixa `pixel-pet.exe.sha256` e o exe, exige `MZ` e hash igual, grava `pixel-pet.exe.new`.
+  No tick lento, com o pet parado/sentado/dormindo e sem arrasto: renomeia o exe em uso pra `.old`
+  (Windows deixa renomear, não sobrescrever), põe o novo no lugar, solta o mutex, abre o novo e
+  fecha; falhou ao abrir → desfaz. O `.old` é apagado pela thread da próxima execução.
+  Release sem `.sha256` nunca é instalada.
 - Fora dos pixels do bicho, o clique passa para as janelas de trás.
 
 ## Abordagens consideradas
@@ -309,12 +319,16 @@ leve possível em RAM e CPU**.
   (`Shell_NotifyIcon`) gerado do sprite em runtime; o ícone do exe sai do mesmo sprite
   (`tools/gerar_icone.c` gera o `.ico` no build).
 - Uma instância só (mutex nomeado).
-- Sinal "Claude trabalhando": hooks do Claude Code chamam o próprio exe (`pixel-pet.exe --hook
-  start|stop`, ~10 ms). `UserPromptSubmit` e `PreToolUse` criam/renovam
-  `%LOCALAPPDATA%\pixel-pet\ativo\<session_id>`; `Stop` e `SessionEnd` apagam. O pet vigia a pasta
-  com `FindFirstChangeNotification` (sem polling) e ignora arquivo parado há mais de 15 min (sessão
-  interrompida com Esc). O arquivo guarda o PID do `claude.exe` dono da sessão: se o processo
-  morreu (chat fechado no meio do turno), o pet apaga o arquivo na hora.
+- Sinal "Claude trabalhando", sem configuração: o Claude Code grava `status` (`busy`/`idle`), `pid`
+  e `procStart` em `~/.claude/sessions/<pid>.json` (ou `$CLAUDE_CONFIG_DIR/sessions`). O pet vigia a
+  pasta com `FindFirstChangeNotification` e conta sessões `busy` cujo processo existe com o mesmo
+  horário de início (pid reciclado não passa). Parser puro em `sessao_claude_ler` (`pet.c`),
+  testado. Formato não documentado: por isso o hook continua como segunda via.
+- Hooks (Claude Code e Codex): chamam o próprio exe (`pixel-pet.exe --hook start|stop`, ~10 ms).
+  `UserPromptSubmit` e `PreToolUse` criam/renovam `%LOCALAPPDATA%\pixel-pet\ativo\<session_id>`;
+  `Stop` e `SessionEnd` apagam. Arquivo parado há mais de 15 min expira. O arquivo guarda o PID do
+  `claude.exe`/`codex.exe` dono da sessão: se o processo morreu, o pet apaga o arquivo na hora. Se
+  o registro de sessões do Claude existe pra esse PID, ele manda no hook (Esc não roda `Stop`).
 
 ## Fora de escopo
 Som, vários bichos, integração com notificações (fora o sinal de trabalho do Claude Code),

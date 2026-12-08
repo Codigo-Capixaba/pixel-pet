@@ -4,3 +4,4 @@ zig-cache/
 *.pdb
 *.obj
 src/pet.ico
+servidor/node_modules/

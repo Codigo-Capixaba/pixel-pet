@@ -1,0 +1,16 @@
+{
+  "name": "pixel-pet-relay",
+  "version": "0.1.0",
+  "description": "Relay das salas de pets (docs/rede.md): repassa mensagens de tamanho fixo e não guarda nada",
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node relay.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
