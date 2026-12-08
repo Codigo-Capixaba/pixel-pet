@@ -10,7 +10,12 @@ notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca
 Todas as poses, com e sem fone, a bola e a plataforma: [docs/variantes.png](docs/variantes.png).
 
 Além do original, dá pra trocar o bicho pelo menu **Bichinho**: gato, sapo, fantasminha, pinguim,
-robozinho, gotinha, o Chico (cachorro salsicha) e a bola de basquete (de gorro de Natal). Todos fazem as mesmas coisas; as poses de cada um:
+robozinho, gotinha, o Chico (cachorro salsicha), a bola de basquete (de gorro de Natal) e o
+**Dr. Domm**, um vilão caricato de máscara de metal, capuz e capa verde, que fala de si mesmo na
+terceira pessoa. Todos fazem as mesmas coisas (o Dr. Domm voa parede acima em vez de escalar, voa
+em vez de subir a escada de tábuas, enquanto você digita dispara o Raio Domm no lugar da cesta e,
+pelo menu, luta contra o Tór, recebe a Chegada em Wakanda ou assiste à Cena do martelo); as poses de
+cada um:
 [gato](docs/variantes-gato.png), [sapo](docs/variantes-sapo.png),
 [fantasminha](docs/variantes-fantasminha.png), [pinguim](docs/variantes-pinguim.png),
 [robozinho](docs/variantes-robozinho.png), [gotinha](docs/variantes-gotinha.png),
@@ -29,7 +34,8 @@ robozinho, gotinha, o Chico (cachorro salsicha) e a bola de basquete (de gorro d
 - **Clique:** sorteia uma animação: pensando (estrelinha girando e balão "Cerebrando…"), pulinho
   ou aceno.
 - **Arrastar e arremessar:** pega pelo mouse; ao soltar ele voa na direção e na velocidade do
-  movimento, quica nas bordas e pousa.
+  movimento, quica nas bordas e pousa. O Dr. Domm não cai: fica voando um tempo antes de pousar (veja
+  o voo dele, abaixo).
 - **Escala parede:** quase sempre (80%), ao chegar na borda da tela, sobe por ela, fica pendurado no topo e
   depois se solta.
 - **Várias telas:** anda e é arremessado entre monitores; cada tela tem o seu chão.
@@ -42,6 +48,58 @@ robozinho, gotinha, o Chico (cachorro salsicha) e a bola de basquete (de gorro d
   estiver trabalhando). A bola de basquete tem os quadros dela; os outros bichos fazem o mesmo com
   as poses que já têm (agacha, pula, dá cambalhota, acena). Como ele sabe que você digita sem ler
   o teclado: [Digitação](#digitação-sem-ler-o-teclado).
+- **Raio Domm (só o Dr. Domm), no lugar da cesta:** ele se vira pro lado que tem tela livre na
+  altura da mão (passa pro monitor vizinho se ele continua ali), ergue a manopla e carrega uma bola
+  de energia verde que cresce e pulsa, e dispara um raio na horizontal, com rastro de faíscas, que
+  explode numa chuva de faíscas no fim do alcance ou na borda da tela. O tranco empurra ele um
+  pouquinho pra trás (só se atrás tiver chão), ele cruza os braços numa pausa dramática e carrega de
+  novo, enquanto você digitar. Às vezes solta um bordão num balão ("Domm não erra!"; o primeiro
+  disparo sempre fala). Parou de digitar: na carga ele larga na hora; com o raio no ar, espera a
+  explosão. Depois volta ao que fazia (ao notebook, se o Claude estiver trabalhando). No clique, o
+  balão dele é "Domm trama…" em vez de "Cerebrando…".
+- **Luta contra o Tór (só o Dr. Domm), sob demanda:** só acontece quando você escolhe **Lutar agora**
+  no menu; digitar nunca a dispara (digitando, é só o raio). O Tór (paródia baixinha de capacete
+  alado, capa vermelha e martelo) chega voando, girando o martelo, para no ar de frente pro Domm e
+  grita, num balão em cima dele: "Eu juro que você vai implorar pelo inferno antes que eu te mande
+  pra lá!". Ergue o martelo cheio de raios azuis e brancos e, enquanto paira de martelo erguido,
+  raios caem do céu na área de trabalho inteira (em todos os monitores). Ele avança com o martelo
+  na frente e, no contato, os raios do céu somem: o Domm, de perfil e de capuz, ergue um dedo só e o
+  martelo para encostado na ponta do indicador, com o Tór congelado no ar atrás dele e os raios
+  estalando no contato. "O inferno responde a mim, pois eu sou Destino." Um peteleco (o único
+  brilho verde da cena) manda o Tór girando pra longe, o Domm faz pose de vitória e volta ao normal.
+  Com dois monitores lado a lado (encostados e na mesma escala), o Tór vem atravessando o outro
+  monitor inteiro, desde a borda mais distante, passa pra tela do Domm e para ao lado dele (2 a
+  2,5 s); o peteleco o manda girando de volta pelo mesmo caminho até sumir na mesma borda (1,5 a
+  2 s). Uns 15 s no total. Com um monitor só, monitores empilhados ou de escala diferente, o Tór
+  entra e sai pela borda do monitor do Domm, do lado com mais tela, uns 13 s. Cada balão fica no ar
+  por 3,6 a 4 s. Os raios do céu não piscam a tela: não há clarão nem fundo escurecido, só os raios,
+  e o desenho muda a cada ~130 ms, não a cada quadro. Sem espaço dos lados (o Tór precisa de uns
+  190 px) ou acima dele (o Tór pairando mais o balão), ele solta um raio no lugar da luta. Digitar
+  ou parar de digitar não muda a cena (ela vai até o fim, e depois, se você estiver digitando, volta
+  ao raio); clique, arrastar, Desligar, trocar de bicho, mudança de monitor ou de resolução, dormir
+  ou o Domm sair do lugar encerram a luta na hora.
+- **Chegada em Wakanda (só o Dr. Domm), sob demanda:** só quando você escolhe **Chegada em Wakanda**
+  no menu; digitar nunca a dispara. Um feixe de luz colorido desce do topo e bate no chão longe do
+  Domm (no meio do outro monitor, com dois lado a lado; com um monitor só, na borda oposta), com
+  impacto e muitos raios do céu nos monitores por 1 s. O Grut, o Tór de machado e o Roque aparecem no
+  chão, virados pro Domm, e o feixe some. Numa pausa de 1,5 s o Roque dá um tiro pro alto e o Grut
+  estica o galho. O Tór ergue o machado com um pulinho (os raios do céu voltam), voa rente por cima
+  da cabeça do Domm, que se cobre com a capa, passa um pouco e volta pro grupo num arco alto. Um
+  feixe mais largo desce, os três sobem dentro dele e somem no alto, e o Domm volta ao normal. Uns
+  13 s, sem balões. Sem espaço pra cena, ele solta um raio no lugar. Nunca acontece junto com a luta.
+  O feixe não tem branco puro e nada pisca a tela inteira. Encerram a cena as mesmas coisas que
+  encerram a luta.
+- **Cena do martelo (só o Dr. Domm), sob demanda:** só quando você escolhe **Cena do martelo** no
+  menu; digitar nunca a dispara. Longe do Domm (no outro monitor, com dois lado a lado; com um
+  monitor só, na ponta oposta), um portal roxo abre e saem o Tanus e o Tór brigando. Um soco joga o
+  Tór num arco (o martelo voa da mão dele e cai mais longe) e o Tanus o prende no chão. O martelo
+  treme, levanta girando, acerta o queixo do Tanus e volta num arco alto pra mão do Capitão Estrela,
+  que chega correndo; o Tór, sentado, diz "Eu sabia!" (balão de 2 s). O Capitão troca golpes com o
+  Tanus e ergue o martelo: raios do céu nos monitores por 1,2 s, alguns caindo no Tanus. Um soco do
+  Tanus joga o Capitão pra trás, ele recua pra perto do Tór e o feixe da Chegada em Wakanda leva os
+  dois pra cima. O Tanus ri pro Domm e volta pelo portal, que fecha. O Domm assiste de braços
+  cruzados. Uns 20 s. Sem espaço pra cena, ele solta um raio no lugar. Nunca acontece junto com a
+  luta nem com a Chegada em Wakanda; encerram a cena as mesmas coisas que encerram a luta.
 - **Música:** quando sai som contínuo do PC ele põe fone e segue a vida normal (anda, escala, senta,
   digita), com uma dancinha e notinhas de vez em quando. Som curto (o "plim" de uma notificação)
   não conta.
@@ -52,6 +110,26 @@ robozinho, gotinha, o Chico (cachorro salsicha) e a bola de basquete (de gorro d
   uma pra outra: cada tábua surge quando ele pousa na anterior, e a de duas etapas atrás some. Lá no alto acena, senta um pouco e tudo
   some, e ele cai. Clicar numa tábua quebra ela em pedaços que caem até bater em algo e somem (se ele
   estiver nela, cai). Desliga pelo menu.
+- **Voo do Dr. Domm, no lugar da escada:** ele não sobe tábuas (nenhuma aparece): decola na pose do
+  voo parede acima, sobe 4 a 8 alturas dele (o que couber no monitor, com folga no topo), paira uns
+  2 s derivando pro lado, sem sair do monitor, e desce flutuando devagar, sem cair, até pousar no
+  que estiver embaixo: o chão, uma janela ou uma tábua sua. Uns 5 a 9 s no total. Se acima dele não
+  houver pelo menos 2 alturas livres, não voa e sai andando. Começou a digitar, o Claude começou a
+  trabalhar, mandaram dormir ou desligaram **Plataformas** no menu: ele desce na hora e, no chão, faz
+  o que tiver de fazer (o raio, e a luta pedida no menu, só começam depois de pousar). Arrastar no
+  ar pega na hora; clique no ar não faz nada, como em qualquer pulo. O item **Plataformas** do menu
+  liga e desliga esse voo, o que ele faz sozinho.
+- **Dr. Domm solto no ar:** arraste ele e solte longe do chão, e ele não cai: fica voando, na pose do
+  voo, por um tempo sorteado de 3 a 10 s (outro sorteio a cada vez que você solta), derivando pro lado
+  e subindo e descendo 1 pixel, e então desce flutuando até pousar no que estiver embaixo (o chão, uma
+  janela ou uma tábua sua). Se você soltou com o mouse andando (arremessou), antes ele desliza nessa
+  direção e freia até parar em 0,3 a 0,6 s, sem cair e sem sair das telas (encosta na borda; pra baixo,
+  pousa no que encontrar). Solto encostado no chão, numa janela ou numa tábua, fica ali. Vale com
+  **Plataformas** ligada ou desligada. No ar, valem as regras do voo de cima: digitar, o Claude
+  começar a trabalhar, Dormir, **Lutar agora**, **Chegada em Wakanda** e **Cena do martelo** fazem ele
+  descer (e o que foi
+  pedido começa no chão); Desligar e trocar de bicho tiram ele do voo na hora; arrastar de novo pega,
+  e solto, sorteia outro tempo; clique no ar não faz nada.
 - **Sua plataforma:** "Criar plataforma" no menu põe uma tábua embaixo do mouse (até 4; a quinta
   substitui a mais antiga). Segure e arraste pra mover, e se o pet estiver em cima ele vai junto.
   Um clique quebra a tábua em pedaços. Coloque o pet lá pegando e soltando ele em cima.
@@ -64,10 +142,10 @@ sem dependência:
 
 | | |
 |---|---|
-| Executável | ~280 KB, um arquivo só (com o ícone) |
-| Memória privada | ~2 MB |
+| Executável | ~300 KB, um arquivo só (com o ícone) |
+| Memória privada | ~2 MB (mais uns 16 MB por 1 s, na luta do Dr. Domm com dois monitores Full HD, pros raios do céu) |
 | CPU parado | 0%: o timer desliga e o processo só acorda pra decidir a próxima ação |
-| CPU animando | timer de 10 fps; 30 fps só enquanto ele ou a bola está no ar (inclusive no voo do arremesso) ou na mão |
+| CPU animando | timer de 10 fps; 30 fps só enquanto ele ou a bola está no ar (inclusive no voo do arremesso e no voo do Dr. Domm, que está sempre se mexendo) ou na mão, enquanto o raio do Dr. Domm voa e explode (a carga e a pausa ficam nos 10 fps) e, na luta, enquanto o Tór voa, na investida (com os raios do céu, que trocam de desenho a cada ~130 ms) e no impacto (as falas, o martelo erguido e o triunfo ficam nos 10 fps) |
 
 ## Baixar pronto
 
@@ -101,23 +179,41 @@ Ele aparece caindo do topo da tela onde está o mouse. Só uma instância roda p
 Clique com o botão direito no bicho ou no ícone dele na bandeja do sistema (no ícone, o clique
 esquerdo abre o mesmo menu):
 
-- **Desligar / Ligar:** Desligar esconde tudo (bicho, bola, tábuas, cesta e balão), para os timers
+- **Desligar / Ligar:** Desligar esconde tudo (bicho, bola, tábuas, cesta, raio, Tór e balão), para os timers
   e passa a ignorar digitação, Claude Code e música; o processo continua aberto, só com o ícone
-  cinza na bandeja ("Pixel Pet (desligado)"). Desligado, o menu tem só **Ligar** e **Fechar**.
+  cinza na bandeja ("Pixel Pet (desligado)"). Desligado, o menu tem só **Ligar** e **Fechar** (e,
+  com o Dr. Domm, o **Lutar agora**, a **Chegada em Wakanda** e a **Cena do martelo** cinza).
   Ligar traz ele de volta caindo de onde estava (ou no meio da tela do mouse, se abriu desligado),
   com as suas tábuas, e tudo volta a funcionar. Fica salvo: se fechar desligado, abre desligado.
+- **Lutar agora** (só com o Dr. Domm): o único jeito de ver a luta com o Tór. Começa na hora, sem
+  digitar, com **Disparar raio enquanto digito** marcado ou não, e não para quando você começa ou
+  para de digitar. Voando, ele desce e luta ao pousar; dormindo, acorda e luta; sem espaço pra cena,
+  solta um raio no lugar. Fica cinza desligado ou com o raio, a luta, a Chegada em Wakanda ou a Cena
+  do martelo em cena.
+- **Chegada em Wakanda** (só com o Dr. Domm): o único jeito de ver a cena do feixe. Os mesmos casos
+  do **Lutar agora**: começa na hora, voando ele desce e começa ao pousar, dormindo acorda, sem
+  espaço solta um raio; cinza desligado ou com o raio, a luta, a Cena do martelo ou ela mesma em cena.
+- **Cena do martelo** (só com o Dr. Domm): o único jeito de ver a cena do portal, do Tanus e do
+  Capitão. Os mesmos casos do **Lutar agora**: começa na hora, voando ele desce e começa ao pousar,
+  dormindo acorda, sem espaço solta um raio; cinza desligado ou com o raio ou outra cena em cena.
 - **Dormir / Acordar**
 - **Chamar aqui:** traz o pet pra tela onde está o mouse
 - **Criar plataforma:** uma tábua sua, embaixo do mouse (veja "Sua plataforma" acima)
 - **Tamanho:** pequeno, médio ou grande
-- **Bichinho:** o original ou um dos 8 bichos novos; troca na hora
+- **Bichinho:** o original ou um dos 9 bichos novos; troca na hora (no meio da cesta, do raio ou
+  da luta, ele cai de onde está e recomeça com a ação do bicho novo)
 - **Ações automáticas:** liga/desliga cada coisa que ele faz sozinho: andar, escalar a borda,
   plataformas, bola, dançar com música, dormir sozinho, reagir ao Claude Code, reagir a música e
-  **arremessar enquanto digito** (ligado de fábrica; desligado, a digitação não muda nada).
+  **arremessar enquanto digito** (ligado de fábrica; desligado, a digitação não muda nada). Com o
+  Dr. Domm o item se chama **Disparar raio enquanto digito**; é a mesma opção, e liga e desliga só o
+  raio da digitação (a luta é só pelo **Lutar agora**).
   O sorteio só escolhe entre as ligadas; desligando tudo, ele fica parado ou sentado.
 - **Fechar:** encerra o processo de verdade (ligado ou desligado)
 
 As escolhas ficam em `%LOCALAPPDATA%\pixel-pet\config.ini` (`arremessar` e `ligado` entre elas).
+Se a luta do Dr. Domm com o Tór travar, o pet a encerra sozinho em até ~26 s (a Chegada em Wakanda
+em até ~24 s e a Cena do martelo em até ~33 s) e anota o estado, com o nome da cena, em
+`%LOCALAPPDATA%\pixel-pet\luta-trava.log` (só aparece se isso acontecer).
 
 O menu segue o tema do Windows (escuro ou claro) e troca junto quando você muda o tema.
 
@@ -168,17 +264,44 @@ pede leituras seguidas e tem histerese pra não piscar:
 Prioridades: arrastar vence tudo; dormindo, quem acorda é a lógica do sono (com o PC em uso ele
 acorda em até 1 s, a não ser que você tenha mandado dormir pelo menu) e então arremessa; digitar
 vence o notebook, a bola e a dancinha; caindo, escalando ou numa escada de plataformas, ele termina
-o que fazia (a escada some, como no sinal do Claude) e arremessa quando voltar ao chão. A cesta só
+o que fazia (a escada some, como no sinal do Claude) e arremessa quando voltar ao chão; voando (o
+Dr. Domm), ele desce na hora e só começa depois de pousar. A cesta só
 aparece onde cabe inteira na tela, com o arco, e onde o chão continua embaixo dela (na beira de uma
 janela ou numa tábua estreita ele não arremessa e tenta de novo quando mudar de lugar).
+
+O Raio Domm segue as mesmas prioridades. Ele não precisa de chão na frente (o raio passa por cima
+de tudo, numa janela própria que não pega clique nem foco), só de tela livre na altura da mão: se
+nenhum lado tiver pelo menos 24 pixels do sprite, ele não atira dali e tenta de novo quando mudar
+de lugar. Clique com o raio no ar não faz nada; na carga ou na pausa, ele reage como sempre e
+volta a atirar. As faíscas que caem param na altura dos pés dele, sem descer por cima da barra de
+tarefas.
+
+A luta com o Tór também tem janela própria (sem clique nem foco, fora da lista de chão), pequena,
+que anda com o Tór a cada quadro, criada quando ele entra e destruída quando ele sai ou a cena
+acaba, cortada na área de trabalho: só a do monitor do Domm quando o Tór entra pela borda (ele não
+aparece no monitor do lado), ou a dos dois monitores na travessia; nunca fora das áreas de
+trabalho. Os raios do céu têm outra janela (também sem clique nem foco), do tamanho da área de
+trabalho de todos os monitores, que só existe durante a investida (1 s) e some no contato ou se a
+cena for interrompida. Clique no Domm no meio da luta encerra a cena, e ele reage como sempre.
+
+A Chegada em Wakanda usa janelas do mesmo tipo (sem clique nem foco, fora da lista de chão): uma pro
+feixe, estreita e parada, e uma pequena pra cada um dos três, que anda com ele; todas criadas quando
+aparecem e destruídas quando somem, no fim ou se a cena for interrompida. Os raios do céu usam a
+mesma janela da luta, uma vez no impacto e outra com o machado erguido.
+
+A Cena do martelo também: uma janela pequena pra cada ator (portal, Tór, Tanus, Capitão e martelo),
+que anda com ele, criadas no começo da cena e destruídas no fim ou se ela for interrompida; o balão do
+"Eu sabia!" vai na janela do Tór. O feixe e os raios do céu usam as mesmas janelas da Chegada em
+Wakanda e da luta.
 
 ## Como o código é organizado
 
 | Arquivo | Papel |
 |---|---|
-| `src/pet.c`, `src/pet.h` | Lógica pura, sem Win32: estados, física, escolha de superfície, telas, detectores de música e de digitação, arremesso |
-| `src/main.c` | Janela layered, render, timers, mouse, bandeja (Ligar/Desligar), hooks, leitura do pico de áudio e da digitação, janela da cesta |
+| `src/pet.c`, `src/pet.h` | Lógica pura, sem Win32: estados, física, escolha de superfície, telas, detectores de música e de digitação, arremesso, raio, luta com o Tór, Chegada em Wakanda e Cena do martelo (inclusive o desenho do raio, dos raios do martelo, dos raios do céu e do feixe em grades de letras, os caminhos da travessia e da investida e a quebra de linha dos balões) |
+| `src/main.c` | Janela layered, render, timers, mouse, bandeja (Ligar/Desligar), hooks, leitura do pico de áudio e da digitação, janelas da cesta, do raio, da luta, dos raios do céu, do feixe e dos atores da Wakanda e da Cena do martelo, balões, Lutar agora, Chegada em Wakanda, Cena do martelo |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
+| `tools/gerar_bichos.mjs` | Gera `src/bichos.h` (commitado; o build não roda Node): poses de cada bicho, ação de digitação (cesta ou raio), balão do clique, bordões, o Tór (quadros, paleta e as falas da luta), os atores da Chegada em Wakanda (Tór de machado, Roque, Grut, feixe e impacto) e os da Cena do martelo (Tanus, Capitão Estrela, Tór sentado, martelo, portal e a fala do Tór) |
 | `tools/gerar_icone.c` | Gera o `.ico` do exe a partir do sprite, no build |
 | `tests/test_pet.c` | Testes da lógica (`.\build.ps1 test`) |
 
