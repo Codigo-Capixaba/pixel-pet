@@ -236,8 +236,10 @@ const BICHOS = [
 ];
 
 const POSES = ['PARADO', 'ANDAR', 'SENTADO', 'DORMINDO', 'PEGO', 'CAINDO', 'POUSO', 'PULO',
-  'ACENO', 'TRABALHANDO', 'ESCALANDO', 'CHUTANDO', 'OUVINDO'];
-const QUADROS = [2, 4, 1, 2, 2, 1, 1, 3, 3, 3, 2, 1, 2];
+  'ACENO', 'TRABALHANDO', 'ESCALANDO', 'CHUTANDO', 'OUVINDO', 'PEGANDO', 'LEVANTANDO', 'SAQUE'];
+const QUADROS = [2, 4, 1, 2, 2, 1, 1, 3, 3, 3, 2, 1, 2, 1, 1, 6];
+// poses do vôlei: o original (sprites.h) também ganha, pelas mesmas regras
+const NOVAS = ['PEGANDO', 'LEVANTANDO', 'SAQUE'];
 const RESERVADAS = 'PpGg'; // fone e notebook usam a PALETA global
 
 // ---------- grade ----------
@@ -407,6 +409,156 @@ function balancar(b) {
   return g;
 }
 
+// ---------- vôlei ----------
+
+const PATA_ALTA = ['.D.', 'DOD', 'DOD'];      // a mesma do aceno
+const PATA_FRENTE = ['.DD', 'DOD', 'OD.'];    // esticada pra cima e pra frente
+const PATA_BAIXO = ['OD.', 'DOD', '.DD'];     // esticada pra baixo e pra frente
+const BRACO = ['..DD', '.DOD', 'DOD.', 'OD..']; // braço inteiro esticado pra cima e pra frente
+const carimbar = (g, pata, x0, y0) =>
+  pata.forEach((l, j) => [...l].forEach((c, i) => { if (c !== '.') pintar(g, x0 + i, y0 + j, c); }));
+
+// agachado (como no pouso), a pata da frente desce até a bola, que está no chão do lado
+function pegar_bola(b) {
+  const g = amassar(b), y0 = b.pes - 4, [, r] = bordas(g[y0]);
+  carimbar(g, PATA_BAIXO, Math.min(r, W - 3), y0);
+  return g;
+}
+
+// as duas patas no alto, dos lados da cabeça: a bola vai em cima (e é a pose logo depois do lançamento)
+function levantar_bola(b) {
+  const g = grade(b.px), [l, r] = bordas(g[b.olhos[0]]), y0 = Math.max(0, b.olhos[0] - 3);
+  carimbar(g, PATA_ALTA, Math.max(0, l - 3), y0);
+  carimbar(g, PATA_ALTA, Math.min(r + 1, W - 3), y0);
+  return g;
+}
+
+// Saque em 6 quadros, como na sequência de um saque viagem:
+// 0 impulso (agachado, braços pra trás), 1 subindo (esticado, braços pro alto), 2 armando (corpo em
+// arco, braço do golpe atrás da cabeça), 3 golpe (braço esticado na bola), 4 seguindo (braço desce na
+// frente, corpo dobra), 5 pouso (agachado de novo). Quem corre de lado (andar desenhado à mão) saca
+// de lado, com o mesmo corpo da corrida; quem anda de frente saca de frente, inclinando o corpo.
+const espelho = (pata) => pata.map((l) => [...l].reverse().join(''));
+
+// cisalhamento vertical: a coluna x sobe round(k*(x - piv)); k > 0 levanta a frente (cabeça à direita)
+function inclinar_v(g, k, piv) {
+  const n = vazia();
+  for (let x = 0; x < W; x++) {
+    const s = Math.round(k * (x - piv));
+    for (let y = 0; y < H; y++) if (g[y][x] !== '.') pintar(n, x, y - s, g[y][x]);
+  }
+  return n;
+}
+
+// cisalhamento horizontal: a linha y anda round(k*(base - y)); k > 0 inclina pra frente (direita)
+function inclinar_h(g, k, base) {
+  const n = vazia();
+  for (let y = 0; y < H; y++) {
+    const s = y < base ? Math.round(k * (base - y)) : 0;
+    for (let x = 0; x < W; x++) if (g[y][x] !== '.') pintar(n, x + s, y, g[y][x]);
+  }
+  return n;
+}
+
+const topo_em = (g, x0, x1) => {
+  for (let y = 0; y < H; y++) for (let x = x0; x <= x1; x++) if (g[y][x] !== '.') return y;
+  return 0;
+};
+const borda_dir = (g, y) => bordas(g[Math.max(0, Math.min(H - 1, y))])[1];
+
+// primeira linha só de pernas, de baixo pra cima (linhas bem mais estreitas que o corpo)
+function linha_pernas(g) {
+  let y = H - 1;
+  while (y > 8 && cheios(g[y - 1]) <= 8) y--;
+  return y;
+}
+
+// no ar: as pernas encolhem uma linha
+function encolher(g) {
+  const n = copia(g), L = linha_pernas(g);
+  if (L >= H - 1) return n;
+  n.splice(L, 1);
+  n.push(Array(W).fill('.'));
+  return n;
+}
+
+// agachado: o corpo desce uma linha e some uma linha de perna
+function agachar(g) {
+  const L = linha_pernas(g), n = vazia();
+  for (let y = 0; y < L; y++) n[y + 1] = [...g[y]];
+  for (let y = L + 1; y < H; y++) n[y] = [...g[y]];
+  return n;
+}
+
+function sacar_lado(b) {
+  const m = b.manual.ANDAR, [c0, c1] = m.cabeca, lado = grade(m.quadros[0]);
+  const piv = Math.round((c0 + c1) / 2) - 6, meio = (c0 + c1) / 2;
+  const sobe = (k) => Math.round(k * (meio - piv)); // quanto a cabeça sobe no cisalhamento
+  const quadro = (g, k, dy_extra, patas) => {
+    const n = k ? inclinar_v(g, k, piv) : copia(g), ht = topo_em(n, c0, c1);
+    patas(n, ht);
+    return [n, dy_extra - sobe(k), m];
+  };
+  const pe = (n, x, y, pata) => carimbar(n, pata, Math.max(0, Math.min(W - pata[0].length, x)), Math.max(0, y));
+  const agachado = agachar(lado), noar = encolher(lado);
+  return {
+    // pega e levanta de lado também, pra não virar de frente no meio da jogada
+    pegando: quadro(agachado, -0.1, 1, (n, ht) => pe(n, c1 - 1, ht + 3, PATA_BAIXO)),
+    levantando: quadro(lado, 0.2, 0, (n, ht) => { pe(n, c0, ht - 3, PATA_ALTA); pe(n, c1 - 2, ht - 3, PATA_ALTA); }),
+    saque: [
+      quadro(agachado, 0, 1, (n, ht) => pe(n, c0 - 3, ht + 4, espelho(PATA_BAIXO))),
+      quadro(noar, 0.25, 0, (n, ht) => { pe(n, c1 - 2, ht - 3, PATA_ALTA); pe(n, c0 - 1, ht - 3, PATA_ALTA); }),
+      quadro(noar, 0.4, 0, (n, ht) => { pe(n, c0 - 2, ht - 4, espelho(BRACO)); pe(n, c1 - 2, ht - 3, PATA_ALTA); }),
+      quadro(noar, 0.3, 0, (n, ht) => pe(n, c1 - 3, ht - 4, BRACO)),
+      quadro(noar, -0.15, 0, (n, ht) => pe(n, c1 - 1, ht + 3, PATA_BAIXO)),
+      quadro(agachado, 0, 1, (n, ht) => pe(n, c1 - 1, ht + 4, PATA_BAIXO)),
+    ],
+  };
+}
+
+function sacar_frente(b) {
+  const oy = b.olhos[0], base = grade(b.px);
+  const no_ar = (g) => {
+    if (b.passo === 'onda') deslocar_x(g, linhas_pe(b), -1);
+    else { levantar_pe(b, g, true); levantar_pe(b, g, false); }
+    return g;
+  };
+  // patas pelas bordas da cabeça já inclinada
+  const patas = (g, lista) => {
+    const [l, r] = bordas(g[oy]);
+    for (const [lado, pata, dy] of lista) {
+      const x = lado > 0 ? Math.min(r + 1, W - pata[0].length) : Math.max(0, l - pata[0].length);
+      carimbar(g, pata, x, Math.max(0, oy + dy));
+    }
+    return g;
+  };
+  const agachado = (g) => {
+    const y0 = b.pes - 4, [l, r] = bordas(g[y0]);
+    carimbar(g, espelho(PATA_BAIXO), Math.max(0, l - 2), y0);
+    carimbar(g, PATA_BAIXO, Math.min(r, W - 3), y0);
+    return g;
+  };
+  return {
+    pegando: [pegar_bola(b), 2],
+    levantando: [levantar_bola(b), 0],
+    saque: [
+      [agachado(amassar(b)), 2],
+      [patas(no_ar(copia(base)), [[-1, PATA_ALTA, -4], [1, PATA_ALTA, -4]]), 0],
+      // arco: inclina pra trás, braço do golpe esticado lá atrás, o outro aponta a bola
+      [patas(no_ar(inclinar_h(base, -0.25, b.pes)), [[-1, espelho(BRACO), -5], [1, PATA_ALTA, -4]]), 0],
+      // golpe: o corpo vem pra frente junto com o braço inteiro esticado na bola
+      [patas(no_ar(piscar(b, inclinar_h(base, 0.25, b.pes))), [[1, BRACO, -5]]), 0],
+      [patas(no_ar(inclinar_h(base, 0.3, b.pes)), [[1, PATA_BAIXO, 1]]), 0],
+      [agachado(amassar(b)), 2],
+    ],
+  };
+}
+
+const lado_ou_frente = (b) => (b.manual?.ANDAR?.cabeca ? sacar_lado(b) : sacar_frente(b));
+
+// coluna do centro da cabeça menos o meio do sprite: a lógica põe a bola e a mão ali (de lado ela fica na ponta)
+const cabeca_dx = (b) => (b.manual?.ANDAR?.cabeca ? Math.round((b.manual.ANDAR.cabeca[0] + b.manual.ANDAR.cabeca[1] + 1) / 2 - W / 2) : 0);
+
 // ---------- fone ----------
 
 // cab (poses desenhadas à mão): olhos e colunas da cabeça, pra não abraçar o corpo de lado
@@ -446,8 +598,20 @@ function notebook_do_original() {
   return bloco.split(/\n    \},?/).map((q) => [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1])).filter((q) => q.length);
 }
 
+// o original é desenhado à mão no sprites.h; aqui ele vira bicho só pra ganhar as poses NOVAS
+function o_original() {
+  const s = readFileSync(`${raiz}src/sprites.h`, 'utf8');
+  const parado = s.match(/SPR_PARADO\[\]\[SPR_H\] = \{([\s\S]*?)\n    \}/)[1];
+  const paleta = s.match(/PALETA\[\] = \{([\s\S]*?)\};/)[1];
+  const px = [...parado.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const usadas = new Set(px.join(''));
+  const cores = {};
+  for (const [, c, v] of paleta.matchAll(/\{ '(.)', 0x([0-9A-Fa-f]+) \}/g)) if (usadas.has(c) && !RESERVADAS.includes(c)) cores[c] = parseInt(v, 16);
+  return { id: 'ORIGINAL', nome: 'Original', olhos: [6, 7], olho: 'K', pes: 14, so: NOVAS, cores, px };
+}
+
 function poses(b, notebook) {
-  const base = grade(b.px), pulo_meio = pego(b)[0];
+  const base = grade(b.px), pulo_meio = pego(b)[0], volei = lado_ou_frente(b);
   const lista = {
     PARADO: [[base, 0], [piscar(b, copia(base)), 0]],
     ANDAR: andar(b).map((g) => [g, 0]),
@@ -462,14 +626,17 @@ function poses(b, notebook) {
     ESCALANDO: escalar(b).map((g) => [g, 0]),
     CHUTANDO: [[chutar(b), 0]],
     OUVINDO: [[base, 0], [balancar(b), 1]],
+    PEGANDO: [volei.pegando],
+    LEVANTANDO: [volei.levantando],
+    SAQUE: volei.saque,
   };
   for (const [p, m] of Object.entries(b.manual ?? {})) lista[p] = m.quadros.map((q, i) => [grade(q), m.dys?.[i] ?? 0, m]);
   const sem = {}, com = {};
-  for (const p of POSES) {
+  for (const p of b.so ?? POSES) {
     sem[p] = lista[p].map(([g]) => g.map((l) => l.join('')));
     com[p] = lista[p].map(([g, dy, cab]) => fone(b, g, dy, cab).map((l) => l.join('')));
   }
-  sem.OUVINDO = com.OUVINDO;
+  if (com.OUVINDO) sem.OUVINDO = com.OUVINDO;
   return { sem, com };
 }
 
@@ -500,13 +667,25 @@ let saida = `/* Gerado por tools/gerar_bichos.mjs; não editar à mão. Incluir 
 
 enum { ${POSES.map((p) => `P_${p}`).join(', ')}, N_POSES };
 typedef struct { const char *const (*q)[SPR_H]; int n; } Pose;
-typedef struct { const wchar_t *nome; const Cor *paleta; int ncores; Pose pose[N_POSES], fone[N_POSES]; } Bicho;
+typedef struct { const wchar_t *nome; const Cor *paleta; int ncores; Pose pose[N_POSES], fone[N_POSES];
+                 int cabeca; /* centro da cabeça menos o meio do sprite, em pixels do sprite (de lado, na ponta) */ } Bicho;
 
 `;
 const json = [];
 const linhas_tabela = [];
-const orig = (p) => `SPR_${p === 'OUVINDO' ? 'OUVINDO' : p}`;
-linhas_tabela.push(`    { L"Original", PALETA, NQ(PALETA),\n      { ${POSES.map((p) => `{ ${orig(p)}, NQ(${orig(p)}) }`).join(', ')} },\n      { ${POSES.map((p) => { const n = p === 'OUVINDO' ? 'SPR_OUVINDO' : `SPR_${p}_FONE`; return `{ ${n}, NQ(${n}) }`; }).join(', ')} } }`);
+const original = o_original();
+{
+  const { sem, com } = poses(original, notebook);
+  validar(original, sem); validar(original, com);
+  for (const p of NOVAS) {
+    saida += matriz(`B_ORIGINAL_${p}`, sem[p]);
+    saida += matriz(`B_ORIGINAL_${p}_FONE`, com[p]);
+  }
+  json.push({ nome: original.nome, cores: Object.fromEntries(Object.entries(original.cores).map(([c, v]) => [c, `#${hex(v).slice(2)}`])), sem, com });
+}
+const orig = (p) => (NOVAS.includes(p) ? `B_ORIGINAL_${p}` : `SPR_${p}`);
+const orig_fone = (p) => (p === 'OUVINDO' ? 'SPR_OUVINDO' : NOVAS.includes(p) ? `B_ORIGINAL_${p}_FONE` : `SPR_${p}_FONE`);
+linhas_tabela.push(`    { L"Original", PALETA, NQ(PALETA),\n      { ${POSES.map((p) => `{ ${orig(p)}, NQ(${orig(p)}) }`).join(', ')} },\n      { ${POSES.map((p) => `{ ${orig_fone(p)}, NQ(${orig_fone(p)}) }`).join(', ')} }, 0 }`);
 
 for (const b of BICHOS) {
   const { sem, com } = poses(b, notebook);
@@ -520,8 +699,8 @@ for (const b of BICHOS) {
     if (p !== 'OUVINDO') saida += matriz(`B_${b.id}_${p}_FONE`, com[p]);
   }
   const nome = b.nome.replace(/[^\x20-\x7e]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-  linhas_tabela.push(`    { L"${nome}", PAL_${b.id}, NQ(PAL_${b.id}),\n      { ${POSES.map((p) => `{ B_${b.id}_${p}, NQ(B_${b.id}_${p}) }`).join(', ')} },\n      { ${POSES.map((p) => { const n = p === 'OUVINDO' ? `B_${b.id}_OUVINDO` : `B_${b.id}_${p}_FONE`; return `{ ${n}, NQ(${n}) }`; }).join(', ')} } }`);
-  json.push({ nome: b.nome, cores: Object.fromEntries(Object.entries(b.cores).map(([c, v]) => [c, `#${hex(v).slice(2)}`])), sem, com });
+  linhas_tabela.push(`    { L"${nome}", PAL_${b.id}, NQ(PAL_${b.id}),\n      { ${POSES.map((p) => `{ B_${b.id}_${p}, NQ(B_${b.id}_${p}) }`).join(', ')} },\n      { ${POSES.map((p) => { const n = p === 'OUVINDO' ? `B_${b.id}_OUVINDO` : `B_${b.id}_${p}_FONE`; return `{ ${n}, NQ(${n}) }`; }).join(', ')} }, ${cabeca_dx(b)} }`);
+  json.push({ nome: b.nome, cabeca: cabeca_dx(b), cores: Object.fromEntries(Object.entries(b.cores).map(([c, v]) => [c, `#${hex(v).slice(2)}`])), sem, com });
 }
 
 saida += `\nstatic const Bicho BICHOS[] = {\n${linhas_tabela.join(',\n')}\n};\n#define N_BICHOS NQ(BICHOS)\n\n#endif\n`;

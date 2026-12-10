@@ -27,6 +27,21 @@ leve possível em RAM e CPU**.
   [docs/superpowers/specs/2026-12-04-tabua-quebrando-design.md](docs/superpowers/specs/2026-12-04-tabua-quebrando-design.md).
 - **Superfícies:** anda no chão (topo da área de trabalho útil = acima da barra de tarefas) e em cima
   da borda superior de janelas visíveis.
+- **Vôlei:** "Bola de futebol" e "Bola de vôlei" no menu, exclusivas (config `bola` + `volei`; a
+  janela da bola é a mesma, muda o sprite `SPR_VOLEI`, estilo Mikasa com paleta própria `PALETA_VOLEI`:
+  a `PALETA` global vira o ícone de 16 cores e não cabe mais nada). Com a de vôlei, ao alcançar a bola
+  em vez de chutar: `E_SEGURANDO` (agacha e pega, a bola fica `BOLA_NA_MAO` e quem posiciona é o pet;
+  depois sobe pra cima da cabeça), `E_LANCANDO` (solta com vy pra subir `LANCE_ALTURA` alturas e um
+  pouco de vx), `E_APROXIMANDO` (corre pra baixo da bola prevendo a queda dela), `E_IMPULSO`
+  (agacha `TEMPO_IMPULSO` ticks) e `E_SAQUE` (salto balístico com vx que leva até o ponto do golpe, o
+  "viagem"; a pata alta encontra a bola e manda forte pra frente). Pousa e volta pra bola até cansar,
+  como nos chutes. Do pegar ao pouso o pet roda a 30 fps junto com a bola (`pet_sacando`). Pegar o
+  pet, Claude trabalhando, dormir ou trocar de bola no meio larga a bola onde estiver; em rede, pegar,
+  lançar e golpear fazem deste pet o dono da bola. Poses: `PEGANDO`, `LEVANTANDO` e `SAQUE` em 6
+  quadros (impulso, subindo, armando, golpe, braço descendo, pouso), pelas mesmas regras do gerador pra
+  todos os bichos, inclusive o original. Quem tem andar de lado desenhado à mão saca de lado (o corpo da
+  corrida inclinado por cisalhamento, com braço); os outros de frente, inclinando o corpo. O
+  `Bicho.cabeca` diz onde fica a cabeça (de lado, na ponta), e é ali que a bola e a mão ficam no saque.
 - **Clique:** sorteia uma animação — "pensando" (estrelinha `· ✢ ✳ ✶ ✻ ✽` girando sobre a cabeça,
   balão "Cerebrando…"), pulinho com piscada, aceno.
 - **Arrastar:** animação "pego" balançando com o mouse; ao soltar, cai com gravidade a partir do

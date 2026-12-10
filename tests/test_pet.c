@@ -669,6 +669,184 @@ static void test_claude_interrompe_a_bola(void) {
     CHECK(p.est == E_TRABALHANDO);
 }
 
+/* ---------- vôlei ---------- */
+
+/* pet de vôlei correndo atrás de uma bola parada no chão, mais à frente */
+static void preparar_volei(Pet *p, Bola *b, float bola_x) {
+    *p = novo(300, 976);
+    *b = nova_bola(bola_x, 1040 - 32);
+    p->bola = p->volei = 1;
+    rnd_fixo(0); /* limite = 3 saques */
+    pet_decidir(p, &UMA, rnd_seq);
+}
+
+static int ate(Pet *p, Bola *b, Estado e, int max) {
+    for (int i = 0; i < max && p->est != e; i++) mundo(p, b, &UMA);
+    return p->est == e;
+}
+
+static void test_volei_pega_com_as_maos_em_vez_de_chutar(void) {
+    Pet p; Bola b;
+    preparar_volei(&p, &b, 700);
+    CHECK(ate(&p, &b, E_SEGURANDO, 500));
+    CHECK(b.est == BOLA_NA_MAO);
+    CHECK(pet_sacando(&p));
+    CHECK(bola_precisa_timer(&b)); /* o main segue a 30 fps */
+    /* a física não mexe na bola segurada; quem move é o pet */
+    float y = b.y;
+    bola_tick(&b, 1040, &UMA);
+    CHECK(b.y == y);
+    /* agachado: bola no chão; depois sobe até em cima da cabeça */
+    CHECK((int)b.y + b.d == (int)p.y + p.h);
+    for (int i = 0; i < TEMPO_PEGAR + 4; i++) mundo(&p, &b, &UMA);
+    CHECK(p.est == E_SEGURANDO);
+    CHECK(b.y + b.d <= p.y + p.h / 4);
+    CHECK(b.x + b.d / 2 > p.x && b.x + b.d / 2 < p.x + p.w);
+}
+
+static void test_volei_joga_pro_alto_e_um_pouco_pra_frente(void) {
+    Pet p; Bola b;
+    preparar_volei(&p, &b, 700);
+    CHECK(ate(&p, &b, E_LANCANDO, 800));
+    CHECK(b.est == BOLA_MOVENDO);
+    CHECK(b.vy < 0 && b.vx > 0);
+    CHECK(b.vx < -b.vy / 3); /* bem mais pra cima que pra frente */
+    /* sobe pelo menos LANCE_ALTURA acima de onde saiu */
+    float saiu = b.y, topo = b.y;
+    for (int i = 0; i < 40 && b.vy < 0; i++) { passo_bola(&b, &UMA); if (b.y < topo) topo = b.y; }
+    CHECK(saiu - topo >= LANCE_ALTURA * p.h - b.d);
+}
+
+static void test_volei_corre_salta_e_saca_pra_frente(void) {
+    Pet p; Bola b;
+    preparar_volei(&p, &b, 700);
+    CHECK(ate(&p, &b, E_LANCANDO, 800));
+    float x_lance = p.x;
+    CHECK(ate(&p, &b, E_APROXIMANDO, 50));
+    CHECK(ate(&p, &b, E_IMPULSO, 200));    /* agacha antes de saltar */
+    float y_chao = p.y;
+    for (int i = 0; i < TEMPO_IMPULSO - 1; i++) { mundo(&p, &b, &UMA); CHECK(p.est == E_IMPULSO && p.y == y_chao); }
+    CHECK(ate(&p, &b, E_SAQUE, 5));
+    CHECK(p.vy < 0);           /* saiu do chão */
+    CHECK(p.x > x_lance);      /* correu pra frente antes de saltar */
+    CHECK(pet_sacando(&p));
+    float x_salto = p.x;
+    for (int i = 0; i < 100 && !p.bateu && p.est == E_SAQUE; i++) mundo(&p, &b, &UMA);
+    CHECK(p.bateu > 0);        /* acertou no ar */
+    CHECK(p.est == E_SAQUE);
+    CHECK(p.x > x_salto);      /* viagem: o salto leva pra frente */
+    CHECK(b.vx >= p.w / SAQUE_FORCA);
+    CHECK(p.chutes == 1);
+    /* pousa e, sem cansar, vai buscar a bola de novo */
+    CHECK(ate(&p, &b, E_POUSO, 100));
+    CHECK(pet_sacando(&p));
+    CHECK(ate(&p, &b, E_CORRENDO, 20));
+    CHECK(!pet_sacando(&p));
+}
+
+static void test_volei_cansa_depois_de_alguns_saques(void) {
+    Pet p; Bola b;
+    preparar_volei(&p, &b, 700);
+    int saques = 0, antes = 0;
+    for (int i = 0; i < 20000 && p.est != E_PARADO; i++) {
+        mundo(&p, &b, &UMA);
+        if (p.bateu && !antes) saques++;
+        antes = p.bateu;
+    }
+    CHECK(p.est == E_PARADO);
+    CHECK(saques == 3);
+}
+
+/* bicho de lado (gato, sapo, Chico...): cabeça na ponta, a bola e a mão vão junto e ele ainda acerta */
+static void test_volei_bicho_de_lado_tambem_acerta(void) {
+    Pet p; Bola b;
+    preparar_volei(&p, &b, 700);
+    p.cabeca_dx = 6 * 4; /* como o gato no tamanho médio */
+    CHECK(ate(&p, &b, E_SEGURANDO, 500));
+    for (int i = 0; i < TEMPO_PEGAR + 4; i++) mundo(&p, &b, &UMA);
+    CHECK(b.x + b.d / 2 > p.x + p.w / 2 + p.cabeca_dx / 2); /* levantada em cima da cabeça, na frente */
+    int saques = 0, antes = 0;
+    for (int i = 0; i < 20000 && p.est != E_PARADO; i++) {
+        mundo(&p, &b, &UMA);
+        if (p.bateu && !antes) saques++;
+        antes = p.bateu;
+    }
+    CHECK(saques == 3);
+}
+
+static void test_volei_largado_no_meio_a_bola_cai(void) {
+    Pet p; Bola b;
+    preparar_volei(&p, &b, 700);
+    CHECK(ate(&p, &b, E_SEGURANDO, 500));
+    for (int i = 0; i < TEMPO_PEGAR + 4; i++) mundo(&p, &b, &UMA);
+    pet_pegar(&p); /* você pegou o pet com a bola no alto */
+    pet_com_bola(&p, &b, &UMA, rnd_seq);
+    CHECK(b.est == BOLA_MOVENDO);
+    float y = b.y;
+    passo_bola(&b, &UMA);
+    CHECK(b.y > y);
+    /* o Claude Code começou a trabalhar no meio do saque */
+    preparar_volei(&p, &b, 700);
+    CHECK(ate(&p, &b, E_SEGURANDO, 500));
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_TRABALHANDO);
+    pet_com_bola(&p, &b, &UMA, rnd_seq);
+    CHECK(b.est == BOLA_MOVENDO);
+}
+
+static void test_volei_bola_tomada_ou_desligada(void) {
+    Pet p; Bola b;
+    preparar_volei(&p, &b, 700);
+    CHECK(ate(&p, &b, E_APROXIMANDO, 800));
+    bola_pegar(&b); /* você pegou a bola no ar */
+    pet_com_bola(&p, &b, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO);
+    /* trocou pra bola de futebol no meio do saque */
+    preparar_volei(&p, &b, 700);
+    CHECK(ate(&p, &b, E_SEGURANDO, 500));
+    p.volei = 0;
+    pet_com_bola(&p, &b, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO);
+    CHECK(b.est == BOLA_MOVENDO);
+    /* no ar não dá pra cancelar o salto: só não bate */
+    preparar_volei(&p, &b, 700);
+    CHECK(ate(&p, &b, E_SAQUE, 800));
+    bola_pegar(&b);
+    pet_com_bola(&p, &b, &UMA, rnd_seq);
+    CHECK(p.est == E_SAQUE && !p.bateu);
+    CHECK(ate(&p, &b, E_POUSO, 100));
+}
+
+static void test_volei_clique_e_sono_no_ar(void) {
+    Pet p; Bola b;
+    preparar_volei(&p, &b, 700);
+    CHECK(ate(&p, &b, E_SAQUE, 800));
+    pet_clique(&p, rnd_seq);
+    CHECK(p.est == E_SAQUE);
+    pet_dormir(&p);
+    CHECK(p.est == E_SAQUE);
+    pet_chamar_pra_bola(&p, rnd_seq);
+    CHECK(p.est == E_SAQUE);
+}
+
+static void test_volei_bate_na_parede_sem_travar(void) {
+    /* bola quase na borda direita: o lance e o salto batem na parede e mesmo assim ele termina */
+    Pet p; Bola b;
+    p = novo(AREA.r - 200, 976);
+    b = nova_bola(AREA.r - 40, 1040 - 32);
+    p.bola = p.volei = 1;
+    rnd_fixo(0);
+    pet_decidir(&p, &UMA, rnd_seq);
+    int sacou = 0;
+    for (int i = 0; i < 3000 && p.est != E_PARADO; i++) {
+        mundo(&p, &b, &UMA);
+        if (p.est == E_SAQUE) sacou = 1;
+        CHECK((int)p.x >= AREA.l && (int)p.x + p.w <= AREA.r); /* como o cabe(): pixel inteiro */
+    }
+    CHECK(sacou);
+    CHECK(p.est == E_PARADO);
+}
+
 /* ---------- plataformas ---------- */
 
 static int dentro(const Ret *r, const Ret *a) { return r->l >= a->l && r->r <= a->r && r->t >= a->t && r->b <= a->b; }
@@ -1844,6 +2022,15 @@ int main(void) {
     test_bola_na_mao_ou_sumiu_para_de_correr();
     test_mexer_na_bola_chama_pra_brincar();
     test_claude_interrompe_a_bola();
+    test_volei_pega_com_as_maos_em_vez_de_chutar();
+    test_volei_joga_pro_alto_e_um_pouco_pra_frente();
+    test_volei_corre_salta_e_saca_pra_frente();
+    test_volei_cansa_depois_de_alguns_saques();
+    test_volei_bicho_de_lado_tambem_acerta();
+    test_volei_largado_no_meio_a_bola_cai();
+    test_volei_bola_tomada_ou_desligada();
+    test_volei_clique_e_sono_no_ar();
+    test_volei_bate_na_parede_sem_travar();
     test_escada_gerar_dentro_da_tela();
     test_escada_perto_da_borda_inverte();
     test_escada_nao_cabe();

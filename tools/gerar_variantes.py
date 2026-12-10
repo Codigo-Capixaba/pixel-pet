@@ -25,7 +25,9 @@ POSES = [
     ('PEGO', 'Pego'), ('CAINDO', 'Caindo'), ('POUSO', 'Pousando'), ('PULO', 'Pulando'),
     ('ACENO', 'Acenando'), ('ESCALANDO', 'Escalando'), ('CHUTANDO', 'Chutando'),
     ('TRABALHANDO', 'No notebook'), ('OUVINDO', 'Dancinha'),
+    ('PEGANDO', 'V\u00f4lei: pega'), ('LEVANTANDO', 'V\u00f4lei: levanta'), ('SAQUE', 'V\u00f4lei: saque'),
 ]
+MAX_POR_COLUNA = 4  # mais quadros que isso (o saque tem 6): normal e fone vão em linhas separadas
 
 # nome do arquivo quando difere do id do bicho em bichos.h (links do README)
 ARQUIVOS = {'FANTASMA': 'fantasminha', 'ROBO': 'robozinho', 'GOTA': 'gotinha'}
@@ -110,7 +112,16 @@ def cena_balao(img, x, y, quadro, paleta, estrela, texto, borda):
 
 
 def folha(titulo, sem, fone, paleta, extras=None, estrela=None, borda=(156, 74, 48)):
-    linhas = [(r, p) for p, r in POSES if sem.get(p) or fone.get(p)]
+    # cada linha: (rótulo, [(coluna, quadros)]); pose comprida demais ocupa duas linhas
+    linhas = []
+    for p, r in POSES:
+        if not (sem.get(p) or fone.get(p)):
+            continue
+        if max(len(sem.get(p, [])), len(fone.get(p, []))) > MAX_POR_COLUNA:
+            linhas.append((r, [(COL_NORMAL, sem.get(p, []))]))
+            linhas.append((r + ' (fone)', [(COL_NORMAL, fone.get(p, []))]))
+        else:
+            linhas.append((r, [(COL_NORMAL, [] if p == 'OUVINDO' else sem.get(p, [])), (COL_FONE, fone.get(p, []))]))
     extras = extras or []
     altura = TOPO + len(linhas) * PASSO_Y + 140 + sum(h for _, h, _ in extras) + 20
     img = Image.new('RGB', (LARGURA, altura), FUNDO)
@@ -119,15 +130,12 @@ def folha(titulo, sem, fone, paleta, extras=None, estrela=None, borda=(156, 74, 
     d.text((COL_NORMAL, 47), 'Normal', font=fonte(13), fill=SUAVE)
     d.text((COL_FONE, 47), 'Com fone (tocando m\u00fasica)', font=fonte(13), fill=SUAVE)
 
-    z = None
-    for k, (rotulo, pose) in enumerate(linhas):
+    for k, (rotulo, colunas) in enumerate(linhas):
         y = TOPO + k * PASSO_Y
         d.text((18, y + CEL_H // 2 - 8), rotulo, font=fonte(13), fill=TEXTO)
-        for col, quadros in ((COL_NORMAL, sem.get(pose, [])), (COL_FONE, fone.get(pose, []))):
-            if pose == 'OUVINDO' and col == COL_NORMAL:
-                continue
+        for col, quadros in colunas:
             for i, q in enumerate(quadros):
-                celula(img, col + i * PASSO_X, y, q, paleta, z=extras_z(pose))
+                celula(img, col + i * PASSO_X, y, q, paleta, z=extras_z(rotulo))
     y = TOPO + len(linhas) * PASSO_Y
     d.text((18, y + 80), 'Pensando (bal\u00e3o)', font=fonte(13), fill=TEXTO)
     base = sem['PARADO'][0]
@@ -144,8 +152,8 @@ def folha(titulo, sem, fone, paleta, extras=None, estrela=None, borda=(156, 74, 
 Z_QUADRO = None
 
 
-def extras_z(pose):
-    return Z_QUADRO if pose == 'DORMINDO' else None
+def extras_z(rotulo):
+    return Z_QUADRO if rotulo == dict(POSES)['DORMINDO'] else None
 
 
 def main():
@@ -159,6 +167,8 @@ def main():
 
     def quadros(prefixo, pose, fone):
         nome = f'{prefixo}_{pose}' + ('_FONE' if fone and pose != 'OUVINDO' else '')
+        if nome not in mats and prefixo == 'SPR':  # poses do vôlei do original saem do gerador de bichos
+            nome = 'B_ORIGINAL' + nome[3:]
         return mats.get(nome, [])
 
     def desenho_estrela_nota(img, y):
@@ -171,12 +181,18 @@ def main():
         for i, q in enumerate(mats['SPR_BOLA']):
             desenhar_quadro(img, q, COL_NORMAL + 10 + i * 80, y + 20, pals['PALETA'], 5)
 
+    def desenho_volei(img, y):
+        p = {**pals['PALETA'], **pals['PALETA_VOLEI']}
+        for i, q in enumerate(mats['SPR_VOLEI']):
+            desenhar_quadro(img, q, COL_NORMAL + 10 + i * 80, y + 20, p, 5)
+
     def desenho_plat(img, y):
         desenhar_quadro(img, mats['SPR_PLAT'][0], COL_NORMAL + 10, y + 30, pals['PALETA'], 4)
 
     extras_original = [
         ('Pensando (estrela) e nota', 104, desenho_estrela_nota),
         ('Bola (rolando)', 104, desenho_bola),
+        ('Bola de v\u00f4lei (girando)', 104, desenho_volei),
         ('Plataforma', 104, desenho_plat),
     ]
 

@@ -10,7 +10,10 @@ typedef struct { Ret r[MAX_TELAS]; int n; } Telas;
 typedef enum {
     E_PARADO, E_ANDANDO, E_SENTADO, E_DORMINDO, E_PEGO, E_CAINDO, E_POUSO,
     E_PENSANDO, E_PULO, E_ACENO, E_TRABALHANDO, E_ESCALANDO, E_OUVINDO,
-    E_CORRENDO, E_CHUTANDO, E_SALTO
+    E_CORRENDO, E_CHUTANDO, E_SALTO,
+    /* vôlei: pega a bola, levanta, joga pro alto, corre e salta pro saque viagem */
+    E_SEGURANDO, E_LANCANDO, E_APROXIMANDO, E_SAQUE,
+    E_IMPULSO /* agacha pra saltar: entre a corrida e o E_SAQUE */
 } Estado;
 
 /* escada de plataformas do evento de escalar; topo de cada r[i] é a superfície */
@@ -31,7 +34,11 @@ typedef struct {
     Estado est;
     int ticks, tempo_estado, duracao;
     int trabalhando, musica;
-    int bola, chutes, limite; /* bola ligada no menu; chutes até cansar */
+    int bola, chutes, limite; /* bola ligada no menu; chutes (ou saques) até cansar */
+    int volei; /* a bola é de vôlei: em vez de chutar, saca */
+    int bateu; /* no saque: tempo_estado+1 do golpe na bola, 0 = ainda não */
+    int sacou; /* pousou de um saque: no fim do pouso volta pra bola */
+    float cabeca_dx; /* centro da cabeça à frente do centro do corpo, px (de lado fica na ponta; o main põe) */
     int plataformas; /* ligadas no menu */
     int andar, escalar, dancar; /* ações ligadas no menu (pet_init liga) */
     int amigo; float amigo_x; /* boneco de um colega na tela: x do centro dele (main atualiza) */
@@ -41,7 +48,8 @@ typedef struct {
     Escada escada;
 } Pet;
 
-typedef enum { BOLA_PARADA, BOLA_MOVENDO, BOLA_PEGA } EstadoBola;
+/* BOLA_NA_MAO: o pet segura; a física para e quem posiciona a bola é o pet_com_bola */
+typedef enum { BOLA_PARADA, BOLA_MOVENDO, BOLA_PEGA, BOLA_NA_MAO } EstadoBola;
 typedef struct { float x, y, vx, vy; int d; EstadoBola est; } Bola;
 
 /* som contínuo vira "música"; plim curto e pausa curta entre faixas não contam */
@@ -69,6 +77,21 @@ typedef struct { int com_som, silencio, ativo; } DetectorMusica;
 #define BOLA_QUIQUE    0.55f /* fração do vy que sobra ao bater no chão */
 #define BOLA_PAREDE    0.8f
 #define BOLA_ATRITO    0.9f  /* rolando no chão */
+
+/* Vôlei. Do pegar ao pouso do saque o main roda o pet a 30 fps, junto com a bola, então os
+   tempos abaixo são em ticks de 33 ms. Distâncias em frações do tamanho do pet. */
+#define TEMPO_PEGAR      9   /* agachado pegando a bola do chão */
+#define TEMPO_LEVANTAR   12  /* bola subindo até em cima da cabeça, e um respiro lá */
+#define TEMPO_LANCAR     6   /* braços no alto depois de soltar a bola */
+#define LANCE_ALTURA     3.0f /* x altura do pet: quanto a bola sobe acima das mãos */
+#define LANCE_FRENTE     16   /* vx da bola = largura / isto: "um pouco pra frente" */
+#define APROX_PASSO      14   /* corrida: largura / isto por tick */
+#define SAQUE_ALTURA     0.9f /* x altura do pet: altura do salto */
+#define SAQUE_FORCA      4    /* vx da bola no golpe = largura / isto (+ sorteio) */
+#define TEMPO_IMPULSO    4    /* agachado antes de saltar */
+#define TEMPO_SUBINDO    2    /* braços pro alto saindo do chão; depois arma o golpe */
+#define TEMPO_CORTADA    4    /* braço esticado depois do golpe; depois desce na frente */
+#define TEMPO_APROX_MAX  60   /* 2 s correndo sem achar o tempo do salto: desiste */
 
 int  tela_em(const Telas *t, int x, int y); /* índice da tela que contém o ponto, ou -1 */
 
@@ -143,5 +166,6 @@ int  bola_precisa_timer(const Bola *b);
 /* você mexeu na bola: larga o que está fazendo (menos o trabalho) e vai brincar */
 void pet_chamar_pra_bola(Pet *p, unsigned (*rnd)(void));
 void pet_com_bola(Pet *p, Bola *b, const Telas *t, unsigned (*rnd)(void));
+int  pet_sacando(const Pet *p); /* do pegar ao fim do salto: o main roda o pet a 30 fps */
 
 #endif
