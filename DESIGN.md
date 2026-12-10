@@ -89,13 +89,16 @@ leve possível em RAM e CPU**.
   pinguim, robozinho, gotinha, Chico, Gemini, gatinho laranja, basquete, Dr. Domm); muda o visual e, por bicho, a ação de
   digitação (`acao`: cesta, o padrão, ou raio), o balão do clique (`pensando`, NULL =
   "Cerebrando…") e os bordões. Novos bichos entram sempre no fim da tabela, para o índice salvo no
-  `config.ini` continuar valendo. Os novos saem de `tools/gerar_bichos.mjs`,
-  que monta as 49 poses de cada um a partir de um desenho base com as mesmas regras do original
+  `config.ini` continuar valendo. Cada bicho é um arquivo em `tools/bichos/` (desenho base, poses
+  à mão e paleta) e a ordem do menu fica em `tools/bichos/index.mjs`; os atores das cenas do Dr. Domm
+  ficam em `tools/cenas/`. Bicho novo = arquivo novo + uma linha no fim do índice, sem tocar no
+  gerador. O `tools/gerar_bichos.mjs` junta tudo e monta as 49 poses de cada um a partir de um desenho base com as mesmas regras do original
   (piscar, pés alternados ou onda, sentar, amassar, costas, fone, notebook); gato, sapo, pinguim
-  e Chico têm andar de lado e escalada de costas desenhados à mão no próprio gerador; a bola de
+  e Chico têm andar de lado e escalada de costas desenhados à mão no arquivo de cada um; a bola de
   basquete (sem pé, com braços) anda quicando e acena, escala e dá o tapa no lugar do chute com os braços. O gatinho
   laranja reaproveita o desenho do gato com outra paleta e listras de malhado (letra `T`). O gerador escreve
-  `src/bichos.h` (commitado; o build não roda Node). Cada bicho tem paleta própria; fone e notebook
+  `src/bichos.h` (commitado; o build não roda Node; marcado como gerado no `.gitattributes`: em
+  conflito de merge, rode o gerador de novo em vez de resolver à mão). Cada bicho tem paleta própria; fone e notebook
   usam a `PALETA` global, por isso `P/p/G/g` são reservadas. Spec:
   [docs/superpowers/specs/2026-12-04-bichinhos-design.md](docs/superpowers/specs/2026-12-04-bichinhos-design.md).
 - **Dr. Domm:** vilão caricato (paródia genérica de vilão de quadrinho, sem nome, logo ou arte de
@@ -142,8 +145,8 @@ leve possível em RAM e CPU**.
   arrastar, Desligar, trocar de bicho, mudança de tela e dormir tiram o pet do `E_ARREMESSO`. No fim
   (triunfo) ele volta ao normal; se você estiver digitando, o ciclo seguinte é o do raio. Os efeitos
   (`luta_desenhar`, só `W Z z`) e os balões (`luta_balao`: em cima de quem fala, abrindo pro lado
-  de fora; `balao_quebrar`: quebra por palavra até `BALAO_LARGURA` px lógicos) saem do `pet.c`; o
-  `main.c` pinta o Tór (espelhado e girado), a grade e o balão (texto GDI, Segoe UI) numa janela
+  de fora; `balao_quebrar`: quebra por palavra até `BALAO_LARGURA` px lógicos) saem do `cenas.c`/`pet.c`; o
+  `cenas_tela.c` pinta o Tór (espelhado e girado), a grade e o balão (texto GDI, Segoe UI) numa janela
   `pixel-pet-luta` no padrão da do raio, pequena, que anda com o Tór a cada quadro (nada de janela
   do tamanho da tela), criada quando o Tór entra e destruída (com DIB e DC) quando ele sai, no fim
   ou num aborto, cortada na união das áreas de trabalho do palco (`Luta.palco`), pixel a pixel
@@ -170,7 +173,7 @@ leve possível em RAM e CPU**.
     borda do monitor do Domm do lado com mais espaço e freia até a fala (`LUTA_T_CHEGADA_MIN` a
     `MAX`, 0,6 a 1,3 s); o peteleco o tira girando pela mesma borda, ou pelo topo, em menos de
     `LUTA_T_PETELECO_MAX` (1 s). O palco é só o monitor do Domm.
-  - **Raios do céu** (`trovao_*` no `pet.c`, `sincronizar_trovao` no `main.c`): da hora em que o
+  - **Raios do céu** (`trovao_*` no `cenas.c`, `sincronizar_trovao` no `cenas_tela.c`): da hora em que o
     Tór termina de erguer o martelo até o contato (a investida inteira, 1 s), vários raios
     recortados e ramificados, miolo branco com brilho azul, descem do topo de cada monitor na área
     de trabalho inteira (`Luta.ceu`: o retângulo de todas as áreas de trabalho; acima de
@@ -254,7 +257,7 @@ leve possível em RAM e CPU**.
   `feixe_desenhar`) é o `FEIXE_REF` (20x16) esticado 2x na chegada e 3x na saída, com o brilho
   rolando pra baixo; desce em linha reta (a área nova por quadro fica pequena) e some afinando das
   bordas pro meio; a paleta `PAL_FEIXE` não tem branco puro (a cor mais clara tem luminância 0,86).
-  Janelas no `main.c`: uma pro feixe (`pixel-pet-feixe`, 64 pixels do sprite de largura, do topo do
+  Janelas no `cenas_tela.c`: uma pro feixe (`pixel-pet-feixe`, 64 pixels do sprite de largura, do topo do
   monitor ao chão do grupo, parada) e uma por ator (`pixel-pet-wakanda`, o quadro com a grade dos
   efeitos em volta, que anda com ele, cortada na união do palco e pixel a pixel quando as alturas
   diferem), todas `WS_EX_LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW | TOPMOST`, os atores acima
@@ -297,7 +300,7 @@ leve possível em RAM e CPU**.
   `pixel-pet-trovao` (`ceu_cena` com `TROVAO_FAIXA`), só na fase `MT_RAIO`, mais um raio por desenho
   guiado até o topo da cabeça do Tanus (`trovao_no_tanus`, `trovao_alvo`). Feixe: a mesma janela
   `pixel-pet-feixe` da Wakanda (`feixe_cena` traduz as fases do martelo nas da Wakanda), em
-  `MT_FEIXE_U`, entre o Capitão e o Tór. Janelas no `main.c`: uma por ator (`pixel-pet-martelo`,
+  `MT_FEIXE_U`, entre o Capitão e o Tór. Janelas no `cenas_tela.c`: uma por ator (`pixel-pet-martelo`,
   `WS_EX_LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW | TOPMOST`), as cinco criadas no primeiro
   quadro e destruídas (com DIB e DC) no fim, em qualquer aborto ou pela rede (`soltar_martelo`);
   escondidas fora de quadro; cortadas na união do palco e pixel a pixel quando as alturas diferem;
@@ -324,7 +327,10 @@ leve possível em RAM e CPU**.
 - Electron/HTML — ~150 MB. Descartada.
 
 ## Decisões de implementação
-- Um `main.c`, compilado com `zig cc` para um `.exe` GUI único, sem dependências.
+- Compilado com `zig cc` para um `.exe` GUI único, sem dependências. As cenas do Dr. Domm ficam
+  à parte: a lógica no `cenas.c` (divide helpers com o `pet.c` pelo `pet_interno.h`) e as janelas no
+  `cenas_tela.c`, que o `main.c` inclui no meio dele. Por isso o simulador dos testes, que inclui o
+  `main.c` sobre um Windows falso, cobre as janelas das cenas sem mudança.
 - Sprites desenhados em código (matriz de pixels por quadro, paleta pequena), escalados ×3–4 em
   bitmap 32-bit com alpha e exibidos via `UpdateLayeredWindow` (per-pixel alpha → clique passa
   fora do bicho).

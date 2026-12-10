@@ -326,11 +326,15 @@ Wakanda e da luta.
 
 | Arquivo | Papel |
 |---|---|
-| `src/pet.c`, `src/pet.h` | Lógica pura, sem Win32: estados, física, escolha de superfície, telas, detectores de música e de digitação, arremesso, raio, luta com o Tór, Chegada em Wakanda e Cena do martelo (inclusive o desenho do raio, dos raios do martelo, dos raios do céu e do feixe em grades de letras, os caminhos da travessia e da investida e a quebra de linha dos balões) |
-| `src/main.c` | Janela layered, render, timers, mouse, bandeja (Ligar/Desligar), hooks, leitura do pico de áudio e da digitação, janelas da cesta, do raio, da luta, dos raios do céu, do feixe e dos atores da Wakanda e da Cena do martelo, balões, Lutar agora, Chegada em Wakanda, Cena do martelo |
+| `src/pet.c`, `src/pet.h` | Lógica pura, sem Win32: estados, física, escolha de superfície, telas, detectores de música e de digitação, arremesso, raio (inclusive o desenho dele em grade de letras) e a quebra de linha dos balões |
+| `src/cenas.c` | Lógica pura das cenas do Dr. Domm: luta com o Tór, raios do céu, Chegada em Wakanda, Cena do martelo e o Lutar agora (fases, caminhos da travessia e da investida, desenho dos raios e do feixe em grades de letras). `src/pet_interno.h` é o que ele divide com o `pet.c` |
+| `src/main.c` | Janela layered, render, timers, mouse, bandeja (Ligar/Desligar), hooks, leitura do pico de áudio e da digitação, janelas da cesta e do raio, balões |
+| `src/cenas_tela.c` | Janelas das cenas do Dr. Domm (luta, raios do céu, feixe, atores da Wakanda e do martelo). É incluído pelo `main.c` (usa os `static` dele), não compila sozinho |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
 | `src/versao.c`, `src/atualizar.c` | Versão gravada no build e atualização automática (WinHTTP, SHA-256, troca do exe) |
-| `tools/gerar_bichos.mjs` | Gera `src/bichos.h` (commitado; o build não roda Node): poses de cada bicho, ação de digitação (cesta ou raio), balão do clique, bordões, o Tór (quadros, paleta e as falas da luta), os atores da Chegada em Wakanda (Tór de machado, Roque, Grut, feixe e impacto) e os da Cena do martelo (Tanus, Capitão Estrela, Tór sentado, martelo, portal e a fala do Tór) |
+| `tools/gerar_bichos.mjs` | Gera `src/bichos.h` (commitado; o build não roda Node) com as regras comuns: as poses derivadas de cada bicho, fone, notebook, vôlei, ação de digitação, balão do clique e bordões |
+| `tools/bichos/*.mjs` | Um arquivo por bicho (desenho base, poses à mão, paleta); `index.mjs` diz a ordem do menu e `comum.mjs` tem os helpers de desenho |
+| `tools/cenas/*.mjs` | Atores das cenas do Dr. Domm, que não são bichos: luta (Tór e falas), Chegada em Wakanda e Cena do martelo |
 | `tools/gerar_icone.c` | Gera o `.ico` do exe a partir do sprite, no build |
 | `tests/test_pet.c` | Testes da lógica (`.\build.ps1 test`) |
 

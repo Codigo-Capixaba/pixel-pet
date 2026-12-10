@@ -18,7 +18,7 @@ $comum = @('-O2', '-std=c11', '-Wall', '-Wextra', '-target', 'x86_64-windows-gnu
 
 if ($Alvo -eq 'test') {
     # sim_main.c inclui o main.c de verdade sobre um Windows falso (testes da luta): precisa das libs do app
-    & $zig cc @comum tests/test_pet.c tests/sim_main.c src/pet.c src/rede.c src/rede_cli.c src/rede_srv.c src/bomba.c src/versao.c src/atualizar.c -o test_pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -lole32 -lwinhttp -lws2_32 -lbcrypt
+    & $zig cc @comum tests/test_pet.c tests/sim_main.c src/pet.c src/cenas.c src/rede.c src/rede_cli.c src/rede_srv.c src/bomba.c src/versao.c src/atualizar.c -o test_pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -lole32 -lwinhttp -lws2_32 -lbcrypt
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     & .\test_pet.exe
     exit $LASTEXITCODE
@@ -30,7 +30,7 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & .\gerar_icone.exe src/pet.ico
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-& $zig cc @comum -s "-DVERSAO=$Versao" src/main.c src/pet.c src/rede.c src/rede_cli.c src/rede_srv.c src/bomba.c src/versao.c src/atualizar.c src/pet.rc -o pixel-pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -lole32 -lwinhttp -lws2_32 -lbcrypt '-Wl,--subsystem,windows'
+& $zig cc @comum -s "-DVERSAO=$Versao" src/main.c src/pet.c src/cenas.c src/rede.c src/rede_cli.c src/rede_srv.c src/bomba.c src/versao.c src/atualizar.c src/pet.rc -o pixel-pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -lole32 -lwinhttp -lws2_32 -lbcrypt '-Wl,--subsystem,windows'
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $kb = [math]::Round((Get-Item pixel-pet.exe).Length / 1KB, 1)
 "pixel-pet.exe ($Versao): $kb KB"
