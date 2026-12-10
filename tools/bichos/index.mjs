@@ -13,5 +13,6 @@ import gemini from './gemini.mjs';
 import gatoLaranja from './gato-laranja.mjs';
 import basquete from './basquete.mjs';
 import drDomm from './dr-domm.mjs';
+import capivara from './capivara.mjs';
 
-export default [gato, sapo, fantasminha, pinguim, robozinho, gotinha, chico, gemini, gatoLaranja, basquete, drDomm];
+export default [gato, sapo, fantasminha, pinguim, robozinho, gotinha, chico, gemini, gatoLaranja, basquete, drDomm, capivara];
