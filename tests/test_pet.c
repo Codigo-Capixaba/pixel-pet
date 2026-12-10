@@ -1555,7 +1555,7 @@ static int tem_cor(const Bicho *b, char c) {
 #define BASQUETE BICHO_BASQUETE
 #define DOMM BICHO_DOMM
 static void test_bichos(void) {
-    CHECK(N_BICHOS == 12);
+    CHECK(N_BICHOS == 13);
     CHECK(BICHOS[BASQUETE].pose[P_ARREMESSO].n == N_ARQ && BICHOS[BASQUETE].fone[P_ARREMESSO].n == N_ARQ);
     CHECK(BICHOS[0].pose[P_ARREMESSO].q == NULL && BICHOS[0].pose[P_ARREMESSO].n == 0);
     CHECK(BICHOS[DOMM].pose[P_RAIO].n == N_RQ && BICHOS[DOMM].fone[P_RAIO].n == N_RQ);
