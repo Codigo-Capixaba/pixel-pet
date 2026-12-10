@@ -1406,14 +1406,20 @@ static int rede_alguem_presente(void) {
 
 /* ---------- vizinhos: os pets desta tela (processo principal + extras) se enxergam por memória compartilhada ---------- */
 
-typedef struct { volatile LONG ms, cx, pes, ativo, caca, alvo, toques, w, h, hits, hit_x, hit_dir; } Viz;
+typedef struct { volatile LONG ms, cx, pes, ativo, caca, alvo, toques, w, h, hits, hit_x, hit_dir, bola; } Viz;
+/* a bola única entre os pets locais: o dono (quem chutou ou pegou por último) simula e publica; os outros copiam */
+typedef struct { volatile LONG dono, seq, x, y, vx, vy, est, ms; } BolaViz;
+static BolaViz *g_vbola;
+static LONG g_vbola_visto;
 static Viz *g_viz;      /* 3 casas: 0 = principal, 1 e 2 = extras */
 static LONG g_viz_toques[3], g_viz_hits[3];
 
 static void vizinhos_iniciar(void) {
-    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(Viz) * 3, L"Local\\pixel-pet-vizinhos");
+    size_t tam = sizeof(Viz) * 3 + sizeof(BolaViz);
+    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)tam, L"Local\\pixel-pet-vizinhos2");
     if (!h) return;
-    g_viz = MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Viz) * 3);
+    g_viz = MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, tam);
+    if (g_viz) g_vbola = (BolaViz *)(g_viz + 3);
     if (g_viz) for (int i = 0; i < 3; i++) { g_viz_toques[i] = g_viz[i].toques; g_viz_hits[i] = g_viz[i].hits; }
 }
 
@@ -1431,6 +1437,42 @@ static int vizinho_mais_perto(DWORD agora, float meu_x, LONG meu_pes) {
         if (d < dmin) { dmin = d; melhor = i; }
     }
     return melhor;
+}
+
+static void bola_publicar(void) {
+    g_vbola->x = (LONG)g_bola.x;
+    g_vbola->y = (LONG)g_bola.y;
+    g_vbola->vx = (LONG)(g_bola.vx * 1000);
+    g_vbola->vy = (LONG)(g_bola.vy * 1000);
+    g_vbola->est = g_bola.est;
+    g_vbola->ms = (LONG)GetTickCount();
+    g_vbola->seq++;
+}
+
+/* chutei ou peguei a bola: ela passa a ser minha, e já publico pra ninguém sobrescrever */
+static void bola_local_tocada(void) {
+    if (!g_vbola || !g_wbola) return;
+    g_vbola->dono = g_extra;
+    bola_publicar();
+}
+
+static void bola_local_tick(void) {
+    if (!g_vbola || !g_wbola || rede_alguem_presente()) return;
+    DWORD agora = GetTickCount();
+    LONG d = g_vbola->dono;
+    int valido = d >= 0 && d < 3 && g_viz[d].ativo && g_viz[d].bola && agora - (DWORD)g_viz[d].ms <= 3000;
+    if (!valido) g_vbola->dono = d = g_extra;
+    if (d == g_extra) { bola_publicar(); return; }
+    if (g_vbola->seq == g_vbola_visto || (g_mouse.ativo && g_mouse.na_bola)) return;
+    g_vbola_visto = g_vbola->seq;
+    g_bola.x = (float)g_vbola->x;
+    g_bola.y = (float)g_vbola->y;
+    g_bola.vx = g_vbola->vx / 1000.0f;
+    g_bola.vy = g_vbola->vy / 1000.0f;
+    g_bola.est = g_vbola->est == BOLA_PEGA || g_vbola->est == BOLA_NA_MAO ? BOLA_PEGA
+               : g_bola.vx == 0 && g_bola.vy == 0 ? BOLA_PARADA : BOLA_MOVENDO;
+    render_bola();
+    if (g_bola.est == BOLA_MOVENDO) ligar_rapido();
 }
 
 /* x do corpo do primeiro vizinho que a linha y encontra à frente de xi; -1 se nenhum */
@@ -1497,6 +1539,7 @@ static void vizinhos_tick(void) {
     if (pet_raio_acertou(&g_pet)) { m->hit_x = g_pet.raio.acerto_x; m->hit_dir = g_pet.raio.lado; m->hits++; }
     m->w = g_pet.w;
     m->h = g_pet.h;
+    m->bola = g_wbola != NULL;
     m->cx = (LONG)meu_x;
     m->pes = meu_pes;
     m->caca = pet_cacando(&g_pet);
@@ -1504,6 +1547,7 @@ static void vizinhos_tick(void) {
     if (g_pet.pegou) { g_pet.pegou = 0; m->toques++; }
     m->ativo = g_ligado && !g_pet.desligado;
     m->ms = (LONG)agora;
+    bola_local_tick();
 }
 
 static void rede_enviar_estado(void) {
@@ -1569,6 +1613,7 @@ static void rede_enviar_bola(void) {
 }
 
 static void rede_bola_tocada(void) {
+    bola_local_tocada();
     if (!g_rede_ligada || g_rede_slot < 0) return;
     g_rede_dono_bola = g_rede_slot;
     rede_enviar_bola();
