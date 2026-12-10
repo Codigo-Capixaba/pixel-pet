@@ -33,6 +33,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_WAKANDA = 125, /* Chegada em Wakanda: idem */
        IDM_MARTELO = 126, /* Cena do martelo: idem */
        IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO,
+       IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define WM_REDE         (WM_APP + 2)
@@ -45,6 +46,10 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
 
 static HWND g_wnd, g_wbola;
 static HANDLE g_mutex;
+/* pets extras: processos filhos (--extra N, N = 1 ou 2), cada um com mutex e config-N.ini próprios */
+static int g_extra;      /* 0 = pet principal; 1..2 = este processo é um extra */
+static HANDLE g_pai;     /* no extra: o principal, pra fechar junto */
+static HANDLE g_filho[3]; /* no principal: os extras em execução */
 static Pet g_pet;
 static Bola g_bola;
 static int g_usar_bola, g_usar_volei, g_usar_plat = 1, g_quadros; /* volei: a bola ligada é a de vôlei */
@@ -227,7 +232,8 @@ static void montar_caminhos(void) {
     wsprintfW(g_dir_cfg, L"%s\\pixel-pet", base);
     wsprintfW(antigo, L"%s\\claude-pet", base);
     MoveFileW(antigo, g_dir_cfg); /* leva a config do nome antigo; falha à toa se já migrou */
-    wsprintfW(g_ini, L"%s\\config.ini", g_dir_cfg);
+    if (g_extra) wsprintfW(g_ini, L"%s\\config-%d.ini", g_dir_cfg, g_extra);
+    else wsprintfW(g_ini, L"%s\\config.ini", g_dir_cfg);
     wsprintfW(g_dir_ativo, L"%s\\ativo", g_dir_cfg);
     CreateDirectoryW(g_dir_cfg, NULL);
     CreateDirectoryW(g_dir_ativo, NULL);
@@ -2108,7 +2114,7 @@ static void chamar_aqui(void) {
     POINT c;
     GetCursorPos(&c);
     Ret m = tela_do_ponto(c);
-    g_pet.x = (float)((m.l + m.r - g_pet.w) / 2);
+    g_pet.x = (float)((m.l + m.r - g_pet.w) / 2 + (g_extra ? (g_extra * 2 - 3) * g_pet.w : 0));
     g_pet.y = (float)m.t;
     g_dormiu_manual = 0;
     pet_soltar(&g_pet, &g_telas, 0, 0);
@@ -2325,11 +2331,69 @@ static void martelo_agora(void) {
     ligar_rapido();
 }
 
+static void ini_extra(int s, WCHAR *out) { wsprintfW(out, L"%s\\config-%d.ini", g_dir_cfg, s); }
+
+static int extra_marcado(int s) {
+    WCHAR k[16];
+    wsprintfW(k, L"extra%d", s);
+    return GetPrivateProfileIntW(L"pet", k, 0, g_ini) != 0;
+}
+
+static void extra_marcar(int s, int v) {
+    WCHAR k[16];
+    wsprintfW(k, L"extra%d", s);
+    WritePrivateProfileStringW(L"pet", k, v ? L"1" : L"0", g_ini);
+}
+
+static int extra_vivo(int s) { return g_filho[s] && WaitForSingleObject(g_filho[s], 0) == WAIT_TIMEOUT; }
+
+static void extra_parar(int s) {
+    if (!g_filho[s]) return;
+    if (extra_vivo(s)) {
+        TerminateProcess(g_filho[s], 0);
+        WaitForSingleObject(g_filho[s], 2000);
+    }
+    CloseHandle(g_filho[s]);
+    g_filho[s] = NULL;
+}
+
+static void extra_abrir(int s) {
+    WCHAR exe[MAX_PATH], cmd[MAX_PATH + 48];
+    if (!GetModuleFileNameW(NULL, exe, MAX_PATH)) return;
+    wsprintfW(cmd, L"\"%s\" --extra %d --pai %lu", exe, s, GetCurrentProcessId());
+    STARTUPINFOW si = { .cb = sizeof si };
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) return;
+    CloseHandle(pi.hThread);
+    g_filho[s] = pi.hProcess;
+}
+
+/* v: 0 = desligado; 1 + i = o bicho i. O bicho do extra fica no config-N.ini dele */
+static void extra_definir(int s, int v) {
+    extra_parar(s);
+    extra_marcar(s, v > 0);
+    if (v <= 0) return;
+    WCHAR ini[MAX_PATH], b[8];
+    ini_extra(s, ini);
+    wsprintfW(b, L"%d", v - 1);
+    WritePrivateProfileStringW(L"pet", L"bicho", b, ini);
+    extra_abrir(s);
+}
+
+/* um extra fechado pelo menu dele (Remover este pet) fica desligado também aqui */
+static void extra_sincronizar(void) {
+    for (int s = 1; s <= 2; s++)
+        if (extra_marcado(s) && !extra_vivo(s)) { extra_parar(s); extra_marcar(s, 0); }
+}
+
 static void abrir_menu(void) {
+    if (!g_extra) extra_sincronizar();
     HMENU m = CreatePopupMenu(), tam = CreatePopupMenu(), acoes = CreatePopupMenu(), bichos = CreatePopupMenu();
     int dormindo = g_pet.est == E_DORMINDO;
-    AppendMenuW(m, MF_STRING, IDM_LIGAR, g_ligado ? L"Desligar" : L"Ligar");
-    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    if (!g_extra) {
+        AppendMenuW(m, MF_STRING, IDM_LIGAR, g_ligado ? L"Desligar" : L"Ligar");
+        AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    }
     if (BICHOS[g_bicho].acao == ACAO_RAIO) { /* cinza desligado ou com o raio ou qualquer cena já em andamento */
         AppendMenuW(m, MF_STRING | (g_ligado && pet_pode_lutar_agora(&g_pet) ? 0 : MF_GRAYED), IDM_LUTAR, L"Lutar agora");
         AppendMenuW(m, MF_STRING | (g_ligado && pet_pode_wakanda(&g_pet) ? 0 : MF_GRAYED), IDM_WAKANDA, L"Chegada em Wakanda");
@@ -2368,9 +2432,26 @@ static void abrir_menu(void) {
     AppendMenuW(dupla, MF_STRING, IDM_REDE_ENTRAR, L"Entrar com o convite copiado");
     if (g_rede_ligada) AppendMenuW(dupla, MF_STRING | (g_jogo.ativo && !g_solo ? MF_CHECKED : 0), IDM_JOGO, L"Jogar bombinha");
     if (g_rede_ligada) AppendMenuW(dupla, MF_STRING, IDM_REDE_SAIR, L"Desconectar");
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)dupla, L"Pets em dupla");
+    if (!g_extra) AppendMenuW(m, MF_POPUP, (UINT_PTR)dupla, L"Pets em dupla");
+    else DestroyMenu(dupla);
+    if (!g_extra) {
+        HMENU extras = CreatePopupMenu();
+        for (int s = 1; s <= 2; s++) {
+            HMENU sub = CreatePopupMenu();
+            WCHAR ini[MAX_PATH], rot[64];
+            ini_extra(s, ini);
+            int vivo = extra_vivo(s), atual = GetPrivateProfileIntW(L"pet", L"bicho", 0, ini);
+            AppendMenuW(sub, MF_STRING | (vivo ? 0 : MF_CHECKED), IDM_EXTRA0 + (s - 1) * 32, L"Desligado");
+            for (int i = 0; i < N_BICHOS; i++)
+                AppendMenuW(sub, MF_STRING | (vivo && atual == i ? MF_CHECKED : 0), IDM_EXTRA0 + (s - 1) * 32 + 1 + i, BICHOS[i].nome);
+            wsprintfW(rot, L"Pet %d: %s", s + 1, vivo && atual >= 0 && atual < N_BICHOS ? BICHOS[atual].nome : L"desligado");
+            AppendMenuW(extras, MF_POPUP, (UINT_PTR)sub, rot);
+        }
+        AppendMenuW(m, MF_POPUP, (UINT_PTR)extras, L"Pets simult\x00e2neos");
+    }
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    if (atualizacao_pronta()) {
+    if (g_extra) {
+    } else if (atualizacao_pronta()) {
         WCHAR novo[48];
         wsprintfW(novo, L"Atualizar para %S", atualizacao_versao());
         AppendMenuW(m, MF_STRING, IDM_ATUALIZAR, novo);
@@ -2382,7 +2463,7 @@ static void abrir_menu(void) {
     wsprintfW(versao, L"Vers\x00e3o %S", VERSAO_ATUAL);
     AppendMenuW(m, MF_STRING | MF_GRAYED, 0, versao);
 fim:
-    AppendMenuW(m, MF_STRING, IDM_FECHAR, L"Fechar");
+    AppendMenuW(m, MF_STRING, IDM_FECHAR, g_extra ? L"Remover este pet" : L"Fechar");
 
     POINT pt;
     GetCursorPos(&pt);
@@ -2473,6 +2554,7 @@ fim:
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
     default:
         if (id >= IDM_BICHO0 && id < IDM_BICHO0 + N_BICHOS) trocar_bicho(id - IDM_BICHO0);
+        else if (id >= IDM_EXTRA0 && id < IDM_EXTRA0 + 64) extra_definir((id - IDM_EXTRA0) / 32 + 1, (id - IDM_EXTRA0) % 32);
         break;
     }
 }
@@ -2792,8 +2874,22 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     /* qualquer "--hook ..." termina aqui: nunca abrir o pet a partir de um hook */
     if (strncmp(cmd, "--hook", 6) == 0 && (cmd[6] == 0 || cmd[6] == ' ')) return modo_hook(cmd + 6);
 
-    g_mutex = CreateMutexW(NULL, TRUE, L"Local\\pixel-pet");
-    if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+    if (strncmp(cmd, "--extra ", 8) == 0) {
+        g_extra = cmd[8] - '0';
+        if (g_extra < 1 || g_extra > 2) return 0;
+        const char *pai = strstr(cmd, "--pai ");
+        if (pai) g_pai = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)atol(pai + 6));
+    }
+    WCHAR nome_mutex[40];
+    wsprintfW(nome_mutex, g_extra ? L"Local\\pixel-pet-extra-%d" : L"Local\\pixel-pet", g_extra);
+    for (int t = 0;; t++) {
+        g_mutex = CreateMutexW(NULL, TRUE, nome_mutex);
+        if (GetLastError() != ERROR_ALREADY_EXISTS) break;
+        CloseHandle(g_mutex);
+        g_mutex = NULL;
+        if (!g_extra || t >= 25) return 0; /* o extra espera o antigo fechar (atualização) */
+        Sleep(200);
+    }
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
@@ -2847,9 +2943,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
         pet_desligar(&g_pet); /* salvo desligado: só o ícone cinza, até o Ligar */
     }
     seguir_tema_do_windows();
-    adicionar_bandeja();
+    if (!g_extra) adicionar_bandeja();
     if (g_ligado) acordar_tudo();
-    atualizacao_iniciar();
+    if (!g_extra) atualizacao_iniciar();
 
     /* hooks do pet e registro de sessões do Claude Code: qualquer mudança reavalia o sinal */
     const WCHAR *pastas[] = { g_dir_ativo, g_dir_sessoes };
@@ -2860,6 +2956,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
         HANDLE v = FindFirstChangeNotificationW(pastas[i], FALSE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
         if (v != INVALID_HANDLE_VALUE) vigias[n++] = v;
     }
+    if (!g_extra) for (int e = 1; e <= 2; e++) if (extra_marcado(e)) extra_abrir(e);
     MSG msg;
     for (;;) {
         /* acorda pelo menos 1x por segundo, com mensagem ou sem: a rede de segurança da luta roda mesmo
@@ -2874,11 +2971,13 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
             if (msg.message == WM_QUIT) {
                 for (int i = 0; i < n; i++) FindCloseChangeNotification(vigias[i]);
                 if (g_mutex) ReleaseMutex(g_mutex);
+                if (!g_extra) { extra_parar(1); extra_parar(2); }
                 return 0;
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
         vigiar_luta();
+        if (g_pai && WaitForSingleObject(g_pai, 0) == WAIT_OBJECT_0) return 0; /* o principal saiu */
     }
 }
