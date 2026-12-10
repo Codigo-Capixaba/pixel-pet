@@ -17,7 +17,8 @@ if (-not $zig) { throw 'zig não encontrado: winget install -e --id zig.zig' }
 $comum = @('-O2', '-std=c11', '-Wall', '-Wextra', '-target', 'x86_64-windows-gnu')
 
 if ($Alvo -eq 'test') {
-    & $zig cc @comum tests/test_pet.c src/pet.c src/rede.c src/bomba.c src/versao.c -o test_pet.exe
+    # sim_main.c inclui o main.c de verdade sobre um Windows falso (testes da luta): precisa das libs do app
+    & $zig cc @comum tests/test_pet.c tests/sim_main.c src/pet.c src/rede.c src/rede_cli.c src/rede_srv.c src/bomba.c src/versao.c src/atualizar.c -o test_pet.exe -luser32 -lgdi32 -ldwmapi -lshell32 -lole32 -lwinhttp -lws2_32 -lbcrypt
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     & .\test_pet.exe
     exit $LASTEXITCODE

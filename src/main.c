@@ -24,9 +24,16 @@
 #define DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ((DPI_AWARENESS_CONTEXT)-4)
 #endif
 
-enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_AUDIO = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6 };
+/* ID_SENSORES: 1x por segundo, música e digitação (era o timer só do áudio) */
+enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6 };
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
-       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_JOGO, IDM_SOLO, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR, IDM_VOLEI, IDM_BICHO0 = 200 };
+       IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_JOGO, IDM_SOLO, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR,
+       IDM_ARREMESSAR, IDM_LIGAR,
+       IDM_LUTAR = 124, /* Lutar agora: também por WM_COMMAND de fora, na janela principal (classe pixel-pet) */
+       IDM_WAKANDA = 125, /* Chegada em Wakanda: idem */
+       IDM_MARTELO = 126, /* Cena do martelo: idem */
+       IDM_VOLEI,
+       IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define WM_REDE         (WM_APP + 2)
 #define TICK_MS         100
@@ -57,6 +64,73 @@ static int g_njanelas;
 static int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel do sprite */
 static int g_reagir_musica = 1, g_musica_ativa, g_audio_leituras;
 static DetectorMusica g_det;
+static int g_usar_arremesso = 1, g_digitando;
+static DetectorDigitacao g_digit;
+static struct { DWORD entrada; POINT cursor; int valida; } g_leitura; /* a leitura anterior */
+static int g_ligado = 1, g_apareceu; /* Ligar/Desligar na bandeja; apareceu: já entrou na tela uma vez */
+static HWND g_wcesta;
+static HDC g_cesta_dc;
+static HBITMAP g_cesta_dib;
+static HGDIOBJ g_cesta_orig;
+static unsigned *g_cesta_px;
+static int g_cesta_desenho = -1; /* quadro e lado já desenhados na DIB */
+static POINT g_cesta_pos;
+static HWND g_wraio; /* janela do raio (bicho com ACAO_RAIO), no mesmo padrão da cesta */
+static HDC g_raio_dc;
+static HBITMAP g_raio_dib;
+static HGDIOBJ g_raio_orig;
+static unsigned *g_raio_px;
+static HWND g_wluta; /* janela da luta com o Tór (ACAO_RAIO); a DIB e o DC só existem durante a cena */
+static HDC g_luta_dc;
+static HBITMAP g_luta_dib;
+static HGDIOBJ g_luta_orig;
+static unsigned *g_luta_px;
+static int g_luta_dw, g_luta_dh, g_luta_w, g_luta_h; /* tamanho da DIB; parte usada neste quadro */
+static Ret g_luta_ret;                               /* onde a janela está na tela */
+/* raios do céu na investida: janela do tamanho da área de trabalho inteira, com a DIB, o DC, a grade do
+   pet.c e, por coluna da grade, as linhas pintadas no desenho que está na tela (pra apagar só elas) */
+static HWND g_wtrovao;
+static HDC g_trovao_dc;
+static HBITMAP g_trovao_dib;
+static HGDIOBJ g_trovao_orig;
+static unsigned *g_trovao_px;
+static char *g_trovao_grade;
+static int (*g_trovao_sujo)[2];
+static int g_trovao_gw, g_trovao_gh, g_trovao_w, g_trovao_h, g_trovao_troca, g_trovao_falhou;
+static double g_trovao_quando; /* quando o desenho atual foi pra tela (ms) */
+static Ret g_trovao_ret;
+/* rede de segurança da luta (vigiar_luta): quando a cena começou (0 = fora dela), última conferência,
+   conferências seguidas com a janela da luta viva sem cena, e o último tick do timer rápido (pro log) */
+static DWORD g_luta_desde, g_vigia_luta, g_ultimo_rapido;
+static int g_luta_sem_cena;
+/* Chegada em Wakanda: uma janela por ator (Grut, Tór, Roque) e a do feixe, criadas na cena e destruídas no fim
+   (ou num aborto). Os atores pintam numa DIB só (a grade dos efeitos, LUTA_GW x LUTA_GH pixels do sprite), uma
+   vez cada, antes do UpdateLayeredWindow de cada janela; o feixe tem a DIB e a grade dele. A rede de segurança
+   conta o tempo da cena (g_wk_desde) e as conferências com janela da cena viva fora dela. */
+static HWND g_wwk[N_WKA], g_wfeixe;
+static HDC g_wk_dc, g_feixe_dc;
+static HBITMAP g_wk_dib, g_feixe_dib;
+static HGDIOBJ g_wk_orig, g_feixe_orig;
+static unsigned *g_wk_px, *g_feixe_px;
+static int g_wk_dw, g_wk_dh, g_feixe_gw, g_feixe_gh, g_feixe_falhou;
+static char *g_feixe_grade;
+static Ret g_wk_ret[N_WKA], g_feixe_ret;
+static DWORD g_wk_desde;
+static int g_wk_sem_cena;
+/* Cena do martelo: uma janela por ator (portal, Tór, Tanus, Capitão e martelo, de baixo pra cima), criadas no
+   começo da cena e destruídas no fim (ou num aborto); o feixe da saída é a janela do feixe da Wakanda. Os
+   atores pintam numa DIB só, que cresce até o maior (o Tór com o balão), uma vez cada, antes do
+   UpdateLayeredWindow de cada janela. A rede de segurança conta o tempo da cena (g_mt_desde) e as conferências
+   com janela dela viva fora dela. */
+static HWND g_wmt[N_MTA];
+static HDC g_mt_dc;
+static HBITMAP g_mt_dib;
+static HGDIOBJ g_mt_orig;
+static unsigned *g_mt_px;
+static int g_mt_dw, g_mt_dh, g_mt_balao; /* tamanho da DIB; o balão do Tór foi pintado no último quadro */
+static Ret g_mt_ret[N_MTA];
+static DWORD g_mt_desde;
+static int g_mt_sem_cena;
 /* IAudioMeterInformation: o header do mingw só declara pra C++; basta o começo da vtable */
 typedef struct {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
@@ -176,6 +250,8 @@ static void ler_config(void) {
     g_usar_escalar = GetPrivateProfileIntW(L"pet", L"escalar", 1, g_ini) != 0;
     g_usar_dancar = GetPrivateProfileIntW(L"pet", L"dancar", 1, g_ini) != 0;
     g_dormir_sozinho = GetPrivateProfileIntW(L"pet", L"dormir_sozinho", 1, g_ini) != 0;
+    g_usar_arremesso = GetPrivateProfileIntW(L"pet", L"arremessar", 1, g_ini) != 0;
+    g_ligado = GetPrivateProfileIntW(L"pet", L"ligado", 1, g_ini) != 0;
     WCHAR relay[256];
     GetPrivateProfileStringW(L"rede", L"relay", L"ws://127.0.0.1:8080", relay, 256, g_ini);
     if (!WideCharToMultiByte(CP_UTF8, 0, relay, -1, g_relay, sizeof g_relay, NULL, NULL)) lstrcpyA(g_relay, "ws://127.0.0.1:8080");
@@ -196,6 +272,8 @@ static void salvar_config(void) {
     WritePrivateProfileStringW(L"pet", L"escalar", g_usar_escalar ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"dancar", g_usar_dancar ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"dormir_sozinho", g_dormir_sozinho ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"arremessar", g_usar_arremesso ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"ligado", g_ligado ? L"1" : L"0", g_ini);
     wsprintfW(v, L"%d", g_bicho);
     WritePrivateProfileStringW(L"pet", L"bicho", v, g_ini);
 }
@@ -377,11 +455,27 @@ static int contar_sessoes_ativas(void) {
 
 /* ---------- área, janelas e superfície ---------- */
 
+/* dpi de um monitor (GetDpiForMonitor do shcore, carregado na primeira vez); 0 = não deu pra saber */
+typedef HRESULT (WINAPI *FnDpiMonitor)(HMONITOR, int, UINT *, UINT *);
+static int dpi_do_monitor(HMONITOR mon) {
+    static FnDpiMonitor fn;
+    static int carregou;
+    if (!carregou) {
+        carregou = 1;
+        HMODULE sh = LoadLibraryExW(L"shcore.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (sh) fn = (FnDpiMonitor)(void *)GetProcAddress(sh, "GetDpiForMonitor");
+    }
+    UINT x = 0, y = 0;
+    return fn && fn(mon, 0 /* MDT_EFFECTIVE_DPI */, &x, &y) == S_OK ? (int)x : 0;
+}
+
 static BOOL CALLBACK enum_monitor(HMONITOR mon, HDC dc, LPRECT r, LPARAM l) {
     (void)dc; (void)r; (void)l;
     MONITORINFO mi = { .cbSize = sizeof mi };
-    if (g_telas.n < MAX_TELAS && GetMonitorInfoW(mon, &mi))
+    if (g_telas.n < MAX_TELAS && GetMonitorInfoW(mon, &mi)) {
+        g_telas.dpi[g_telas.n] = dpi_do_monitor(mon); /* dpi diferente entre os monitores: o Tór não atravessa */
         g_telas.r[g_telas.n++] = (Ret){ mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom };
+    }
     return TRUE;
 }
 
@@ -447,7 +541,9 @@ static int chao_bola(void) {
     return chao_em((int)g_bola.x + g_bola.d / 2, (int)g_bola.y + g_bola.d);
 }
 
-static int no_ar(void) { return g_pet.est == E_CAINDO || g_pet.est == E_SALTO || g_pet.est == E_SAQUE; }
+static int a_30fps(void) { return pet_30fps(&g_pet); } /* no ar (inclui o voo do arremesso) ou com o raio voando */
+/* o chão pode mudar (no voo também: ele desce até o que estiver embaixo) */
+static int caindo(void) { return g_pet.est == E_CAINDO || g_pet.est == E_SALTO || g_pet.est == E_VOANDO || g_pet.est == E_SAQUE; }
 
 static int bola_ativa(void) {
     return g_wbola && bola_precisa_timer(&g_bola);
@@ -473,15 +569,59 @@ static void desenhar_sprite(const char *const *linhas, int w, int h, int x0, int
         }
 }
 
-static void desenhar_balao(const WCHAR *txt, int x_cabeca, int y_base) {
+/* k quartos de volta no sentido horário (deitado, o quadro fica 16x20), com os pés no mesmo lugar */
+static void desenhar_girado(const char *const *linhas, int k, int x0, int y0, int s, int espelhar) {
+    int w = (k & 1) ? SPR_H : SPR_W, h = (k & 1) ? SPR_W : SPR_H;
+    x0 += (SPR_W - w) * s / 2;
+    y0 += (SPR_H - h) * s;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            int d = espelhar ? w - 1 - x : x, sx = d, sy = y;
+            if (k == 1) { sx = y; sy = SPR_H - 1 - d; }
+            else if (k == 2) { sx = SPR_W - 1 - d; sy = SPR_H - 1 - y; }
+            else if (k == 3) { sx = SPR_W - 1 - y; sy = d; }
+            char c = linhas[sy][sx];
+            if (c != '.') bloco(x0 + x * s, y0 + y * s, s, cor_pet(c));
+        }
+}
+
+/* bicho sem arremesso desenhado (só o Basquete tem): mira agachado, sobe no quadro de pulo, gira o
+   de queda de 90 em 90 graus, comemora acenando e senta quando erra */
+static const char *const *quadro_generico(const Pose *ps, int papel, int *giro) {
+    int pose = P_PARADO, i = 0;
+    *giro = 0;
+    if (papel >= ARQ_GIRO && papel < ARQ_GIRO + 4) {
+        pose = P_CAINDO;
+        *giro = papel - ARQ_GIRO;
+    } else if (papel == ARQ_MIRA || papel == ARQ_POUSO) {
+        pose = P_POUSO;
+    } else if (papel == ARQ_SOBE) {
+        pose = P_PULO;
+        i = 2;
+    } else if (papel == ARQ_FESTA || papel == ARQ_FESTA + 1) {
+        pose = P_ACENO;
+        i = papel - ARQ_FESTA;
+    } else if (papel == ARQ_ERROU) {
+        pose = P_SENTADO;
+    }
+    return ps[pose].q[i % ps[pose].n];
+}
+
+/* centrado: em cima da cabeça (bordão do raio); senão começa em x e, sem espaço à direita na tela, vai
+   pro lado esquerdo da cabeça (pensando) */
+static void desenhar_balao(const WCHAR *txt, int x, int y_base, int centrado) {
     SIZE t;
     HGDIOBJ fonte_antiga = SelectObject(g_memdc, g_fonte);
     GetTextExtentPoint32W(g_memdc, txt, lstrlenW(txt), &t);
     int pad = g_esc * 2, bw = t.cx + pad * 2, bh = t.cy + pad;
-    int x = x_cabeca;
-    /* sem espaço à direita na tela: balão vai pro lado esquerdo da cabeça */
     POINT cabeca = { (LONG)g_pet.x + g_pet.w / 2, (LONG)g_pet.y };
-    if (g_pet.x + g_pet.w + bw > tela_do_ponto(cabeca).r) x = g_ml - bw + g_esc * 2;
+    if (centrado) {
+        x = g_ml + g_pet.w / 2 - bw / 2;
+        if (x + bw > g_ww) x = g_ww - bw;
+        if (x < 0) x = 0;
+    } else if (g_pet.x + g_pet.w + bw > tela_do_ponto(cabeca).r) {
+        x = g_ml - bw + g_esc * 2;
+    }
     int y = y_base - bh;
     if (y < 0) y = 0;
     unsigned borda = cor('D'), fundo = 0xFFFFFFFFu;
@@ -504,7 +644,7 @@ static void desenhar_balao(const WCHAR *txt, int x_cabeca, int y_base) {
 
 /* cria, posiciona ou destrói a janela de uma tábua; todas usam a mesma DIB */
 static void sincronizar_tabua(HWND *wnd, int quer, const Ret *r) {
-    quer = quer && g_plat_px;
+    quer = quer && g_plat_px && g_ligado;
     if (quer && !*wnd) {
         *wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                                L"pixel-pet-plat", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
@@ -552,6 +692,816 @@ static void quebrar_tabua(const Ret *r) {
     render_cacos();
 }
 
+static void soltar_dib_cesta(void) {
+    if (g_wcesta) { DestroyWindow(g_wcesta); g_wcesta = NULL; }
+    if (g_cesta_dib) {
+        SelectObject(g_cesta_dc, g_cesta_orig);
+        DeleteObject(g_cesta_dib);
+        g_cesta_dib = NULL;
+    }
+    g_cesta_px = NULL;
+    g_cesta_desenho = -1;
+}
+
+static void soltar_dib_raio(void) {
+    if (g_wraio) { DestroyWindow(g_wraio); g_wraio = NULL; }
+    if (g_raio_dib) {
+        SelectObject(g_raio_dc, g_raio_orig);
+        DeleteObject(g_raio_dib);
+        g_raio_dib = NULL;
+    }
+    g_raio_px = NULL;
+}
+
+/* O raio também tem janela própria, criada quando a bola aparece na mão e destruída depois da
+   explosão, no padrão da cesta: clique passa, sem foco, fora da lista de chão e acima do pet (a bola
+   cobre a palma). A grade vem do pet.c já desenhada, atirando pra direita; virado pra esquerda, espelha.
+   Muda a cada tick, então é redesenhada sempre; a DIB tem o tamanho do maior raio. */
+static void sincronizar_raio(void) {
+    if (!g_ligado || !pet_raio_visivel(&g_pet)) {
+        if (g_wraio) { DestroyWindow(g_wraio); g_wraio = NULL; }
+        return;
+    }
+    int dw = RAIO_GW * g_esc, h = RAIO_GH * g_esc;
+    if (!g_raio_px) {
+        if (!g_raio_dc) g_raio_dc = CreateCompatibleDC(NULL);
+        BITMAPINFO bi = { 0 };
+        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+        bi.bmiHeader.biWidth = dw;
+        bi.bmiHeader.biHeight = -h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        g_raio_dib = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&g_raio_px, NULL, 0);
+        if (!g_raio_dib) { g_raio_px = NULL; return; }
+        HGDIOBJ antigo = SelectObject(g_raio_dc, g_raio_dib);
+        if (!g_raio_orig) g_raio_orig = antigo;
+    }
+    int nova = !g_wraio;
+    if (nova) {
+        g_wraio = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                                  L"pixel-pet-raio", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+        if (!g_wraio) return;
+    }
+    static char grade[RAIO_GH][RAIO_GW];
+    int gw, esp = g_pet.raio.lado < 0;
+    Ret r = raio_janela(&g_pet, &gw);
+    raio_desenhar(&g_pet, grade);
+    memset(g_raio_px, 0, (size_t)dw * h * 4);
+    for (int y = 0; y < RAIO_GH; y++)
+        for (int x = 0; x < gw; x++) {
+            char c = grade[y][esp ? gw - 1 - x : x];
+            if (c == '.') continue;
+            unsigned cc = cor_pet(c); /* as cores da energia são do bicho */
+            for (int j = 0; j < g_esc; j++)
+                for (int i = 0; i < g_esc; i++) g_raio_px[(y * g_esc + j) * dw + x * g_esc + i] = cc;
+        }
+    POINT pos = { r.l, r.t }, zero = { 0, 0 };
+    SIZE tam = { gw * g_esc, h };
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    UpdateLayeredWindow(g_wraio, NULL, &pos, &tam, g_raio_dc, &zero, 0, &bf, ULW_ALPHA);
+    if (nova) ShowWindow(g_wraio, SW_SHOWNOACTIVATE);
+    SetWindowPos(g_wraio, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+/* ---------- janela da luta: o Tór, os raios do martelo e os balões ---------- */
+
+static unsigned cor_tor(char c) {
+    for (int i = 0; i < NQ(PAL_TOR); i++)
+        if (PAL_TOR[i].c == c) return 0xFF000000u | PAL_TOR[i].rgb;
+    return 0;
+}
+
+/* quadrado de s x s na DIB da luta, cortado nas bordas dela (que já é a tela do Domm) */
+static void luta_bloco(int x, int y, int s, unsigned c) {
+    for (int j = y < 0 ? 0 : y; j < y + s && j < g_luta_h; j++)
+        for (int i = x < 0 ? 0 : x; i < x + s && i < g_luta_w; i++) g_luta_px[j * g_luta_dw + i] = c;
+}
+
+/* o Tór, espelhado se virado pra esquerda e girado k quartos de volta (horário) em volta do meio do quadro */
+static void luta_pintar_tor(const char *const *linhas, int x0, int y0, int s, int esp, int k) {
+    int w = (k & 1) ? SPR_H : SPR_W, h = (k & 1) ? SPR_W : SPR_H;
+    x0 += (SPR_W - w) * s / 2;
+    y0 += (SPR_H - h) * s / 2;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            int sx = x, sy = y;
+            if (k == 1) { sx = y; sy = SPR_H - 1 - x; }
+            else if (k == 2) { sx = SPR_W - 1 - x; sy = SPR_H - 1 - y; }
+            else if (k == 3) { sx = SPR_W - 1 - y; sy = x; }
+            char c = linhas[sy][esp ? SPR_W - 1 - sx : sx];
+            if (c != '.') luta_bloco(x0 + x * s, y0 + y * s, s, cor_tor(c));
+        }
+}
+
+/* Balão de várias linhas (balao_quebrar, pet.c), com rabinho apontando pra cabeça de quem fala. Mesmo
+   desenho do balão do pet (borda, fundo branco, cantos cortados, texto escuro), medido com a mesma fonte. */
+typedef struct { LinhaBalao l[BALAO_MAX_LINHAS]; int n, lh, pad, cauda; Ret r; int bico_x; const WCHAR *txt; } Balao;
+
+static int largura_texto(const wchar_t *s, int n, void *dc) {
+    SIZE t;
+    GetTextExtentPoint32W((HDC)dc, s, n, &t);
+    return t.cx;
+}
+
+/* mede e posiciona: o bico em (ax, ay), o corpo aberto pro lado afasta, tudo dentro da tela m */
+static void balao_montar(Balao *b, HDC dc, const WCHAR *txt, int ax, int ay, int afasta, const Ret *m) {
+    UINT dpi = GetDpiForWindow(g_wnd);
+    if (!dpi) dpi = 96;
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    b->txt = txt;
+    b->n = balao_quebrar(txt, MulDiv(BALAO_LARGURA, (int)dpi, 96), largura_texto, dc, b->l, BALAO_MAX_LINHAS);
+    b->lh = tm.tmHeight;
+    b->pad = g_esc * 2;
+    b->cauda = g_esc * 2;
+    int tw = 0;
+    for (int i = 0; i < b->n; i++) {
+        int w = largura_texto(txt + b->l[i].ini, b->l[i].n, dc);
+        if (w > tw) tw = w;
+    }
+    int bw = tw + b->pad * 2, bh = b->n * b->lh + b->pad;
+    int l = afasta > 0 ? ax - 4 * g_esc : ax + 4 * g_esc - bw, base = ay - g_esc / 2 - b->cauda;
+    if (l + bw > m->r) l = m->r - bw;
+    if (l < m->l) l = m->l;
+    int t = base - bh;
+    if (t < m->t) t = m->t; /* sem lugar em cima: desce (o rabinho encolhe) */
+    b->r = (Ret){ l, t, l + bw, t + bh };
+    b->bico_x = ax < l + b->pad ? l + b->pad : ax > l + bw - b->pad ? l + bw - b->pad : ax;
+}
+
+/* quadrado de s x s numa DIB de largura dw, cortado na parte usada (w x h) */
+static void bloco_em(unsigned *px, int dw, int w, int h, int x, int y, int s, unsigned c) {
+    for (int j = y < 0 ? 0 : y; j < y + s && j < h; j++)
+        for (int i = x < 0 ? 0 : x; i < x + s && i < w; i++) px[(size_t)j * dw + i] = c;
+}
+
+/* o balão numa DIB (dc; pixels px com largura dw, parte usada w x h) cujo canto está em (ox, oy) na tela */
+static void balao_pintar_em(HDC dc, unsigned *px, int dw, int w, int h, const Balao *b, int ox, int oy) {
+    unsigned borda = cor('D'), fundo = 0xFFFFFFFFu;
+    int x = b->r.l - ox, y = b->r.t - oy, bw = b->r.r - b->r.l, bh = b->r.b - b->r.t;
+    for (int j = 0; j < bh; j++)
+        for (int i = 0; i < bw; i++) {
+            if ((i == 0 || i == bw - 1) && (j == 0 || j == bh - 1)) continue;
+            int borda_aqui = i == 0 || j == 0 || i == bw - 1 || j == bh - 1;
+            bloco_em(px, dw, w, h, x + i, y + j, 1, borda_aqui ? borda : fundo);
+        }
+    /* rabinho: triângulo pra baixo, fundido com a base do balão */
+    int bx = b->bico_x - ox;
+    for (int j = 0; j < b->cauda; j++) {
+        int hw = (b->cauda - 1 - j) / 2;
+        for (int i = -hw; i <= hw; i++) bloco_em(px, dw, w, h, bx + i, y + bh - 1 + j, 1, i == -hw || i == hw ? borda : fundo);
+        if (j == b->cauda - 1) bloco_em(px, dw, w, h, bx, y + bh - 1 + j, 1, borda);
+    }
+    HGDIOBJ antiga = SelectObject(dc, g_fonte);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(0x2B, 0x1D, 0x17));
+    for (int i = 0; i < b->n; i++) { /* cada linha centrada */
+        int lw = largura_texto(b->txt + b->l[i].ini, b->l[i].n, dc);
+        TextOutW(dc, x + (bw - lw) / 2, y + b->pad / 2 + i * b->lh, b->txt + b->l[i].ini, b->l[i].n);
+    }
+    SelectObject(dc, antiga);
+    GdiFlush();
+    /* GDI zera o alpha do que escreve: o miolo do balão é todo opaco */
+    for (int j = 1; j < bh - 1; j++)
+        for (int i = 1; i < bw - 1; i++)
+            if (x + i >= 0 && x + i < w && y + j >= 0 && y + j < h) px[(size_t)(y + j) * dw + x + i] |= 0xFF000000u;
+}
+
+/* o balão na DIB da luta */
+static void balao_pintar(const Balao *b, int ox, int oy) { balao_pintar_em(g_luta_dc, g_luta_px, g_luta_dw, g_luta_w, g_luta_h, b, ox, oy); }
+
+/* acabou a cena (ou abortou): janela, DIB e DC somem juntos */
+static void soltar_luta(void) {
+    if (g_wluta) { DestroyWindow(g_wluta); g_wluta = NULL; }
+    if (g_luta_dib) {
+        SelectObject(g_luta_dc, g_luta_orig);
+        DeleteObject(g_luta_dib);
+        g_luta_dib = NULL;
+    }
+    if (g_luta_dc) { DeleteDC(g_luta_dc); g_luta_dc = NULL; }
+    g_luta_orig = NULL;
+    g_luta_px = NULL;
+    g_luta_dw = g_luta_dh = g_luta_w = g_luta_h = 0;
+}
+
+static Ret uniao(Ret a, Ret b) {
+    return (Ret){ a.l < b.l ? a.l : b.l, a.t < b.t ? a.t : b.t, a.r > b.r ? a.r : b.r, a.b > b.b ? a.b : b.b };
+}
+
+static int no_ret(const Ret *r, int x, int y) { return x >= r->l && x < r->r && y >= r->t && y < r->b; }
+
+/* o monitor do palco onde está o ponto (o balão de quem fala fica dentro dele); fora, o do Domm */
+static Ret palco_do_ponto(const Luta *l, int x, int y) {
+    for (int i = 0; i < l->npalco; i++)
+        if (no_ret(&l->palco[i], x, y)) return l->palco[i];
+    return l->tela;
+}
+
+/* A luta tem uma janela só dela, no padrão da do raio (layered, clique passa, sem foco, fora da lista de
+   chão, acima do pet), criada quando o Tór entra em cena e destruída quando ele sai (ou a cena aborta),
+   com a DIB e o DC junto. Anda com o Tór a cada quadro (na travessia, de um monitor ao outro). Cobre o Tór,
+   os efeitos e o balão da vez, e é cortada no palco: a área de trabalho do monitor do Domm (o Tór entra e
+   sai pela borda sem aparecer no monitor do lado) ou, na travessia, a união dela com a do outro monitor. */
+static void sincronizar_luta(void) {
+    if (!g_ligado || !pet_luta_visivel(&g_pet)) {
+        soltar_luta();
+        return;
+    }
+    const Pet *p = &g_pet;
+    const Luta *l = &p->luta;
+    Ret m = l->palco[0], tor = luta_tor(p), gr = luta_grade(p);
+    for (int i = 1; i < l->npalco; i++) m = uniao(m, l->palco[i]);
+    if (!g_luta_dc) g_luta_dc = CreateCompatibleDC(NULL);
+    if (!g_luta_dc) return;
+    int ax, ay, afasta, quem = luta_balao(p, &ax, &ay, &afasta);
+    Balao b = { 0 };
+    Ret w = gr;
+    if (quem != BALAO_NENHUM) {
+        HGDIOBJ antiga = SelectObject(g_luta_dc, g_fonte);
+        Ret mb = palco_do_ponto(l, ax, ay);
+        balao_montar(&b, g_luta_dc, quem == BALAO_TOR ? LUTA_FALA_TOR : LUTA_FALA_DOMM, ax, ay, afasta, &mb);
+        SelectObject(g_luta_dc, antiga);
+        Ret br = b.r;
+        br.b += b.cauda;
+        w = uniao(w, br);
+    }
+    /* corta no palco */
+    if (w.l < m.l) w.l = m.l;
+    if (w.t < m.t) w.t = m.t;
+    if (w.r > m.r) w.r = m.r;
+    if (w.b > m.b) w.b = m.b;
+    int nova = !g_wluta;
+    if (nova) {
+        g_wluta = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                                  L"pixel-pet-luta", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+        if (!g_wluta) return;
+    }
+    if (w.r <= w.l || w.b <= w.t) { /* ainda (ou já) inteiro fora da tela */
+        ShowWindow(g_wluta, SW_HIDE);
+        g_luta_ret = (Ret){ 0 };
+        return;
+    }
+    int ww = w.r - w.l, wh = w.b - w.t;
+    if (ww > g_luta_dw || wh > g_luta_dh) { /* cresce quando precisa; só vive enquanto a cena dura */
+        if (g_luta_dib) {
+            SelectObject(g_luta_dc, g_luta_orig);
+            DeleteObject(g_luta_dib);
+            g_luta_dib = NULL;
+            g_luta_px = NULL;
+        }
+        int dw = ww > g_luta_dw ? ww : g_luta_dw, dh = wh > g_luta_dh ? wh : g_luta_dh;
+        BITMAPINFO bi = { 0 };
+        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+        bi.bmiHeader.biWidth = dw;
+        bi.bmiHeader.biHeight = -dh;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        g_luta_dib = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&g_luta_px, NULL, 0);
+        if (!g_luta_dib) { g_luta_px = NULL; g_luta_dw = g_luta_dh = 0; return; }
+        HGDIOBJ antigo = SelectObject(g_luta_dc, g_luta_dib);
+        if (!g_luta_orig) g_luta_orig = antigo;
+        g_luta_dw = dw;
+        g_luta_dh = dh;
+    }
+    g_luta_w = ww;
+    g_luta_h = wh;
+    for (int j = 0; j < wh; j++) memset(g_luta_px + (size_t)j * g_luta_dw, 0, (size_t)ww * 4);
+    int giro, esp, quadro = luta_quadro_tor(p, &giro, &esp), ox = luta_tremor(p) * g_esc;
+    luta_pintar_tor(TOR_Q[quadro], tor.l + ox - w.l, tor.t - w.t, g_esc, esp, giro);
+    /* os efeitos por cima do Tór (raios em volta do martelo, faíscas do contato), espelhados como ele */
+    static char grade[LUTA_GH][LUTA_GW];
+    luta_desenhar(p, grade);
+    for (int y = 0; y < LUTA_GH; y++)
+        for (int x = 0; x < LUTA_GW; x++) {
+            char c = grade[y][esp ? LUTA_GW - 1 - x : x];
+            if (c != '.') luta_bloco(gr.l + ox - w.l + x * g_esc, gr.t - w.t + y * g_esc, g_esc, cor_tor(c));
+        }
+    if (quem != BALAO_NENHUM) balao_pintar(&b, w.l, w.t);
+    /* monitores de alturas diferentes: o palco não é um retângulo, e o que cai fora dos dois some */
+    if (l->npalco > 1 && (l->palco[0].t != l->palco[1].t || l->palco[0].b != l->palco[1].b))
+        for (int j = 0; j < wh; j++)
+            for (int i = 0; i < ww; i++)
+                if (!no_ret(&l->palco[0], w.l + i, w.t + j) && !no_ret(&l->palco[1], w.l + i, w.t + j))
+                    g_luta_px[(size_t)j * g_luta_dw + i] = 0;
+    POINT pos = { w.l, w.t }, zero = { 0, 0 };
+    SIZE tam = { ww, wh };
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    UpdateLayeredWindow(g_wluta, NULL, &pos, &tam, g_luta_dc, &zero, 0, &bf, ULW_ALPHA);
+    if (nova || !IsWindowVisible(g_wluta)) ShowWindow(g_wluta, SW_SHOWNOACTIVATE);
+    SetWindowPos(g_wluta, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    g_luta_ret = w;
+}
+
+/* ---------- raios do céu na investida ---------- */
+
+static double agora_ms(void) {
+    LARGE_INTEGER f, c;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    return (double)c.QuadPart * 1000.0 / (double)f.QuadPart;
+}
+
+/* acabou a investida (contato ou aborto): janela, DIB, DC e grades somem juntos */
+static void soltar_trovao(void) {
+    if (g_wtrovao) { DestroyWindow(g_wtrovao); g_wtrovao = NULL; }
+    if (g_trovao_dib) {
+        SelectObject(g_trovao_dc, g_trovao_orig);
+        DeleteObject(g_trovao_dib);
+        g_trovao_dib = NULL;
+    }
+    if (g_trovao_dc) { DeleteDC(g_trovao_dc); g_trovao_dc = NULL; }
+    free(g_trovao_grade);
+    free(g_trovao_sujo);
+    g_trovao_grade = NULL;
+    g_trovao_sujo = NULL;
+    g_trovao_orig = NULL;
+    g_trovao_px = NULL;
+    g_trovao_gw = g_trovao_gh = g_trovao_w = g_trovao_h = g_trovao_troca = 0;
+}
+
+/* Os raios do céu têm uma janela só deles (layered, clique passa, sem foco, fora da barra, do Alt+Tab e
+   da lista de chão), do tamanho da área dos raios (a área de trabalho inteira: uns 16 MB de DIB em dois
+   monitores Full HD), logo abaixo do Domm na ordem z. Criada quando a investida começa e destruída no
+   contato ou num aborto. Só vai pra tela quando o desenho troca, a cada TROVAO_TROCA_MS mais um tick, e
+   só apaga as colunas que tinham raio. */
+static void sincronizar_trovao(void) {
+    if (!g_ligado || !pet_trovao_visivel(&g_pet)) {
+        if (g_wtrovao || g_trovao_dc || g_trovao_grade) soltar_trovao();
+        g_trovao_falhou = 0;
+        return;
+    }
+    double agora = agora_ms();
+    if (g_trovao_falhou || (g_wtrovao && agora - g_trovao_quando < TROVAO_TROCA_MS)) return;
+    const Pet *p = &g_pet;
+    Ret a = trovao_area(p);
+    int s = g_pet.h / SPR_H, nova = !g_wtrovao;
+    if (nova) {
+        soltar_trovao(); /* sobra de uma tentativa que falhou no meio */
+        int gw, gh, w = a.r - a.l, h = a.b - a.t;
+        trovao_grade(p, &gw, &gh);
+        BITMAPINFO bi = { 0 };
+        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        g_trovao_dc = CreateCompatibleDC(NULL);
+        g_trovao_dib = g_trovao_dc ? CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&g_trovao_px, NULL, 0) : NULL;
+        g_trovao_grade = malloc((size_t)gw * gh);
+        g_trovao_sujo = malloc((size_t)gw * sizeof *g_trovao_sujo);
+        if (g_trovao_dib) g_trovao_orig = SelectObject(g_trovao_dc, g_trovao_dib);
+        if (g_trovao_dib)
+            g_wtrovao = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                                        L"pixel-pet-trovao", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+        if (!g_wtrovao || !g_trovao_grade || !g_trovao_sujo || gw <= 0 || gh <= 0) {
+            soltar_trovao(); /* sem memória pra janela: a investida segue sem os raios do céu */
+            g_trovao_falhou = 1;
+            return;
+        }
+        for (int x = 0; x < gw; x++) { g_trovao_sujo[x][0] = gh; g_trovao_sujo[x][1] = -1; }
+        g_trovao_gw = gw;
+        g_trovao_gh = gh;
+        g_trovao_w = w;
+        g_trovao_h = h;
+    }
+    int gw = g_trovao_gw, gh = g_trovao_gh, w = g_trovao_w, h = g_trovao_h;
+    trovao_desenhar(p, g_trovao_troca, g_trovao_grade, gw, gh);
+    for (int x = 0; x < gw; x++) { /* apaga o desenho de antes, coluna por coluna */
+        int *sj = g_trovao_sujo[x];
+        if (sj[1] < sj[0]) continue;
+        int x0 = x * s, x1 = x0 + s < w ? x0 + s : w, y1 = (sj[1] + 1) * s < h ? (sj[1] + 1) * s : h;
+        for (int y = sj[0] * s; y < y1; y++) memset(g_trovao_px + (size_t)y * w + x0, 0, (size_t)(x1 - x0) * 4);
+        sj[0] = gh;
+        sj[1] = -1;
+    }
+    for (int gy = 0; gy < gh; gy++)
+        for (int gx = 0; gx < gw; gx++) {
+            char c = g_trovao_grade[gy * gw + gx];
+            if (c == '.') continue;
+            unsigned cc = cor_tor(c);
+            int x0 = gx * s, y0 = gy * s, x1 = x0 + s < w ? x0 + s : w, y1 = y0 + s < h ? y0 + s : h;
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++) g_trovao_px[(size_t)y * w + x] = cc;
+            if (gy < g_trovao_sujo[gx][0]) g_trovao_sujo[gx][0] = gy;
+            if (gy > g_trovao_sujo[gx][1]) g_trovao_sujo[gx][1] = gy;
+        }
+    POINT pos = { a.l, a.t }, zero = { 0, 0 };
+    SIZE tam = { w, h };
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    UpdateLayeredWindow(g_wtrovao, NULL, &pos, &tam, g_trovao_dc, &zero, 0, &bf, ULW_ALPHA);
+    if (nova) {
+        ShowWindow(g_wtrovao, SW_SHOWNOACTIVATE);
+        /* logo abaixo do Domm: os raios caem atrás dele e do Tór (a janela da luta vem pro topo a cada quadro) */
+        SetWindowPos(g_wtrovao, g_wnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+    g_trovao_troca++;
+    g_trovao_quando = agora;
+    g_trovao_ret = a;
+}
+
+/* ---------- Chegada em Wakanda: os três atores e o feixe ---------- */
+
+static unsigned cor_ator(int a, char c) {
+    const Cor *pal = a == WKA_TOR ? PAL_TOR : a == WKA_ROQUE ? PAL_ROQUE : PAL_GRUT;
+    int n = a == WKA_TOR ? NQ(PAL_TOR) : a == WKA_ROQUE ? NQ(PAL_ROQUE) : NQ(PAL_GRUT);
+    for (int i = 0; i < n; i++)
+        if (pal[i].c == c) return 0xFF000000u | pal[i].rgb;
+    return 0;
+}
+
+static unsigned cor_feixe(char c) {
+    for (int i = 0; i < NQ(PAL_FEIXE); i++)
+        if (PAL_FEIXE[i].c == c) return 0xFF000000u | PAL_FEIXE[i].rgb;
+    return 0;
+}
+
+/* layered, clique passa, sem foco, fora da barra e do Alt+Tab, no topo: o padrão da luta e dos raios do céu */
+static HWND janela_cena(const WCHAR *classe) {
+    return CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, classe, L"",
+                           WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+}
+
+static HBITMAP dib_cena(int w, int h, unsigned **px) {
+    BITMAPINFO bi = { 0 };
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    HBITMAP b = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)px, NULL, 0);
+    if (!b) *px = NULL;
+    return b;
+}
+
+static void soltar_atores(void) {
+    for (int a = 0; a < N_WKA; a++)
+        if (g_wwk[a]) { DestroyWindow(g_wwk[a]); g_wwk[a] = NULL; }
+    if (g_wk_dib) {
+        SelectObject(g_wk_dc, g_wk_orig);
+        DeleteObject(g_wk_dib);
+        g_wk_dib = NULL;
+    }
+    if (g_wk_dc) { DeleteDC(g_wk_dc); g_wk_dc = NULL; }
+    g_wk_orig = NULL;
+    g_wk_px = NULL;
+    g_wk_dw = g_wk_dh = 0;
+}
+
+static void soltar_feixe(void) {
+    if (g_wfeixe) { DestroyWindow(g_wfeixe); g_wfeixe = NULL; }
+    if (g_feixe_dib) {
+        SelectObject(g_feixe_dc, g_feixe_orig);
+        DeleteObject(g_feixe_dib);
+        g_feixe_dib = NULL;
+    }
+    if (g_feixe_dc) { DeleteDC(g_feixe_dc); g_feixe_dc = NULL; }
+    free(g_feixe_grade);
+    g_feixe_grade = NULL;
+    g_feixe_orig = NULL;
+    g_feixe_px = NULL;
+    g_feixe_gw = g_feixe_gh = 0;
+}
+
+/* acabou a cena (ou abortou): as quatro janelas, as DIBs, os DCs e a grade somem juntos */
+static void soltar_wakanda(void) {
+    soltar_feixe();
+    soltar_atores();
+}
+
+/* O feixe: janela da largura do impacto (WK_FEIXE_W pixels do sprite), do topo do monitor onde cai até o
+   chão do grupo, parada; existe enquanto o feixe desce, bate e some (na chegada e na saída). Abaixo dos atores. */
+static void sincronizar_feixe(void) {
+    if (!g_ligado || !pet_feixe_visivel(&g_pet)) {
+        if (g_wfeixe || g_feixe_dc || g_feixe_grade) soltar_feixe();
+        g_feixe_falhou = 0;
+        return;
+    }
+    if (g_feixe_falhou) return; /* sem memória pra ela: a cena segue sem o feixe */
+    const Pet *p = &g_pet;
+    int gw, gh, s = g_pet.h / SPR_H;
+    Ret r = feixe_janela(p, &gw, &gh);
+    int w = gw * s, h = gh * s;
+    if (w <= 0 || h <= 0) return;
+    if (!g_feixe_dib || gw != g_feixe_gw || gh != g_feixe_gh) {
+        soltar_feixe();
+        g_feixe_dc = CreateCompatibleDC(NULL);
+        g_feixe_dib = g_feixe_dc ? dib_cena(w, h, &g_feixe_px) : NULL;
+        g_feixe_grade = malloc((size_t)gw * gh);
+        if (g_feixe_dib) g_feixe_orig = SelectObject(g_feixe_dc, g_feixe_dib);
+        if (!g_feixe_dib || !g_feixe_grade) {
+            soltar_feixe();
+            g_feixe_falhou = 1;
+            return;
+        }
+        g_feixe_gw = gw;
+        g_feixe_gh = gh;
+    }
+    int nova = !g_wfeixe;
+    if (nova) {
+        g_wfeixe = janela_cena(L"pixel-pet-feixe");
+        if (!g_wfeixe) return;
+    }
+    feixe_desenhar(p, FEIXE_REF, IMPACTO_Q, g_feixe_grade, gw, gh);
+    for (int gy = 0; gy < gh; gy++)
+        for (int gx = 0; gx < gw; gx++) {
+            char c = g_feixe_grade[gy * gw + gx];
+            unsigned cc = c == '.' ? 0 : cor_feixe(c);
+            for (int y = gy * s; y < gy * s + s; y++)
+                for (int x = gx * s; x < gx * s + s; x++) g_feixe_px[(size_t)y * w + x] = cc;
+        }
+    POINT pos = { r.l, r.t }, zero = { 0, 0 };
+    SIZE tam = { w, h };
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    UpdateLayeredWindow(g_wfeixe, NULL, &pos, &tam, g_feixe_dc, &zero, 0, &bf, ULW_ALPHA);
+    if (nova || !IsWindowVisible(g_wfeixe)) ShowWindow(g_wfeixe, SW_SHOWNOACTIVATE);
+    SetWindowPos(g_wfeixe, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    g_feixe_ret = r;
+}
+
+/* quadrado de s x s na DIB dos atores, cortado na parte usada (w x h) */
+static void wk_bloco(int x, int y, int s, unsigned c, int w, int h) {
+    for (int j = y < 0 ? 0 : y; j < y + s && j < h; j++)
+        for (int i = x < 0 ? 0 : x; i < x + s && i < w; i++) g_wk_px[(size_t)j * g_wk_dw + i] = c;
+}
+
+/* Os três atores: uma janela pequena pra cada (o quadro e a grade dos efeitos em volta), que anda com ele e é
+   cortada no palco (o monitor do feixe e, na travessia, o do Domm). Existem dos três aparecerem no impacto até
+   sumirem no alto do feixe da saída; o que está fora do palco (ou subiu além do topo) fica escondido. */
+static void sincronizar_atores(void) {
+    int alguma = 0;
+    for (int a = 0; a < N_WKA; a++) alguma |= g_wwk[a] != NULL;
+    if (!g_ligado || !pet_wakanda_visivel(&g_pet)) {
+        if (alguma || g_wk_dc) soltar_atores();
+        return;
+    }
+    const Pet *p = &g_pet;
+    const Wakanda *k = &p->wk;
+    int s = g_esc;
+    Ret m = k->palco[0];
+    for (int i = 1; i < k->npalco; i++) m = uniao(m, k->palco[i]);
+    if (!g_wk_dc) g_wk_dc = CreateCompatibleDC(NULL);
+    if (!g_wk_dc) return;
+    if (!g_wk_dib) {
+        g_wk_dib = dib_cena(LUTA_GW * s, LUTA_GH * s, &g_wk_px);
+        if (!g_wk_dib) return;
+        g_wk_orig = SelectObject(g_wk_dc, g_wk_dib);
+        g_wk_dw = LUTA_GW * s;
+        g_wk_dh = LUTA_GH * s;
+    }
+    static char grade[LUTA_GH][LUTA_GW];
+    for (int a = 0; a < N_WKA; a++) {
+        Ret fr = { 0 };
+        int q = 0, esp = 0, vis = wakanda_ator(p, a, &fr, &q, &esp);
+        Ret gr = wakanda_grade(p, a), w = gr;
+        if (w.l < m.l) w.l = m.l;
+        if (w.t < m.t) w.t = m.t;
+        if (w.r > m.r) w.r = m.r;
+        if (w.b > m.b) w.b = m.b;
+        int nova = !g_wwk[a];
+        if (nova) {
+            g_wwk[a] = janela_cena(L"pixel-pet-wakanda");
+            if (!g_wwk[a]) continue;
+        }
+        if (!vis || w.r <= w.l || w.b <= w.t) { /* fora do palco, ou já subiu */
+            ShowWindow(g_wwk[a], SW_HIDE);
+            g_wk_ret[a] = (Ret){ 0 };
+            continue;
+        }
+        int ww = w.r - w.l, wh = w.b - w.t;
+        for (int j = 0; j < wh; j++) memset(g_wk_px + (size_t)j * g_wk_dw, 0, (size_t)ww * 4);
+        const char *const *linhas = a == WKA_TOR ? TORM_Q[q] : a == WKA_ROQUE ? ROQUE_Q[q] : GRUT_Q[q];
+        for (int y = 0; y < SPR_H; y++)
+            for (int x = 0; x < SPR_W; x++) {
+                char c = linhas[y][esp ? SPR_W - 1 - x : x];
+                if (c != '.') wk_bloco(fr.l - w.l + x * s, fr.t - w.t + y * s, s, cor_ator(a, c), ww, wh);
+            }
+        /* os efeitos por cima (raios do machado, vento, o tiro, o galho comprido), espelhados como o ator */
+        wakanda_efeitos(p, a, grade, GALHO_TRECHO, GALHO_PONTA);
+        for (int y = 0; y < LUTA_GH; y++)
+            for (int x = 0; x < LUTA_GW; x++) {
+                char c = grade[y][esp ? LUTA_GW - 1 - x : x];
+                if (c != '.') wk_bloco(gr.l - w.l + x * s, gr.t - w.t + y * s, s, cor_ator(a, c), ww, wh);
+            }
+        /* monitores de alturas diferentes: o que cai fora dos dois some */
+        if (k->npalco > 1 && (k->palco[0].t != k->palco[1].t || k->palco[0].b != k->palco[1].b))
+            for (int j = 0; j < wh; j++)
+                for (int i = 0; i < ww; i++)
+                    if (!no_ret(&k->palco[0], w.l + i, w.t + j) && !no_ret(&k->palco[1], w.l + i, w.t + j))
+                        g_wk_px[(size_t)j * g_wk_dw + i] = 0;
+        POINT pos = { w.l, w.t }, zero = { 0, 0 };
+        SIZE tam = { ww, wh };
+        BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+        UpdateLayeredWindow(g_wwk[a], NULL, &pos, &tam, g_wk_dc, &zero, 0, &bf, ULW_ALPHA);
+        if (nova || !IsWindowVisible(g_wwk[a])) ShowWindow(g_wwk[a], SW_SHOWNOACTIVATE);
+        SetWindowPos(g_wwk[a], HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        g_wk_ret[a] = w;
+    }
+}
+
+/* o feixe primeiro, os atores depois: eles ficam na frente dele (sobem dentro do feixe) */
+static void sincronizar_wakanda(void) {
+    sincronizar_feixe();
+    sincronizar_atores();
+}
+
+/* ---------- Cena do martelo: o portal, o Tór, o Tanus, o Capitão e o martelo ---------- */
+
+/* o Tanus com a paleta dele, o portal com a dele (sem branco), o resto com a do Tór */
+static unsigned cor_martelo(int folha, char c) {
+    const Cor *pal = folha == MTF_TANUS ? PAL_TANUS : folha == MTF_PORTAL ? PAL_PORTAL : PAL_TOR;
+    int n = folha == MTF_TANUS ? NQ(PAL_TANUS) : folha == MTF_PORTAL ? NQ(PAL_PORTAL) : NQ(PAL_TOR);
+    for (int i = 0; i < n; i++)
+        if (pal[i].c == c) return 0xFF000000u | pal[i].rgb;
+    return 0;
+}
+
+/* o quadro q da folha (MTF_*): as linhas, a largura e a altura em pixels do sprite */
+static const char *const *mt_linhas(int folha, int q, int *w, int *h) {
+    switch (folha) {
+    case MTF_TOR: *w = SPR_W; *h = SPR_H; return TOR_Q[q];
+    case MTF_TORC: *w = SPR_W; *h = SPR_H; return TORC_Q[q];
+    case MTF_TORM: *w = SPR_W; *h = SPR_H; return TORM_Q[q];
+    case MTF_TANUS: *w = TANUS_W; *h = TANUS_H; return TANUS_Q[q];
+    case MTF_CAP: *w = CAP_W; *h = SPR_H; return CAP_Q[q];
+    case MTF_MARTELO: *w = MARTELO_T; *h = MARTELO_T; return MARTELO_Q[q];
+    default: *w = PORTAL_W; *h = PORTAL_H; return PORTAL_Q[q];
+    }
+}
+
+/* acabou a cena (ou abortou): as cinco janelas, a DIB e o DC somem juntos */
+static void soltar_martelo(void) {
+    for (int a = 0; a < N_MTA; a++)
+        if (g_wmt[a]) { DestroyWindow(g_wmt[a]); g_wmt[a] = NULL; }
+    if (g_mt_dib) {
+        SelectObject(g_mt_dc, g_mt_orig);
+        DeleteObject(g_mt_dib);
+        g_mt_dib = NULL;
+    }
+    if (g_mt_dc) { DeleteDC(g_mt_dc); g_mt_dc = NULL; }
+    g_mt_orig = NULL;
+    g_mt_px = NULL;
+    g_mt_dw = g_mt_dh = g_mt_balao = 0;
+}
+
+/* o quadro na DIB dos atores (parte usada w x h), espelhado se virado pra esquerda e girado k quartos de volta
+   (horário) em volta do meio do quadro, como o luta_pintar_tor */
+static void mt_pintar(const char *const *linhas, int fw, int fh, int folha, int x0, int y0, int s, int esp, int k, int w, int h) {
+    int cw = (k & 1) ? fh : fw, ch = (k & 1) ? fw : fh;
+    x0 += (fw - cw) * s / 2;
+    y0 += (fh - ch) * s / 2;
+    for (int y = 0; y < ch; y++)
+        for (int x = 0; x < cw; x++) {
+            int sx = x, sy = y;
+            if (k == 1) { sx = y; sy = fh - 1 - x; }
+            else if (k == 2) { sx = fw - 1 - x; sy = fh - 1 - y; }
+            else if (k == 3) { sx = fw - 1 - y; sy = x; }
+            char c = linhas[sy][esp ? fw - 1 - sx : sx];
+            if (c != '.') bloco_em(g_mt_px, g_mt_dw, w, h, x0 + x * s, y0 + y * s, s, cor_martelo(folha, c));
+        }
+}
+
+/* Os cinco atores: uma janela pequena pra cada (o quadro; o Tór sentado também com o balão do "Eu sabia!"), no
+   padrão das da Wakanda, criadas juntas no começo da cena e destruídas no fim; andam com o ator e são cortadas
+   no palco (o monitor da cena e, na travessia, o do Domm). Fora de quadro na fase (ou já no alto do feixe), a
+   janela fica escondida. Por cima do feixe, de baixo pra cima: portal, Tór, Tanus, Capitão e martelo. */
+static void sincronizar_martelo(void) {
+    int alguma = 0;
+    for (int a = 0; a < N_MTA; a++) alguma |= g_wmt[a] != NULL;
+    if (!g_ligado || !pet_martelo_visivel(&g_pet)) {
+        if (alguma || g_mt_dc) soltar_martelo();
+        return;
+    }
+    const Pet *p = &g_pet;
+    const Martelo *k = &p->mt;
+    int s = g_esc;
+    Ret m = k->palco[0];
+    for (int i = 1; i < k->npalco; i++) m = uniao(m, k->palco[i]);
+    if (!g_mt_dc) g_mt_dc = CreateCompatibleDC(NULL);
+    if (!g_mt_dc) return;
+    for (int a = 0; a < N_MTA; a++)
+        if (!g_wmt[a]) g_wmt[a] = janela_cena(L"pixel-pet-martelo");
+    g_mt_balao = 0;
+    for (int a = 0; a < N_MTA; a++) {
+        if (!g_wmt[a]) continue;
+        MarteloAtor at = { 0 };
+        int vis = martelo_ator(p, a, &at), fw, fh;
+        Ret w = at.r;
+        if (vis && (at.giro & 1)) { /* girado de lado: o desenho fica em pé em volta do mesmo meio */
+            int d = (SPR_W - SPR_H) * s / 2;
+            w = (Ret){ w.l + d, w.t - d, w.r - d, w.b + d };
+        }
+        int ax, ay, afasta, fala = vis && a == MTA_TOR && martelo_balao(p, &ax, &ay, &afasta);
+        Balao b = { 0 };
+        if (fala) {
+            HGDIOBJ antiga = SelectObject(g_mt_dc, g_fonte);
+            balao_montar(&b, g_mt_dc, MARTELO_FALA_TOR, ax, ay, afasta, &k->alvo);
+            SelectObject(g_mt_dc, antiga);
+            Ret br = b.r;
+            br.b += b.cauda;
+            w = uniao(w, br);
+        }
+        if (w.l < m.l) w.l = m.l;
+        if (w.t < m.t) w.t = m.t;
+        if (w.r > m.r) w.r = m.r;
+        if (w.b > m.b) w.b = m.b;
+        if (!vis || w.r <= w.l || w.b <= w.t) { /* fora de quadro nesta fase, ou já subiu */
+            if (IsWindowVisible(g_wmt[a])) ShowWindow(g_wmt[a], SW_HIDE);
+            g_mt_ret[a] = (Ret){ 0 };
+            continue;
+        }
+        int ww = w.r - w.l, wh = w.b - w.t;
+        if (ww > g_mt_dw || wh > g_mt_dh) { /* cresce quando precisa (o balão); só vive enquanto a cena dura */
+            int dw = ww > g_mt_dw ? ww : g_mt_dw, dh = wh > g_mt_dh ? wh : g_mt_dh;
+            if (g_mt_dib) {
+                SelectObject(g_mt_dc, g_mt_orig);
+                DeleteObject(g_mt_dib);
+                g_mt_dib = NULL;
+            }
+            g_mt_dib = dib_cena(dw, dh, &g_mt_px);
+            if (!g_mt_dib) { g_mt_dw = g_mt_dh = 0; return; }
+            HGDIOBJ antigo = SelectObject(g_mt_dc, g_mt_dib);
+            if (!g_mt_orig) g_mt_orig = antigo;
+            g_mt_dw = dw;
+            g_mt_dh = dh;
+        }
+        for (int j = 0; j < wh; j++) memset(g_mt_px + (size_t)j * g_mt_dw, 0, (size_t)ww * 4);
+        const char *const *linhas = mt_linhas(at.folha, at.quadro, &fw, &fh);
+        mt_pintar(linhas, fw, fh, at.folha, at.r.l - w.l, at.r.t - w.t, s, at.espelhar, at.giro, ww, wh);
+        if (fala) {
+            balao_pintar_em(g_mt_dc, g_mt_px, g_mt_dw, ww, wh, &b, w.l, w.t);
+            g_mt_balao = 1;
+        }
+        /* monitores de alturas diferentes: o que cai fora dos dois some */
+        if (k->npalco > 1 && (k->palco[0].t != k->palco[1].t || k->palco[0].b != k->palco[1].b))
+            for (int j = 0; j < wh; j++)
+                for (int i = 0; i < ww; i++)
+                    if (!no_ret(&k->palco[0], w.l + i, w.t + j) && !no_ret(&k->palco[1], w.l + i, w.t + j))
+                        g_mt_px[(size_t)j * g_mt_dw + i] = 0;
+        POINT pos = { w.l, w.t }, zero = { 0, 0 };
+        SIZE tam = { ww, wh };
+        BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+        UpdateLayeredWindow(g_wmt[a], NULL, &pos, &tam, g_mt_dc, &zero, 0, &bf, ULW_ALPHA);
+        if (!IsWindowVisible(g_wmt[a])) ShowWindow(g_wmt[a], SW_SHOWNOACTIVATE);
+        SetWindowPos(g_wmt[a], HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        g_mt_ret[a] = w;
+    }
+}
+
+/* A cesta é uma janela só dela, criada quando o arremesso começa e destruída quando acaba:
+   transparente a clique (WS_EX_TRANSPARENT), sem foco (WS_EX_NOACTIVATE) e por isso fora da lista
+   de janelas que viram chão. Fica acima do pet na ordem z: rede e aro passam na frente da bola. */
+static void sincronizar_cesta(void) {
+    int quer = g_ligado && pet_cesta_visivel(&g_pet);
+    if (!quer) {
+        if (g_wcesta) { DestroyWindow(g_wcesta); g_wcesta = NULL; }
+        return;
+    }
+    int w = CESTA_SW * g_esc, h = CESTA_SH * g_esc;
+    if (!g_cesta_px) {
+        if (!g_cesta_dc) g_cesta_dc = CreateCompatibleDC(NULL);
+        BITMAPINFO bi = { 0 };
+        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        g_cesta_dib = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&g_cesta_px, NULL, 0);
+        if (!g_cesta_dib) { g_cesta_px = NULL; return; }
+        HGDIOBJ antigo = SelectObject(g_cesta_dc, g_cesta_dib);
+        if (!g_cesta_orig) g_cesta_orig = antigo;
+        g_cesta_desenho = -1;
+    }
+    int nova = !g_wcesta;
+    if (nova) {
+        g_wcesta = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                                   L"pixel-pet-cesta", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+        if (!g_wcesta) return;
+    }
+    /* desenhada com a tabela à direita; com a cesta à esquerda do pet, espelhada */
+    int quadro = cesta_quadro(&g_pet), esp = g_pet.arr.lado < 0, chave = quadro * 2 + esp;
+    POINT pos = { g_pet.arr.r.l, g_pet.arr.r.t };
+    if (!nova && chave == g_cesta_desenho && pos.x == g_cesta_pos.x && pos.y == g_cesta_pos.y) return;
+    if (chave != g_cesta_desenho) {
+        memset(g_cesta_px, 0, (size_t)w * h * 4);
+        for (int y = 0; y < CESTA_SH; y++)
+            for (int x = 0; x < CESTA_SW; x++) {
+                char c = SPR_CESTA[quadro][y][esp ? CESTA_SW - 1 - x : x];
+                if (c == '.') continue;
+                unsigned cc = cor(c);
+                for (int j = 0; j < g_esc; j++)
+                    for (int i = 0; i < g_esc; i++) g_cesta_px[(y * g_esc + j) * w + x * g_esc + i] = cc;
+            }
+        g_cesta_desenho = chave;
+    }
+    g_cesta_pos = pos;
+    POINT zero = { 0, 0 };
+    SIZE tam = { w, h };
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    UpdateLayeredWindow(g_wcesta, NULL, &pos, &tam, g_cesta_dc, &zero, 0, &bf, ULW_ALPHA);
+    if (nova) ShowWindow(g_wcesta, SW_SHOWNOACTIVATE);
+    SetWindowPos(g_wcesta, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
 static void sincronizar_plataformas(void) {
     for (int i = 0; i < MAX_PLAT; i++)
         sincronizar_tabua(&g_wplat[i], escada_visivel(&g_pet.escada, i), &g_pet.escada.r[i]);
@@ -561,10 +1511,16 @@ static void sincronizar_plataformas(void) {
 
 static void render(void) {
     sincronizar_plataformas();
-    if (!g_px) return;
+    sincronizar_cesta();
+    sincronizar_raio();
+    sincronizar_trovao();
+    sincronizar_luta();
+    sincronizar_wakanda(); /* o feixe (também o da Cena do martelo) antes dos atores dela */
+    sincronizar_martelo();
+    if (!g_px || !g_ligado) return;
     memset(g_px, 0, (size_t)g_ww * g_wh * 4);
     const Pet *p = &g_pet;
-    int t = p->tempo_estado, oy = 0, esp = p->dir < 0;
+    int t = p->tempo_estado, ox = 0, oy = 0, esp = p->dir < 0, giro = 0;
     const char *const *q;
 
     int fone = pet_com_fone(p);
@@ -590,6 +1546,7 @@ static void render(void) {
         } else q = QUADRO(P_PULO, 2);
         break;
     case E_ESCALANDO:   q = QUADRO(P_ESCALANDO, t / 3); esp = 0; break;
+    case E_VOANDO:      q = QUADRO(P_ESCALANDO, t / 3); esp = 0; break; /* a pose do voo parede acima */
     case E_CORRENDO:    q = QUADRO(P_ANDAR, t); break;
     case E_CHUTANDO:    q = QUADRO(P_CHUTANDO, 0); break;
     /* vôlei: do pegar ao pouso o pet roda a 30 fps, então os quadros trocam a cada 2-3 ticks */
@@ -603,11 +1560,38 @@ static void render(void) {
         else q = QUADRO(P_SAQUE, t - (p->bateu - 1) < TEMPO_CORTADA ? 3 : 4);
         break;
     case E_OUVINDO:     q = b->pose[P_OUVINDO].q[(p->ticks / 3) % b->pose[P_OUVINDO].n]; break;
+    case E_ARREMESSO: {
+        const Pose *ps = fone ? b->fone : b->pose;
+        if (pet_em_wakanda(p)) { /* a pose normal; com o Tór perto, a capa (o gerador exige o P_CAPA de quem tem o raio) */
+            int dq = wakanda_quadro_domm(p);
+            if (dq >= 0 && ps[P_CAPA].n == 2) {
+                q = ps[P_CAPA].q[dq];
+                esp = wakanda_capa_espelhar(p);
+            } else q = ps[P_PARADO].q[0];
+            break;
+        }
+        if (pet_em_luta(p)) { /* o gerador exige os quadros da luta de quem tem o raio */
+            int lq = luta_quadro_domm(p);
+            if (lq < N_LQ && ps[P_LUTA].n == N_LQ) q = ps[P_LUTA].q[lq];
+            else q = ps[P_RAIO].n == N_RQ ? ps[P_RAIO].q[RQ_PAUSA] : ps[P_PARADO].q[0]; /* braços cruzados */
+            ox = luta_tremor(p) * g_esc;
+            break;
+        }
+        if (p->acao == ACAO_RAIO) { /* o gerador exige os quadros do raio de quem tem essa ação */
+            int papel = raio_quadro(p);
+            q = papel < N_RQ && ps[P_RAIO].n == N_RQ ? ps[P_RAIO].q[papel] : ps[P_PARADO].q[0];
+            break;
+        }
+        int papel = arremesso_quadro(p);
+        q = papel < N_ARQ && ps[P_ARREMESSO].n == N_ARQ ? ps[P_ARREMESSO].q[papel] : quadro_generico(ps, papel, &giro);
+        break;
+    }
     default:            q = QUADRO(P_PARADO, 0); break;
     }
 #undef QUADRO
 
-    desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt + oy, g_esc, esp, cor_pet);
+    if (giro) desenhar_girado(q, giro, g_ml + ox, g_mt + oy, g_esc, esp);
+    else desenhar_sprite(q, SPR_W, SPR_H, g_ml + ox, g_mt + oy, g_esc, esp, cor_pet);
 
     if (fone) {
         /* duas notinhas subindo, defasadas, uma de cada lado da cabeça */
@@ -635,9 +1619,13 @@ static void render(void) {
         int s = g_esc;
         int ex = g_ml + g_pet.w / 2 - EST_T * s / 2, ey = g_mt - EST_T * s - s;
         desenhar_sprite(SPR_ESTRELA[(t / 2) % NQ(SPR_ESTRELA)], EST_T, EST_T, ex, ey, s, 0, cor);
-        desenhar_balao(g_aviso_novidade ? L"Chegou novidade!" : L"Cerebrando\x2026",
-                       g_ml + g_pet.w - g_esc * 3, ey + EST_T * s / 2);
+        desenhar_balao(g_aviso_novidade ? L"Chegou novidade!" : b->pensando ? b->pensando : L"Cerebrando\x2026",
+                       g_ml + g_pet.w - g_esc * 3, ey + EST_T * s / 2, 0);
     }
+
+    /* bordão do raio: do disparo até o fim da pausa, em cima da cabeça */
+    int bordao = pet_bordao(p);
+    if (bordao >= 0 && b->nbordoes > 0) desenhar_balao(b->bordoes[bordao % b->nbordoes], 0, g_mt, 1);
 
     POINT pos = { (LONG)p->x - g_ml, (LONG)p->y - g_mt }, zero = { 0, 0 };
     SIZE tam = { g_ww, g_wh };
@@ -739,6 +1727,13 @@ static void criar_superficie(void) {
     g_pet.cabeca_dx = (float)(BICHOS[g_bicho].cabeca * g_esc);
     g_pet.h = SPR_H * g_esc;
     g_pet.y = (float)(pes - g_pet.h);
+    soltar_dib_cesta();
+    soltar_dib_raio();
+    soltar_luta();
+    soltar_trovao();
+    soltar_wakanda();
+    soltar_martelo();
+    if (g_pet.est == E_ARREMESSO) pet_soltar(&g_pet, &g_telas, 0, 0); /* cesta, arco, raio, luta, Wakanda e martelo eram da escala antiga */
     g_ww = g_pet.w + 2 * g_ml;
     g_wh = g_pet.h + g_mt;
 
@@ -772,13 +1767,14 @@ static void criar_superficie(void) {
 /* ---------- timers ---------- */
 
 static void agendar_lento(void) {
+    if (!g_ligado) return;
     /* dormindo, 5 fps só pros Z subirem; o resto do sono roda 1x por segundo */
     SetTimer(g_wnd, ID_LENTO, g_pet.est == E_DORMINDO ? 200 : 3000 + rnd() % 5000, NULL);
 }
 
 /* 30 fps só com o bicho (ou a bola) na mão ou no ar, ou sacando; o resto se vira com 10 fps. */
 static int intervalo_desejado(void) {
-    return no_ar() || g_pet.est == E_PEGO || pet_sacando(&g_pet) || bola_ativa() || cacos_ativos(&g_cacos) ? TICK_QUEDA_MS : TICK_MS;
+    return a_30fps() || g_pet.est == E_PEGO || pet_sacando(&g_pet) || bola_ativa() || cacos_ativos(&g_cacos) ? TICK_QUEDA_MS : TICK_MS;
 }
 
 static int precisa_timer(void) {
@@ -786,6 +1782,7 @@ static int precisa_timer(void) {
 }
 
 static void ligar_rapido(void) {
+    if (!g_ligado) return;
     int iv = intervalo_desejado();
     if (g_rapido == iv) return;
     SetTimer(g_wnd, ID_RAPIDO, iv, NULL);
@@ -842,23 +1839,64 @@ static void aplicar_musica(int ativo) {
     parar_rapido_se_pode();
 }
 
-static void tick_audio(void) {
-    aplicar_musica(detector_musica(&g_det, ler_pico()));
+/* ---------- digitação, sem ler tecla nenhuma ---------- */
+
+/* GetLastInputInfo só diz QUANDO foi a última entrada (teclado ou mouse, sem dizer qual nem o quê).
+   Houve entrada desde a leitura anterior e o cursor não andou: conta como digitando. Clique e roda
+   do mouse também mexem nesse relógio sem mover o cursor; o detector pede leituras seguidas pra não
+   confundir. Distância em px lógicos, igual em qualquer DPI. */
+static int ler_digitacao(void) {
+    LASTINPUTINFO li = { sizeof li, 0 };
+    POINT c;
+    if (!GetLastInputInfo(&li) || !GetCursorPos(&c)) return detector_digitacao(&g_digit, 0, 0);
+    int entrada = 0, mexeu = 0;
+    if (g_leitura.valida) {
+        int dx = abs(c.x - g_leitura.cursor.x), dy = abs(c.y - g_leitura.cursor.y);
+        UINT dpi = GetDpiForWindow(g_wnd);
+        entrada = li.dwTime != g_leitura.entrada;
+        mexeu = MulDiv(dx > dy ? dx : dy, 96, dpi ? (int)dpi : 96);
+    }
+    g_leitura.entrada = li.dwTime;
+    g_leitura.cursor = c;
+    g_leitura.valida = 1;
+    return detector_digitacao(&g_digit, entrada, mexeu);
 }
 
-static void configurar_audio(void) {
-    if (g_reagir_musica) {
-        SetTimer(g_wnd, ID_AUDIO, 1000, NULL);
-    } else {
-        KillTimer(g_wnd, ID_AUDIO);
+static void aplicar_digitando(int ativo) {
+    if (ativo == g_digitando) return;
+    g_digitando = ativo;
+    pet_set_digitando(&g_pet, ativo);
+    if (precisa_timer()) ligar_rapido();
+    render();
+    parar_rapido_se_pode();
+}
+
+/* esquece a digitação: mouse em uso (arrastou o pet), opção desligada ou pet desligado */
+static void zerar_digitacao(void) {
+    g_digit = (DetectorDigitacao){ 0 };
+    g_leitura.valida = 0;
+    aplicar_digitando(0);
+}
+
+static void tick_sensores(void) {
+    if (g_reagir_musica) aplicar_musica(detector_musica(&g_det, ler_pico()));
+    if (g_usar_arremesso) aplicar_digitando(ler_digitacao());
+}
+
+/* um timer de 1 s para os dois sensores; parado se nenhum está ligado ou o pet está desligado */
+static void configurar_sensores(void) {
+    if (!g_reagir_musica || !g_ligado) {
         soltar_medidor();
         g_det = (DetectorMusica){ 0 };
         aplicar_musica(0);
     }
+    if (!g_usar_arremesso || !g_ligado) zerar_digitacao();
+    if (g_ligado && (g_reagir_musica || g_usar_arremesso)) SetTimer(g_wnd, ID_SENSORES, 1000, NULL);
+    else KillTimer(g_wnd, ID_SENSORES);
 }
 
 static void aplicar_sinal_claude(void) {
-    int ativo = g_reagir_claude && contar_sessoes_ativas() > 0;
+    int ativo = g_ligado && g_reagir_claude && contar_sessoes_ativas() > 0;
     if (ativo == g_claude_ativo) return;
     g_claude_ativo = ativo;
     pet_set_trabalhando(&g_pet, ativo);
@@ -871,7 +1909,8 @@ static void rede_bola_tocada(void); /* a bola foi chutada ou pega aqui: este pet
 
 static void tick_rapido(void) {
     g_quadros++;
-    if (no_ar() || bola_ativa() ? g_quadros % 3 == 0 : g_quadros % 20 == 0) atualizar_janelas();
+    g_ultimo_rapido = GetTickCount();
+    if (caindo() || bola_ativa() ? g_quadros % 3 == 0 : g_quadros % 20 == 0) atualizar_janelas();
     if (g_wbola && g_bola.est != BOLA_PEGA) {
         int parada = g_bola.est == BOLA_PARADA;
         bola_tick(&g_bola, chao_bola(), &g_telas);
@@ -886,7 +1925,7 @@ static void tick_rapido(void) {
     }
     /* timer a 30 fps só por causa da bola: o pet segue no passo dele, de 10 fps (menos no saque,
        que precisa acompanhar a bola tick a tick) */
-    int passo_pet = g_rapido != TICK_QUEDA_MS || no_ar() || g_pet.est == E_PEGO || pet_sacando(&g_pet) || g_quadros % 3 == 0;
+    int passo_pet = g_rapido != TICK_QUEDA_MS || a_30fps() || g_pet.est == E_PEGO || pet_sacando(&g_pet) || g_quadros % 3 == 0;
     if (g_pet.est == E_PEGO) {
         g_pet.ticks++;
         if (g_wbola) pet_com_bola(&g_pet, &g_bola, &g_telas, rnd); /* larga a bola se estava segurando */
@@ -894,7 +1933,7 @@ static void tick_rapido(void) {
         Estado antes = g_pet.est;
         pet_ver_tabua(&g_pet, &g_uplat);
         pet_tick(&g_pet, chao_atual(), &g_telas, rnd);
-        if ((antes == E_CAINDO || antes == E_SALTO || antes == E_SAQUE) && !no_ar()) atualizar_janelas();
+        if ((antes == E_CAINDO || antes == E_SALTO || antes == E_VOANDO || antes == E_SAQUE) && !caindo()) atualizar_janelas();
         if (g_wbola) {
             Estado antes = g_pet.est;
             int bateu = g_pet.bateu;
@@ -1587,8 +2626,8 @@ static void tick_lento(void) {
             if (!ocioso && !g_dormiu_manual) pet_acordar(&g_pet);
             if (!g_rapido) checar_chao();
         }
-    } else if (ocioso && g_dormir_sozinho && !g_claude_ativo && !g_musica_ativa) {
-        pet_dormir(&g_pet);
+    } else if (ocioso && g_dormir_sozinho && !g_claude_ativo && !g_musica_ativa && !pet_lutando_a_mao(&g_pet)) {
+        pet_dormir(&g_pet); /* a luta pedida no menu (ou por WM_COMMAND, sem ninguém mexendo) vai até o fim */
     } else {
         if (!g_rapido) checar_chao();
         pet_ver_tabua(&g_pet, &g_uplat);
@@ -1600,6 +2639,13 @@ static void tick_lento(void) {
 }
 
 /* ---------- bandeja e menu ---------- */
+
+/* desligado: o ícone fica cinza e meio apagado (alpha do ícone é direto, não pré-multiplicado) */
+static unsigned apagar(unsigned c) {
+    unsigned r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255, l = (r * 30 + g * 59 + b * 11) / 100;
+    l = 0x50 + l * 0x70 / 255;
+    return 0xA0000000u | l << 16 | l << 8 | l;
+}
 
 static HICON criar_icone(void) {
     int s = GetSystemMetrics(SM_CXSMICON);
@@ -1619,7 +2665,7 @@ static HICON criar_icone(void) {
             char c = BICHOS[g_bicho].pose[P_PARADO].q[0][y][x + 2];
             if (c == '.') continue;
             for (int j = 0; j < k; j++)
-                for (int i = 0; i < k; i++) px[(off + y * k + j) * s + off + x * k + i] = cor_pet(c);
+                for (int i = 0; i < k; i++) px[(off + y * k + j) * s + off + x * k + i] = g_ligado ? cor_pet(c) : apagar(cor_pet(c));
         }
     HBITMAP mascara = CreateBitmap(s, s, 1, 1, NULL);
     ICONINFO ii = { TRUE, 0, 0, mascara, cores };
@@ -1636,19 +2682,27 @@ static void adicionar_bandeja(void) {
     g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     g_nid.uCallbackMessage = WM_BANDEJA;
     if (!g_nid.hIcon) g_nid.hIcon = criar_icone();
-    lstrcpyW(g_nid.szTip, L"Pixel Pet");
+    lstrcpyW(g_nid.szTip, g_ligado ? L"Pixel Pet" : L"Pixel Pet (desligado)");
     Shell_NotifyIconW(NIM_ADD, &g_nid);
+}
+
+static void atualizar_icone(void) {
+    HICON antigo = g_nid.hIcon;
+    g_nid.hIcon = criar_icone();
+    lstrcpyW(g_nid.szTip, g_ligado ? L"Pixel Pet" : L"Pixel Pet (desligado)");
+    Shell_NotifyIconW(NIM_MODIFY, &g_nid);
+    if (antigo) DestroyIcon(antigo);
 }
 
 static void trocar_bicho(int i) {
     g_bicho = i;
     g_pet.cabeca_dx = (float)(BICHOS[g_bicho].cabeca * g_esc); /* onde a mão e a bola ficam no saque */
     salvar_config();
-    HICON antigo = g_nid.hIcon;
-    g_nid.hIcon = criar_icone();
-    Shell_NotifyIconW(NIM_MODIFY, &g_nid);
-    if (antigo) DestroyIcon(antigo);
+    pet_set_acao(&g_pet, BICHOS[i].acao); /* no meio da cesta (ou do raio) de outro bicho, recomeça */
+    pet_set_subida(&g_pet, BICHOS[i].subida); /* quem voa larga as tábuas; quem não voa, no ar, cai */
+    atualizar_icone();
     render();
+    ligar_rapido();
 }
 
 static void mudar_tamanho(int t) {
@@ -1826,12 +2880,110 @@ static void aplicar_acoes(void) {
     g_pet.dancar = g_usar_dancar;
     g_pet.plataformas = g_usar_plat;
     g_pet.volei = g_usar_volei;
+    g_pet.arremessar = g_usar_arremesso;
     salvar_config();
+}
+
+/* sinal do Claude, sensores, bola e timers: no começo e ao Ligar */
+static void acordar_tudo(void) {
+    g_claude_ativo = -1;
+    aplicar_sinal_claude();
+    configurar_sensores();
+    if (g_usar_bola && !g_wbola) mostrar_bola(1);
+    agendar_lento();
+    ligar_rapido();
+}
+
+/* Desligar: some tudo (pet com o balão, bola, tábuas, cacos, cesta, raio, luta, Wakanda e martelo), param os timers e os sensores,
+   o processo segue vivo só com o ícone cinza. As tábuas que você criou voltam no Ligar. */
+static void desligar(void) {
+    if (g_mouse.ativo) {
+        g_mouse.ativo = 0;
+        g_mouse.na_uplat = -1;
+        ReleaseCapture();
+    }
+    mostrar_bola(0);
+    rede_desligar(); /* sai da dupla: desligado, os timers da rede e do jogo não rodam */
+    g_ligado = 0;
+    salvar_config();
+    pet_desligar(&g_pet);
+    g_claude_ativo = 0;
+    configurar_sensores();
+    KillTimer(g_wnd, ID_RAPIDO);
+    KillTimer(g_wnd, ID_LENTO);
+    g_rapido = 0;
+    g_cacos = (Cacos){ 0 };
+    render_cacos();
+    render(); /* desligado: só esconde tábuas, cesta, raio e a luta */
+    ShowWindow(g_wnd, SW_HIDE);
+    atualizar_icone();
+}
+
+/* Ligar: volta de onde estava, caindo até o chão de agora; se nunca apareceu (abriu desligado),
+   cai no meio da tela do mouse */
+static void ligar(void) {
+    g_ligado = 1;
+    salvar_config();
+    atualizar_telas();
+    atualizar_janelas();
+    g_dormiu_manual = 0;
+    pet_ligar(&g_pet, &g_telas);
+    if (!g_apareceu) chamar_aqui();
+    g_apareceu = 1;
+    render();
+    ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
+    atualizar_icone();
+    acordar_tudo();
+}
+
+/* Lutar agora (menu da bandeja, ou WM_COMMAND IDM_LUTAR na janela principal): a luta na hora, sem digitar
+   e mesmo com "Disparar raio enquanto digito" desmarcado (a luta só vem por aqui: digitando é só o raio);
+   no ar, ao pousar; dormindo, acorda; sem lugar, o
+   raio. Ignorado desligado, com outro bicho ou com o raio ou a luta já em cena. */
+static void lutar_agora(void) {
+    if (!g_ligado || BICHOS[g_bicho].acao != ACAO_RAIO) return;
+    int dormia = g_pet.est == E_DORMINDO;
+    if (!pet_lutar_agora(&g_pet, &g_telas, rnd)) return;
+    if (dormia) g_dormiu_manual = 0;
+    render();
+    ligar_rapido();
+}
+
+/* Chegada em Wakanda (menu da bandeja, ou WM_COMMAND IDM_WAKANDA na janela principal): como o Lutar agora, a
+   cena na hora, sem digitar; no ar, ao pousar; dormindo, acorda; sem lugar nem pro recuo, o raio. Ignorado
+   desligado, com outro bicho ou com o raio, a luta ou a Wakanda já em cena. */
+static void wakanda_agora(void) {
+    if (!g_ligado || BICHOS[g_bicho].acao != ACAO_RAIO) return;
+    int dormia = g_pet.est == E_DORMINDO;
+    if (!pet_wakanda_agora(&g_pet, &g_telas, rnd)) return;
+    if (dormia) g_dormiu_manual = 0;
+    render();
+    ligar_rapido();
+}
+
+/* Cena do martelo (menu da bandeja, ou WM_COMMAND IDM_MARTELO na janela principal): como as outras duas, a cena
+   na hora, sem digitar; no ar, ao pousar; dormindo, acorda; sem lugar nem pra ponta oposta do monitor, o raio.
+   Ignorado desligado, com outro bicho ou com o raio ou qualquer cena já em andamento. */
+static void martelo_agora(void) {
+    if (!g_ligado || BICHOS[g_bicho].acao != ACAO_RAIO) return;
+    int dormia = g_pet.est == E_DORMINDO;
+    if (!pet_martelo_agora(&g_pet, &g_telas, rnd)) return;
+    if (dormia) g_dormiu_manual = 0;
+    render();
+    ligar_rapido();
 }
 
 static void abrir_menu(void) {
     HMENU m = CreatePopupMenu(), tam = CreatePopupMenu(), acoes = CreatePopupMenu(), bichos = CreatePopupMenu();
     int dormindo = g_pet.est == E_DORMINDO;
+    AppendMenuW(m, MF_STRING, IDM_LIGAR, g_ligado ? L"Desligar" : L"Ligar");
+    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    if (BICHOS[g_bicho].acao == ACAO_RAIO) { /* cinza desligado ou com o raio ou qualquer cena já em andamento */
+        AppendMenuW(m, MF_STRING | (g_ligado && pet_pode_lutar_agora(&g_pet) ? 0 : MF_GRAYED), IDM_LUTAR, L"Lutar agora");
+        AppendMenuW(m, MF_STRING | (g_ligado && pet_pode_wakanda(&g_pet) ? 0 : MF_GRAYED), IDM_WAKANDA, L"Chegada em Wakanda");
+        AppendMenuW(m, MF_STRING | (g_ligado && pet_pode_martelo(&g_pet) ? 0 : MF_GRAYED), IDM_MARTELO, L"Cena do martelo");
+    }
+    if (!g_ligado) goto fim; /* desligado: só Ligar, Fechar e (cinza) as três cenas */
     AppendMenuW(m, MF_STRING, IDM_DORMIR, dormindo ? L"Acordar" : L"Dormir");
     AppendMenuW(m, MF_STRING, IDM_CHAMAR, L"Chamar aqui");
     AppendMenuW(m, MF_STRING, IDM_CRIAR_PLAT, L"Criar plataforma");
@@ -1852,6 +3004,8 @@ static void abrir_menu(void) {
     AppendMenuW(acoes, MF_SEPARATOR, 0, NULL);
     AppendMenuW(acoes, MF_STRING | (g_reagir_claude ? MF_CHECKED : 0), IDM_CLAUDE, L"Reagir ao Claude Code");
     AppendMenuW(acoes, MF_STRING | (g_reagir_musica ? MF_CHECKED : 0), IDM_MUSICA, L"Reagir a m\x00fasica");
+    AppendMenuW(acoes, MF_STRING | (g_usar_arremesso ? MF_CHECKED : 0), IDM_ARREMESSAR,
+                BICHOS[g_bicho].acao == ACAO_RAIO ? L"Disparar raio enquanto digito" : L"Arremessar enquanto digito");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)acoes, L"A\x00e7\x00f5" L"es autom\x00e1ticas");
     HMENU dupla = CreatePopupMenu();
     AppendMenuW(dupla, MF_STRING | MF_GRAYED, 0,
@@ -1872,6 +3026,7 @@ static void abrir_menu(void) {
     WCHAR versao[48];
     wsprintfW(versao, L"Vers\x00e3o %S", VERSAO_ATUAL);
     AppendMenuW(m, MF_STRING | MF_GRAYED, 0, versao);
+fim:
     AppendMenuW(m, MF_STRING, IDM_FECHAR, L"Fechar");
 
     POINT pt;
@@ -1880,8 +3035,13 @@ static void abrir_menu(void) {
     int id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, g_wnd, NULL);
     PostMessageW(g_wnd, WM_NULL, 0, 0);
     DestroyMenu(m);
+    if (!g_ligado) { DestroyMenu(tam); DestroyMenu(acoes); DestroyMenu(bichos); } /* não entraram no menu */
 
     switch (id) {
+    case IDM_LIGAR:
+        if (g_ligado) desligar();
+        else ligar();
+        break;
     case IDM_DORMIR:
         if (dormindo) { g_dormiu_manual = 0; pet_acordar(&g_pet); }
         else { g_dormiu_manual = 1; pet_dormir(&g_pet); }
@@ -1890,6 +3050,9 @@ static void abrir_menu(void) {
         else { KillTimer(g_wnd, ID_RAPIDO); g_rapido = 0; agendar_lento(); }
         break;
     case IDM_CHAMAR: chamar_aqui(); break;
+    case IDM_LUTAR: lutar_agora(); break;
+    case IDM_WAKANDA: wakanda_agora(); break;
+    case IDM_MARTELO: martelo_agora(); break;
     case IDM_CRIAR_PLAT:
         /* pela bandeja o cursor está na barra de tarefas: colada no chão a tábua não serviria */
         if (tela_em(&g_telas, pt.x, pt.y) < 0) {
@@ -1912,7 +3075,13 @@ static void abrir_menu(void) {
     case IDM_MUSICA:
         g_reagir_musica = !g_reagir_musica;
         salvar_config();
-        configurar_audio();
+        configurar_sensores();
+        break;
+    case IDM_ARREMESSAR:
+        g_usar_arremesso = !g_usar_arremesso;
+        aplicar_acoes();
+        configurar_sensores(); /* desligado no meio: ele termina o arremesso no próximo toque no chão */
+        ligar_rapido();
         break;
     case IDM_BOLA:
     case IDM_VOLEI: {
@@ -1929,8 +3098,7 @@ static void abrir_menu(void) {
     case IDM_PLAT:
         g_usar_plat = !g_usar_plat;
         salvar_config();
-        g_pet.plataformas = g_usar_plat;
-        if (!g_usar_plat) escada_encerrar(&g_pet);
+        pet_set_plataformas(&g_pet, g_usar_plat); /* as tábuas somem; no voo da subida sozinho, ele desce */
         render();
         break;
     case IDM_ANDAR: g_usar_andar = !g_usar_andar; aplicar_acoes(); break;
@@ -1956,9 +3124,10 @@ static void abrir_menu(void) {
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_TIMER:
+        if (!g_ligado) { KillTimer(h, w); return 0; } /* algum que já estava na fila */
         if (w == ID_RAPIDO) tick_rapido();
         else if (w == ID_LENTO) tick_lento();
-        else if (w == ID_AUDIO) tick_audio();
+        else if (w == ID_SENSORES) tick_sensores();
         else if (w == ID_REDE) tick_rede();
         else if (w == ID_JOGO) tick_jogo();
         else if (w == ID_SOLO) solo_tick();
@@ -2013,7 +3182,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                     registrar_amostra(c);
                     velocidade_soltura(&vx, &vy);
                     plat_mover(&g_uplat, g_mouse.na_uplat, c.x - g_mouse.off.x, c.y - g_mouse.off.y, &g_telas, &g_pet, vx, vy);
-                    if (no_ar()) ligar_rapido();
+                    if (caindo()) ligar_rapido();
                     render();
                 }
                 return 0;
@@ -2022,6 +3191,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 g_mouse.arrastando = 1;
                 if (g_mouse.na_bola) { bola_pegar(&g_bola); rede_bola_tocada(); }
                 else { g_dormiu_manual = 0; pet_pegar(&g_pet); }
+                zerar_digitacao(); /* arrastando com o mouse: não está digitando */
                 ligar_rapido();
             }
             if (g_mouse.arrastando) {
@@ -2084,7 +3254,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 }
                 render_bola();
             } else {
-                if (arrastou) pet_soltar(&g_pet, &g_telas, vx, vy);
+                if (arrastou) pet_soltar_arrasto(&g_pet, &g_telas, vx, vy, rnd); /* o Domm paira; os outros caem */
                 else if (m == WM_LBUTTONUP) { g_dormiu_manual = 0; pet_clique(&g_pet, rnd); }
                 render();
             }
@@ -2094,6 +3264,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_RBUTTONUP:
         abrir_menu();
         return 0;
+    case WM_COMMAND: /* só as três cenas: pra disparar de fora, sem simular teclado */
+        if (h == g_wnd && LOWORD(w) == IDM_LUTAR) { lutar_agora(); return 0; }
+        if (h == g_wnd && LOWORD(w) == IDM_WAKANDA) { wakanda_agora(); return 0; }
+        if (h == g_wnd && LOWORD(w) == IDM_MARTELO) { martelo_agora(); return 0; }
+        break;
     case WM_BANDEJA:
         if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_LBUTTONUP) abrir_menu();
         return 0;
@@ -2108,7 +3283,12 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (h == g_wnd && m == WM_SETTINGCHANGE && l && lstrcmpW((LPCWSTR)l, L"ImmersiveColorSet") == 0) tema_mudou();
         if (h == g_wnd && (m == WM_DISPLAYCHANGE || w == SPI_SETWORKAREA)) {
             atualizar_telas();
+            if (!g_ligado) return 0; /* o Ligar solta ele nas telas de então */
             pet_soltar(&g_pet, &g_telas, 0, 0);
+            sincronizar_trovao(); /* a cena acabou com a queda: as janelas dela saem já, não no próximo tick */
+            sincronizar_luta();
+            sincronizar_wakanda();
+            sincronizar_martelo();
             if (g_wbola) bola_soltar(&g_bola, &g_telas, 0, 0);
             ligar_rapido();
         }
@@ -2125,6 +3305,128 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     return DefWindowProcW(h, m, w, l);
+}
+
+/* ---------- rede de segurança da luta ---------- */
+
+/* Não corrige causa conhecida: o travamento relatado (Tór parado na tela, Domm sumido) não reproduziu no
+   simulador. Só garante a saída se a cena passar de LUTA_MAX_MS (a luta), WAKANDA_MAX_MS (a Chegada em
+   Wakanda) ou MARTELO_MAX_MS (a Cena do martelo), se uma janela de cena (luta, raios do céu, atores da Wakanda,
+   feixe, atores do martelo) ficar viva sem cena ou se sobrar janela dessas classes que o main não conhece, e
+   anota o estado em luta-trava.log. */
+typedef struct { HWND h[8]; int n, nwk, nmt; } Orfas; /* nwk: quantas são da Wakanda (atores ou feixe); nmt: do martelo */
+
+static int janela_conhecida(HWND h) {
+    if (h == g_wluta || h == g_wtrovao || h == g_wfeixe) return 1;
+    for (int a = 0; a < N_WKA; a++)
+        if (h == g_wwk[a]) return 1;
+    for (int a = 0; a < N_MTA; a++)
+        if (h == g_wmt[a]) return 1;
+    return 0;
+}
+
+static BOOL CALLBACK juntar_orfa(HWND h, LPARAM l) {
+    Orfas *o = (Orfas *)l;
+    WCHAR c[32];
+    if (janela_conhecida(h) || o->n >= 8 || !GetClassNameW(h, c, 32)) return TRUE;
+    int wk = lstrcmpW(c, L"pixel-pet-wakanda") == 0 || lstrcmpW(c, L"pixel-pet-feixe") == 0, mt = lstrcmpW(c, L"pixel-pet-martelo") == 0;
+    if (wk || mt || lstrcmpW(c, L"pixel-pet-luta") == 0 || lstrcmpW(c, L"pixel-pet-trovao") == 0) {
+        o->h[o->n++] = h;
+        o->nwk += wk;
+        o->nmt += mt;
+    }
+    return TRUE;
+}
+
+/* uma linha por disparo, até 64 KB: é o que vai dizer o que travou da próxima vez */
+static void registrar_trava(const char *motivo, DWORD agora, int orfas) {
+    WCHAR cam[MAX_PATH];
+    wsprintfW(cam, L"%s\\luta-trava.log", g_dir_cfg);
+    HANDLE f = CreateFileW(cam, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    LARGE_INTEGER tam;
+    if (GetFileSizeEx(f, &tam) && tam.QuadPart < 64 * 1024) {
+        const Pet *p = &g_pet;
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        /* qual cena era: a que está em andamento, senão a do pedido (ou a última janela que sobrou) */
+        int mt = pet_em_martelo(p) || (!pet_em_luta(p) && !pet_em_wakanda(p) && (p->raio.cena == CENA_MARTELO || g_wmt[MTA_PORTAL]));
+        int wk = !mt && (pet_em_wakanda(p) || (!pet_em_luta(p) && (p->raio.cena == CENA_WAKANDA || g_wfeixe || g_wwk[WKA_TOR])));
+        const char *cena = pet_em_luta(p) ? "luta" : pet_em_wakanda(p) ? "wakanda" : pet_em_martelo(p) ? "martelo" : "nenhuma";
+        int wk_vis = 0, mt_vis = 0;
+        for (int a = 0; a < N_WKA; a++) wk_vis |= g_wwk[a] && IsWindowVisible(g_wwk[a]);
+        for (int a = 0; a < N_MTA; a++) mt_vis |= g_wmt[a] && IsWindowVisible(g_wmt[a]);
+        DWORD desde = mt ? g_mt_desde : wk ? g_wk_desde : g_luta_desde;
+        char b[900];
+        int n = wsprintfA(b, "%04d-%02d-%02d %02d:%02d:%02d %s | cena=%s est=%d acao=%d raio=%d luta=%d t=%d/%d wk=%d t=%d/%d"
+                          " mt=%d t=%d/%d x=%d y=%d dx=%d dy=%d | cena_ms=%lu rapido=%d ms_desde_tick_rapido=%lu | principal_vis=%d"
+                          " luta_vis=%d trovao_vis=%d wk_vis=%d feixe_vis=%d mt_vis=%d manual=%d pedida=%d travessia=%d orfas=%d\r\n",
+                          st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, motivo, cena, p->est, p->acao, p->raio.fase,
+                          p->luta.fase, p->luta.t, p->luta.n, p->wk.fase, p->wk.t, p->wk.n, p->mt.fase, p->mt.t, p->mt.n, (int)p->x,
+                          (int)p->y, mt ? p->mt.dx : wk ? p->wk.dx : p->luta.dx, mt ? p->mt.dy : wk ? p->wk.dy : p->luta.dy,
+                          desde ? agora - desde : 0, g_rapido, agora - g_ultimo_rapido, IsWindowVisible(g_wnd) ? 1 : 0,
+                          g_wluta && IsWindowVisible(g_wluta) ? 1 : 0, g_wtrovao && IsWindowVisible(g_wtrovao) ? 1 : 0, wk_vis,
+                          g_wfeixe && IsWindowVisible(g_wfeixe) ? 1 : 0, mt_vis, p->raio.manual, p->raio.cena,
+                          mt ? p->mt.travessia : wk ? p->wk.travessia : p->luta.travessia, orfas);
+        DWORD escritos;
+        WriteFile(f, b, (DWORD)n, &escritos, NULL);
+    }
+    CloseHandle(f);
+}
+
+/* Roda a cada volta do laço de mensagens (que acorda pelo menos 1x por segundo); confere de 500 em 500 ms.
+   Disparou: tira o Domm da cena (se for o limite), destrói as janelas da luta, dos raios, da Wakanda, do martelo e as órfãs,
+   mostra a principal de novo no topo, redesenha o Domm nela e rearma os timers. Devolve 1 se disparou. */
+static int vigiar_luta(void) {
+    DWORD agora = GetTickCount();
+    if (!pet_em_luta(&g_pet)) g_luta_desde = 0;
+    else if (!g_luta_desde) g_luta_desde = agora ? agora : 1;
+    if (!pet_em_wakanda(&g_pet)) g_wk_desde = 0;
+    else if (!g_wk_desde) g_wk_desde = agora ? agora : 1;
+    if (!pet_em_martelo(&g_pet)) g_mt_desde = 0;
+    else if (!g_mt_desde) g_mt_desde = agora ? agora : 1;
+    if (agora - g_vigia_luta < 500) return 0;
+    g_vigia_luta = agora;
+    Orfas o = { 0 };
+    EnumThreadWindows(GetCurrentThreadId(), juntar_orfa, (LPARAM)&o);
+    int sem_cena = (g_wluta && !(g_ligado && pet_luta_visivel(&g_pet))) || (g_wtrovao && !(g_ligado && pet_trovao_visivel(&g_pet)));
+    g_luta_sem_cena = sem_cena ? g_luta_sem_cena + 1 : 0;
+    int atores = 0;
+    for (int a = 0; a < N_WKA; a++) atores |= g_wwk[a] != NULL;
+    int wk_sem = (atores && !(g_ligado && pet_wakanda_visivel(&g_pet))) || (g_wfeixe && !(g_ligado && pet_feixe_visivel(&g_pet)));
+    g_wk_sem_cena = wk_sem ? g_wk_sem_cena + 1 : 0;
+    int mt_janelas = 0;
+    for (int a = 0; a < N_MTA; a++) mt_janelas |= g_wmt[a] != NULL;
+    g_mt_sem_cena = mt_janelas && !(g_ligado && pet_martelo_visivel(&g_pet)) ? g_mt_sem_cena + 1 : 0;
+    int limite = g_luta_desde && agora - g_luta_desde > LUTA_MAX_MS;
+    int limite_wk = g_wk_desde && agora - g_wk_desde > WAKANDA_MAX_MS;
+    int limite_mt = g_mt_desde && agora - g_mt_desde > MARTELO_MAX_MS;
+    const char *motivo = limite ? "cena passou de LUTA_MAX_MS" : limite_wk ? "cena passou de WAKANDA_MAX_MS"
+                       : limite_mt ? "cena passou de MARTELO_MAX_MS"
+                       : g_luta_sem_cena >= 2 ? "janela da luta sem cena" : g_wk_sem_cena >= 2 ? "janela da wakanda sem cena"
+                       : g_mt_sem_cena >= 2 ? "janela do martelo sem cena"
+                       : o.n > o.nwk + o.nmt ? "janela da luta orfa" : o.nwk ? "janela da wakanda orfa"
+                       : o.nmt ? "janela do martelo orfa" : NULL;
+    if (!motivo) return 0;
+    registrar_trava(motivo, agora, o.n);
+    if (limite) luta_abortar(&g_pet);
+    if (limite_wk) wakanda_abortar(&g_pet);
+    if (limite_mt) martelo_abortar(&g_pet);
+    soltar_luta();
+    soltar_trovao();
+    soltar_wakanda();
+    soltar_martelo();
+    for (int i = 0; i < o.n; i++) DestroyWindow(o.h[i]);
+    g_luta_desde = g_wk_desde = g_mt_desde = 0;
+    g_luta_sem_cena = g_wk_sem_cena = g_mt_sem_cena = 0;
+    if (!g_ligado) return 1;
+    if (!IsWindowVisible(g_wnd)) ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
+    SetWindowPos(g_wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    render();
+    KillTimer(g_wnd, ID_RAPIDO); /* se o rápido morreu com o g_rapido marcado, o ligar_rapido não rearmaria */
+    g_rapido = 0;
+    acordar_tudo();
+    return 1;
 }
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
@@ -2152,26 +3454,43 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet-plat";
     RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-cesta";
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-raio";
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-luta";
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-trovao";
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-wakanda";
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-feixe";
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-martelo";
+    RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet";
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                             wc.lpszClassName, L"Pixel Pet", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
     g_msg_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
 
     pet_init(&g_pet, SPR_W, SPR_H, 0, 0);
+    g_pet.chao_em = chao_em; /* a cesta só aparece onde o chão continua embaixo dela */
+    pet_set_acao(&g_pet, BICHOS[g_bicho].acao);
+    pet_set_subida(&g_pet, BICHOS[g_bicho].subida);
     aplicar_acoes();
     criar_superficie();
-    atualizar_janelas();
-    chamar_aqui(); /* entra caindo do topo, na tela do mouse */
-    render();
-    ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
+    if (g_ligado) {
+        atualizar_janelas();
+        chamar_aqui(); /* entra caindo do topo, na tela do mouse */
+        g_apareceu = 1;
+        render();
+        ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
+    } else {
+        pet_desligar(&g_pet); /* salvo desligado: só o ícone cinza, até o Ligar */
+    }
     seguir_tema_do_windows();
     adicionar_bandeja();
-    g_claude_ativo = -1;
-    aplicar_sinal_claude();
-    configurar_audio();
-    if (g_usar_bola) mostrar_bola(1);
-    agendar_lento();
-    ligar_rapido();
+    if (g_ligado) acordar_tudo();
     atualizacao_iniciar();
 
     /* hooks do pet e registro de sessões do Claude Code: qualquer mudança reavalia o sinal */
@@ -2185,11 +3504,13 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     }
     MSG msg;
     for (;;) {
-        DWORD r = MsgWaitForMultipleObjects(n, vigias, FALSE, INFINITE, QS_ALLINPUT);
+        /* acorda pelo menos 1x por segundo, com mensagem ou sem: a rede de segurança da luta roda mesmo
+           se os timers pararem */
+        DWORD r = MsgWaitForMultipleObjects(n, vigias, FALSE, 1000, QS_ALLINPUT);
         if (r < WAIT_OBJECT_0 + (DWORD)n) {
             aplicar_sinal_claude();
             FindNextChangeNotification(vigias[r - WAIT_OBJECT_0]);
-            continue;
+            /* segue pras mensagens: as que chegaram junto com o sinal já não acordariam o MsgWait */
         }
         while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) {
@@ -2200,5 +3521,6 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        vigiar_luta();
     }
 }
