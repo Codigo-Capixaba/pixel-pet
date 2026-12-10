@@ -22,7 +22,7 @@ cada um:
 [fantasminha](docs/variantes-fantasminha.png), [pinguim](docs/variantes-pinguim.png),
 [robozinho](docs/variantes-robozinho.png), [gotinha](docs/variantes-gotinha.png),
 [Chico](docs/variantes-chico.png), [Gemini](docs/variantes-gemini.png),
-[gatinho laranja](docs/variantes-gato-laranja.png).
+[gatinho laranja](docs/variantes-gato-laranja.png), [basquete](docs/variantes-basquete.png), [Dr. Domm](docs/variantes-domm.png), [capivara](docs/variantes-capivara.png).
 
 > **Projeto de fã, não oficial.** Inspirado no mascote do Claude Code, mas com personagem e sprites
 > desenhados do zero. Não é afiliado, patrocinado nem endossado pela Anthropic. "Claude" e

@@ -159,7 +159,7 @@ def extras_z(rotulo):
 def main():
     global Z_QUADRO
     sprites, bichos = ler_c('src/sprites.h'), ler_c('src/bichos.h')
-    defines = {k: int(v) for k, v in re.findall(r'#define (\w+) (\d+)', sprites)}
+    defines = {k: int(v) for k, v in re.findall(r'#define (\w+)\s+(\d+)', sprites + ler_c('src/pet.h'))}
     mats = {**ler_matrizes(sprites, defines), **ler_matrizes(bichos, defines)}
     pals = ler_paletas(sprites + bichos)
     Z_QUADRO = mats['SPR_LETRA_Z'][0]
