@@ -1,11 +1,11 @@
 import { escalada, passada } from './comum.mjs';
 
-// de lado, virada pra direita: bolota rechonchuda, cabeça embutida no corpo, olho quadrado e orelha cinza; as pernas vêm da passada
+// de lado, virada pra direita: corpo de barril, focinho escuro quadrado, orelha pequena e laranja na cabeça; as pernas vêm da passada
 const LADO = [
-  '....................', '..............V.....', '............AAAA....', '............AAAA.DD.',
-  '......DDDDDDDDDEEDD.', '.....DOOOOOOOOOOOOOD', '....DOOOOOOOOOOKKOOD', '...DOOOOOOOOOOKKOOOD',
-  '..DOOOOOOOOOOOOOOOOD', '..DOOOsOOOOOOOOOsOOD', '..DOOOOOOOsOOOOOOOOD', '...DOOOOOOOOOOOOOOD.',
-  '....DDDDDDDDDDDDDD..', '', '', '',
+  '....................', '..............V.....', '.............AAA....', '............DAAADD..',
+  '.....DDDDDDDEEOOOD..', '....DOOOOOOOOOOOOODD', '...DOOOOOOOOOOOKOONN', '..DOOOOOOOOOOOOKOONN',
+  '..DOOOOOOsOOOOOOOONN', '..DOOOOOOOOOOOOOODDD', '..DOOOOsOOOOOOOODD..', '...DOOOOOOOOOOOD....',
+  '....DDDDDDDDDDD.....', '', '', '',
 ];
 const COSTAS = [
   '....................', '.........V..........', '......D.AAAA.D......', '.....DODAAAADOD.....',
@@ -54,7 +54,7 @@ const CESTA = [AGACHADA, NO_AR, ...[0, 1, 2, 3].map((k) => girar(bola(), k)), NO
 const LADO_FONE = { olhos: [6, 7], cabeca: [12, 19] };
 
 export default {
-  id: 'CAPIVARA', nome: 'Capivara', olhos: [5, 6], olho: 'K', pes: 14,
+  id: 'CAPIVARA', nome: 'Capivara', olhos: [6, 7], olho: 'K', pes: 13,
   manual: {
     ANDAR: { olhos: [6, 7], cabeca: [12, 19], quadros: passada(LADO, [13, 14, 15], 5, 14) },
     PULO: { ...LADO_FONE, quadros: [AGACHADA, NO_AR, POUSANDO] },
@@ -62,12 +62,6 @@ export default {
     ARREMESSO: { ...LADO_FONE, quadros: CESTA },
     ESCALANDO: { olhos: [4], cabeca: [5, 14], quadros: escalada(COSTAS, 2, 15) },
   },
-  cores: { O: 0xDFA872, D: 0x40464C, E: 0x9C8668, s: 0xC48A57, L: 0xEBC596, T: 0x40464C, K: 0x24262B, W: 0xFFFFFF, r: 0xE8A08A, A: 0xFF8A2A, V: 0x4CC44A },
-  // de frente: cabeça e corpo numa bolota só, olhos quadrados, orelhas cinza
-  px: [
-    '.........V..........', '.....DD.AAAA.DD.....', '....DEEDAAAADEED....', '...DOOOODDDDOOOOD...',
-    '..DOOOOOOOOOOOOOOD..', '..DOOOKKOOOOKKOOOD..', '..DOOOKKOOOOKKOOOD..', '.DOOOOOOOOOOOOOOOOD.',
-    '.DOOOOOOOOOOOOOOOOD.', 'DOOOOOsOOOOOOOOsOOOD', 'DOOOOOOOOOOOOOOOOOOD', 'DOOOOOOOOOOOsOOOOOOD',
-    '.DOOOOOOOOOOOOOOOOD.', '..DOOOOOOOOOOOOOOD..', '...DOOD......DOOD...', '...DDDD......DDDD...',
-  ],
+  cores: { O: 0xD08F52, D: 0x3A2418, E: 0x8A5A32, N: 0x7A5640, s: 0xB87A42, L: 0xEBC596, T: 0x40464C, K: 0x24262B, W: 0xFFFFFF, r: 0xE8A08A, A: 0xFF8A2A, V: 0x4CC44A },
+  px: NO_CHAO,
 };
