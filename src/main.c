@@ -516,6 +516,8 @@ static BOOL CALLBACK enum_janela(HWND h, LPARAM l) {
     LONG ex = GetWindowLongW(h, GWL_EXSTYLE);
     if (ex & WS_EX_TRANSPARENT) return TRUE;
     if ((ex & WS_EX_TOOLWINDOW) && GetWindowTextLengthW(h) == 0) return TRUE;
+    WCHAR classe[16];
+    if (GetClassNameW(h, classe, 16) && wcsncmp(classe, L"pixel-pet", 9) == 0) return TRUE; /* janelas de outro pet não são chão */
     DWORD cloaked = 0;
     DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
     if (cloaked) return TRUE;
