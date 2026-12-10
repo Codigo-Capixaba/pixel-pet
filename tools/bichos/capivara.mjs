@@ -1,17 +1,17 @@
 import { escalada, passada } from './comum.mjs';
 
-// de lado, virada pra direita: corpo de barril, cabeça longa e focinho escuro; as pernas vêm da passada
+// de lado, virada pra direita: bolota rechonchuda, cabeça embutida no corpo, olho quadrado e orelha cinza; as pernas vêm da passada
 const LADO = [
-  '....................', '.............V......', '............AAAA....', '............AAAA.DD.',
-  '......DDDDDDDDDODD..', '.....DOOOOOOOOOOKOOD', '....DOOOOOOOOOOOOOOD', '...DOOOOOOOOOOOOOOTT',
-  '...DOOOOOOOOOOOOOOTT', '...DOOOOOOOOOOOOOODD', '...DOOOOOOOOOOOOOOD.', '...DOOLLLLLLLLOOOOD.',
+  '....................', '..............V.....', '............AAAA....', '............AAAA.DD.',
+  '......DDDDDDDDDEEDD.', '.....DOOOOOOOOOOOOOD', '....DOOOOOOOOOOKKOOD', '...DOOOOOOOOOOKKOOOD',
+  '..DOOOOOOOOOOOOOOOOD', '..DOOOsOOOOOOOOOsOOD', '..DOOOOOOOsOOOOOOOOD', '...DOOOOOOOOOOOOOOD.',
   '....DDDDDDDDDDDDDD..', '', '', '',
 ];
 const COSTAS = [
-  '.........V..........', '......D.AAAA.D......', '.....DODAAAADOD.....', '.....DOODDDDOOD.....',
-  '.....DOOOOOOOOD.....', '......DOOOOOOD......', '.....DOOOOOOOOD.....', '....DOOOOOOOOOOD....',
-  '...DOOOOOOOOOOOOD...', '...DOOOOOOOOOOOOD...', '...DOOOOOOOOOOOOD...', '...DOOOOOOOOOOOOD...',
-  '...DDOOOOOOOOOODD...', '....DDDOOOOOODDD....', '.....DD......DD.....', '....................',
+  '....................', '.........V..........', '......D.AAAA.D......', '.....DODAAAADOD.....',
+  '.....DOODDDDOOD.....', '....DOOOOOOOOOOD....', '...DOOOOOOOOOOOOD...', '..DOOOOOOOOOOOOOOD..',
+  '.DOOOOOOOOOOOOOOOOD.', '.DOOOOOsOOOOOOOOsOOD', '.DOOOOOOOOOOOOOOOOD.', '.DOOOOOOOOOOOOOOOOD.',
+  '..DOOOOOOOOOOOOOOD..', '...DDDOOOOOODDD.....', '....DD........DD....', '....................',
 ];
 
 const V = '.'.repeat(20);
@@ -36,9 +36,9 @@ function bola() {
   for (let y = 0; y < 16; y++) for (let x = 0; x < 20; x++) {
     if (!dentro(x, y)) continue;
     const borda = !dentro(x - 1, y) || !dentro(x + 1, y) || !dentro(x, y - 1) || !dentro(x, y + 1);
-    g[y][x] = borda ? 'D' : y >= 10 && x <= 11 ? 'L' : 'O';
+    g[y][x] = borda ? 'D' : 'O';
   }
-  [[12, 6, 'K'], [15, 7, 'T'], [15, 8, 'T'], [14, 7, 'L'], [14, 8, 'L'], [9, 0, 'V'], [8, 1, 'A'], [9, 1, 'A'], [10, 1, 'A'], [7, 2, 'D'], [11, 2, 'D']]
+  [[12, 6, 'K'], [13, 6, 'K'], [12, 7, 'K'], [13, 7, 'K'], [8, 5, 's'], [6, 9, 's'], [9, 0, 'V'], [8, 1, 'A'], [9, 1, 'A'], [10, 1, 'A'], [7, 2, 'E'], [11, 2, 'E']]
     .forEach(([x, y, c]) => { g[y][x] = c; });
   return g.map((l) => l.join(''));
 }
@@ -51,23 +51,23 @@ function girar(q, k) {
 }
 // ordem dos ARQ_* do pet.h: mira, sobe, giro 0/90/180/270, festa x2, errou
 const CESTA = [AGACHADA, NO_AR, ...[0, 1, 2, 3].map((k) => girar(bola(), k)), NO_CHAO, POUSANDO, AGACHADA];
-const LADO_FONE = { olhos: [5], cabeca: [12, 19] };
+const LADO_FONE = { olhos: [6, 7], cabeca: [12, 19] };
 
 export default {
-  id: 'CAPIVARA', nome: 'Capivara', olhos: [5], olho: 'K', pes: 14,
+  id: 'CAPIVARA', nome: 'Capivara', olhos: [5, 6], olho: 'K', pes: 14,
   manual: {
-    ANDAR: { olhos: [5], cabeca: [12, 19], quadros: passada(LADO, [13, 14, 15], 5, 14) },
+    ANDAR: { olhos: [6, 7], cabeca: [12, 19], quadros: passada(LADO, [13, 14, 15], 5, 14) },
     PULO: { ...LADO_FONE, quadros: [AGACHADA, NO_AR, POUSANDO] },
     CAINDO: { ...LADO_FONE, quadros: [NO_AR] },
     ARREMESSO: { ...LADO_FONE, quadros: CESTA },
     ESCALANDO: { olhos: [4], cabeca: [5, 14], quadros: escalada(COSTAS, 2, 15) },
   },
-  cores: { O: 0xB07A4A, D: 0x5A3A22, L: 0xD9B98A, T: 0x3E2A1C, A: 0xFF8A2A, V: 0x4CC44A, K: 0x1B1008, W: 0xFFFFFF, r: 0xE8A08A },
-  // de frente: cabeça alta e estreita, focinho escuro largo, ombros mais largos que a cabeça
+  cores: { O: 0xDFA872, D: 0x40464C, E: 0x9C8668, s: 0xC48A57, L: 0xEBC596, T: 0x40464C, K: 0x24262B, W: 0xFFFFFF, r: 0xE8A08A, A: 0xFF8A2A, V: 0x4CC44A },
+  // de frente: cabeça e corpo numa bolota só, olhos quadrados, orelhas cinza
   px: [
-    '.........V..........', '.....DD.AAAA.DD.....', '....DOODAAAADOOD....', '....DOODDDDDDOOD....',
-    '....DOOOOOOOOOOD....', '....DOOKOOOOKOOD....', '....DOOOOOOOOOOD....', '....DOOOTTTTOOOD....',
-    '....DOOOTTTTOOOD....', '....DOOLLLLLLOOD....', '...DOOOOOOOOOOOOD...', '..DOOOOOOOOOOOOOOD..',
-    '..DOOOOOOOOOOOOOOD..', '..DOOOLLLLLLLLOOOD..', '...DOOD......DOOD...', '...DDDD......DDDD...',
+    '.........V..........', '.....DD.AAAA.DD.....', '....DEEDAAAADEED....', '...DOOOODDDDOOOOD...',
+    '..DOOOOOOOOOOOOOOD..', '..DOOOKKOOOOKKOOOD..', '..DOOOKKOOOOKKOOOD..', '.DOOOOOOOOOOOOOOOOD.',
+    '.DOOOOOOOOOOOOOOOOD.', 'DOOOOOsOOOOOOOOsOOOD', 'DOOOOOOOOOOOOOOOOOOD', 'DOOOOOOOOOOOsOOOOOOD',
+    '.DOOOOOOOOOOOOOOOOD.', '..DOOOOOOOOOOOOOOD..', '...DOOD......DOOD...', '...DDDD......DDDD...',
   ],
 };
