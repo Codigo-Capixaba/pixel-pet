@@ -64,4 +64,12 @@ export default {
   },
   cores: { O: 0xD08F52, D: 0x3A2418, E: 0x8A5A32, N: 0x7A5640, s: 0xB87A42, L: 0xEBC596, T: 0x40464C, K: 0x24262B, W: 0xFFFFFF, r: 0xE8A08A, A: 0xFF8A2A, V: 0x4CC44A },
   px: NO_CHAO,
+  cabeca_base: LADO_FONE,
+  // no notebook ela fica de frente
+  frente: [
+    '.........V..........', '.....DD.AAAA.DD.....', '....DEEDAAAADEED....', '...DOOOODDDDOOOOD...',
+    '..DOOOOOOOOOOOOOOD..', '..DOOOKKOOOOKKOOOD..', '..DOOOKKOOOOKKOOOD..', '.DOOOOOOOONNOOOOOOD.',
+    '.DOOOOOOONNNNOOOOOD.', 'DOOOOOsOOOOOOOOsOOOD', 'DOOOOOOOOOOOOOOOOOOD', 'DOOOOOOOOOOOsOOOOOOD',
+    '.DOOOOOOOOOOOOOOOOD.', '..DOOOOOOOOOOOOOOD..', '...DOOD......DOOD...', '...DDDD......DDDD...',
+  ],
 };

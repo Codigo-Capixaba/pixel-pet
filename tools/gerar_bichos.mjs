@@ -152,7 +152,7 @@ function acenar(b) {
 
 function trabalhar(b, notebook) {
   return notebook.map((nb) => {
-    const g = sentar(b);
+    const g = sentar(b.frente ? { ...b, px: b.frente } : b);
     nb.forEach((l, y) => [...l].forEach((c, x) => { if ('gGW'.includes(c) && y >= 10) g[y][x] = c; }));
     return g;
   });
@@ -412,7 +412,7 @@ function poses(b, notebook) {
     POUSO: [[amassar(b), 2]],
     PULO: [[amassar(b), 2], [pulo_meio, 0], [copia(base), 0]],
     ACENO: acenar(b).map((g) => [g, 0]),
-    TRABALHANDO: trabalhar(b, notebook).map((g) => [g, 1]),
+    TRABALHANDO: trabalhar(b, notebook).map((g) => [g, 1, null]),
     ESCALANDO: escalar(b).map((g) => [g, 0]),
     CHUTANDO: [[chutar(b), 0]],
     OUVINDO: [[base, 0], [balancar(b), 1]],
@@ -438,7 +438,7 @@ function poses(b, notebook) {
     if (montadas[p]) { sem[p] = montadas[p].sem; com[p] = montadas[p].com; continue; }
     if (!lista[p]) continue; // opcional sem desenho
     sem[p] = lista[p].map(([g]) => g.map((l) => l.join('')));
-    com[p] = lista[p].map(([g, dy, cab]) => fone(b, g, dy, cab).map((l) => l.join('')));
+    com[p] = lista[p].map(([g, dy, cab]) => fone(b, g, dy, cab === null ? undefined : cab ?? b.cabeca_base).map((l) => l.join('')));
   }
   if (com.OUVINDO) sem.OUVINDO = com.OUVINDO;
   return { sem, com };
