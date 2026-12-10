@@ -14,10 +14,52 @@ const COSTAS = [
   '...DDOOOOOOOOOODD...', '....DDDOOOOOODDD....', '.....DD......DD.....', '....................',
 ];
 
+const V = '.'.repeat(20);
+const CORPO = LADO.map((l) => l || V);
+
+// corpo de lado deslocado dy linhas, com as pernas que o chamador pintar
+function de_lado(dy, patas) {
+  const g = (dy >= 0 ? [...Array(dy).fill(V), ...CORPO] : [...CORPO.slice(-dy), ...Array(-dy).fill(V)]).slice(0, 16).map((l) => [...l]);
+  patas((x, y, forma) => [...forma].forEach((c, i) => { if (c !== '.') g[y][x + i] = c; }));
+  return g.map((l) => l.join(''));
+}
+const NO_CHAO = de_lado(0, (p) => { p(5, 13, 'DOD'); p(5, 14, 'DOD'); p(5, 15, 'DDD'); p(14, 13, 'DOD'); p(14, 14, 'DOD'); p(14, 15, 'DDD'); });
+const AGACHADA = de_lado(1, (p) => { p(5, 14, 'DOD'); p(5, 15, 'DDD'); p(14, 14, 'DOD'); p(14, 15, 'DDD'); });
+// no ar: pernas esticadas, as de trás pra trás e as da frente pra frente (não é o abre-e-fecha do sapo)
+const NO_AR = de_lado(-1, (p) => { p(1, 12, 'DOOD'); p(0, 13, 'DOOD'); p(15, 12, 'DOOD'); p(16, 13, 'DOOD'); });
+const POUSANDO = de_lado(0, (p) => { p(5, 13, 'DOD'); p(5, 14, 'DDD'); p(14, 13, 'DOD'); p(14, 14, 'DDD'); });
+
+// enrolada numa bola (laranja em cima): gira 90° por vez em volta do centro, como o Basquete
+function bola() {
+  const g = Array.from({ length: 16 }, () => Array(20).fill('.'));
+  const dentro = (x, y) => (x - 9) ** 2 + (y - 8) ** 2 <= 36;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 20; x++) {
+    if (!dentro(x, y)) continue;
+    const borda = !dentro(x - 1, y) || !dentro(x + 1, y) || !dentro(x, y - 1) || !dentro(x, y + 1);
+    g[y][x] = borda ? 'D' : y >= 10 && x <= 11 ? 'L' : 'O';
+  }
+  [[12, 6, 'K'], [15, 7, 'T'], [15, 8, 'T'], [14, 7, 'L'], [14, 8, 'L'], [9, 0, 'V'], [8, 1, 'A'], [9, 1, 'A'], [10, 1, 'A'], [7, 2, 'D'], [11, 2, 'D']]
+    .forEach(([x, y, c]) => { g[y][x] = c; });
+  return g.map((l) => l.join(''));
+}
+function girar(q, k) {
+  return Array.from({ length: 16 }, (_, y) => Array.from({ length: 20 }, (_, x) => {
+    let sx = x, sy = y;
+    for (let i = 0; i < k; i++) [sx, sy] = [sy + 1, 17 - sx];
+    return q[sy]?.[sx] ?? '.';
+  }).join(''));
+}
+// ordem dos ARQ_* do pet.h: mira, sobe, giro 0/90/180/270, festa x2, errou
+const CESTA = [AGACHADA, NO_AR, ...[0, 1, 2, 3].map((k) => girar(bola(), k)), NO_CHAO, POUSANDO, AGACHADA];
+const LADO_FONE = { olhos: [5], cabeca: [12, 19] };
+
 export default {
   id: 'CAPIVARA', nome: 'Capivara', olhos: [5], olho: 'K', pes: 14,
   manual: {
     ANDAR: { olhos: [5], cabeca: [12, 19], quadros: passada(LADO, [13, 14, 15], 5, 14) },
+    PULO: { ...LADO_FONE, quadros: [AGACHADA, NO_AR, POUSANDO] },
+    CAINDO: { ...LADO_FONE, quadros: [NO_AR] },
+    ARREMESSO: { ...LADO_FONE, quadros: CESTA },
     ESCALANDO: { olhos: [4], cabeca: [5, 14], quadros: escalada(COSTAS, 2, 15) },
   },
   cores: { O: 0xB07A4A, D: 0x5A3A22, L: 0xD9B98A, T: 0x3E2A1C, A: 0xFF8A2A, V: 0x4CC44A, K: 0x1B1008, W: 0xFFFFFF, r: 0xE8A08A },
