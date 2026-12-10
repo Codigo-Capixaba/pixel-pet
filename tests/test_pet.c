@@ -165,6 +165,34 @@ static void test_andar_borda(void) {
     CHECK(inverteu);
 }
 
+static void test_pega_pega(void) {
+    /* caça: corre até o amigo, avisa que pegou e pula */
+    Pet c = novo(200, 1040 - 64);
+    c.amigo = 1; c.amigo_x = 500;
+    CHECK(pet_cacar(&c) && pet_cacando(&c));
+    for (int i = 0; i < 1000 && pet_cacando(&c); i++) pet_tick(&c, 1040, &UMA, rnd_seq);
+    CHECK(c.est == E_PULO && c.pegou && !pet_cacando(&c));
+
+    /* foge pro lado oposto e desiste longe */
+    Pet f = novo(600, 1040 - 64);
+    f.amigo = 1; f.amigo_x = 400;
+    CHECK(pet_fugir(&f) && f.seguindo == 4);
+    float x0 = f.x;
+    for (int i = 0; i < 10; i++) pet_tick(&f, 1040, &UMA, rnd_seq);
+    CHECK(f.x > x0 && f.dir == 1);
+    for (int i = 0; i < 1000 && f.seguindo == 4; i++) pet_tick(&f, 1040, &UMA, rnd_seq);
+    CHECK(f.seguindo != 4);
+
+    /* quem foge vira caçador ao ser alcançado; sem amigo, desligado ou em escada, não brinca */
+    f = novo(600, 1040 - 64); f.amigo = 1; f.amigo_x = 400;
+    pet_fugir(&f);
+    CHECK(pet_cacar(&f) && pet_cacando(&f));
+    Pet n = novo(200, 1040 - 64);
+    CHECK(!pet_cacar(&n) && !pet_fugir(&n));
+    n.amigo = 1; n.desligado = 1;
+    CHECK(!pet_cacar(&n));
+}
+
 static void test_visita_ao_amigo(void) {
     Pet p = novo(200, 1040 - 64);
     p.amigo = 1; p.amigo_x = 1000;
@@ -2094,6 +2122,29 @@ static void test_raio_lado(void) {
 }
 
 /* várias telas: o raio passa pro monitor vizinho se ele continua na altura da mão; senão ele vira */
+/* outro pet na linha da mão: o raio para na frente dele, explode ali e avisa do acerto uma vez só */
+static int vizinho_a_1200(int lado, int x_ini, int y) { (void)y; return lado > 0 && x_ini < 1200 ? 1200 : -1; }
+
+static void test_raio_acerta_pet(void) {
+    Pet p = novo_domm(900, 976);
+    p.na_frente = vizinho_a_1200;
+    lcg_s = 1;
+    pet_set_digitando(&p, 1);
+    tick(&p);
+    CHECK(p.raio.lado == 1 && p.raio.acerto == 1 && p.raio.acerto_x == 1200);
+    CHECK(p.raio.alcance == (1200 - p.raio.boca_x) / PX && p.raio.alcance < RAIO_ALCANCE);
+    int avisos = 0;
+    for (int i = 0; i < 200 && p.raio.fase != RAIO_PAUSA; i++) { tick(&p); avisos += pet_raio_acertou(&p); } /* um disparo só */
+    CHECK(avisos == 1);
+
+    /* sem ninguém na frente, nada muda */
+    p = novo_domm(900, 976);
+    lcg_s = 1;
+    pet_set_digitando(&p, 1);
+    tick(&p);
+    CHECK(p.raio.acerto == 0 && p.raio.alcance == RAIO_ALCANCE && !pet_raio_acertou(&p));
+}
+
 static void test_raio_varias_telas(void) {
     /* na A, na borda direita: a B não chega na altura da mão dele, então vira pra esquerda */
     Pet p = novo_domm(1920 - 100, 976);
@@ -6750,6 +6801,7 @@ int main(void) {
     test_cai_se_chao_some();
     test_andar_borda();
     test_visita_ao_amigo();
+    test_pega_pega();
     test_ws_embutido();
     test_bombinha();
     test_superficie_varias_telas();
@@ -6848,6 +6900,7 @@ int main(void) {
     test_desligado();
     test_domm_desenho();
     test_raio_lado();
+    test_raio_acerta_pet();
     test_raio_varias_telas();
     test_raio_ciclo();
     test_raio_quadros();

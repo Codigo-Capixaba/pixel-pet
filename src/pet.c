@@ -913,11 +913,27 @@ static void raio_carga(Pet *p, const Telas *t) {
     r->boca_x = r->lado > 0 ? (int)p->x + p->w : (int)p->x - px;
     r->boca_y = (int)p->y + RAIO_MAO_Y * px;
     r->alcance = raio_espaco(p, t, r->lado);
+    r->acerto = 0;
+    if (p->na_frente) { /* outro pet na linha da mão: o raio para nele */
+        int hx = p->na_frente(r->lado, r->boca_x, r->boca_y + px / 2);
+        if (hx >= 0) {
+            int n = r->lado > 0 ? (hx - r->boca_x) / px : (r->boca_x - hx) / px + 1;
+            if (n < 0) n = 0;
+            if (n < r->alcance) { r->alcance = n; r->acerto = 1; r->acerto_x = hx; }
+        }
+    }
     r->voo = (r->alcance + RAIO_VEL - 1) / RAIO_VEL;
     r->bordao = -1;
     r->fase = RAIO_CARGA;
     r->t = 0;
     r->n = RAIO_TICKS_CARGA;
+}
+
+int pet_raio_acertou(Pet *p) {
+    Raio *r = &p->raio;
+    if (r->acerto != 1 || r->fase != RAIO_DISPARO || r->t < r->voo) return 0;
+    r->acerto = 2;
+    return 1;
 }
 
 static void raio_disparar(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
@@ -1253,12 +1269,23 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
     switch (p->est) {
     case E_ANDANDO:
         if (p->seguindo) {
-            float dx = p->amigo_x - (p->x + p->w / 2.0f);
+            float dx = p->amigo_x - (p->x + p->w / 2.0f), dist = dx < 0 ? -dx : dx;
             if (!p->amigo || p->tempo_estado >= p->duracao) { voltar_ao_normal(p); break; }
-            if ((dx < 0 ? -dx : dx) <= p->w) { mudar(p, E_ACENO, 20); break; }
+            if (p->seguindo == 4) { /* fugindo: vai pro lado oposto; escapou longe, ou acuado, desiste */
+                p->dir = dx > 0 ? -1 : 1;
+                if (dist > 12 * p->w || sai_da_tabua(p, p->dir * VEL_FUGA) || !cabe(t, p->x + p->dir * VEL_FUGA, p->w, (int)p->y + p->h - 1)) voltar_ao_normal(p);
+                else p->x += p->dir * VEL_FUGA;
+                break;
+            }
+            if (dist <= p->w) {
+                if (p->seguindo == 3) { p->pegou = 1; mudar(p, E_PULO, 10); }
+                else mudar(p, E_ACENO, 20);
+                break;
+            }
+            float v = p->seguindo == 3 ? VEL_CACA : VEL_ANDAR;
             p->dir = dx > 0 ? 1 : -1;
-            if (sai_da_tabua(p, p->dir * VEL_ANDAR) || !cabe(t, p->x + p->dir * VEL_ANDAR, p->w, (int)p->y + p->h - 1)) voltar_ao_normal(p);
-            else p->x += p->dir * VEL_ANDAR;
+            if (sai_da_tabua(p, p->dir * v) || !cabe(t, p->x + p->dir * v, p->w, (int)p->y + p->h - 1)) voltar_ao_normal(p);
+            else p->x += p->dir * v;
             break;
         }
         if (sai_da_tabua(p, p->dir * VEL_ANDAR)) p->dir = -p->dir;
@@ -1303,6 +1330,28 @@ void pet_chamar_pra_bola(Pet *p, unsigned (*rnd)(void)) {
     brincar(p, rnd);
 }
 
+/* no chão e sem nada importante em andamento (andando de visita ou de fuga conta) */
+static int livre_pra_brincar(const Pet *p) {
+    if (p->desligado || p->escada.ativa || p->trabalhando || !p->amigo || !p->andar) return 0;
+    return p->est == E_PARADO || p->est == E_SENTADO || p->est == E_ACENO || p->est == E_PULO || p->est == E_ANDANDO;
+}
+
+int pet_cacar(Pet *p) {
+    if (!livre_pra_brincar(p) || (p->est == E_ANDANDO && p->seguindo == 3)) return 0;
+    mudar(p, E_ANDANDO, 150);
+    p->seguindo = 3;
+    return 1;
+}
+
+int pet_fugir(Pet *p) {
+    if (!livre_pra_brincar(p) || (p->est == E_ANDANDO && p->seguindo >= 3)) return 0;
+    mudar(p, E_ANDANDO, 100);
+    p->seguindo = 4;
+    return 1;
+}
+
+int pet_cacando(const Pet *p) { return p->est == E_ANDANDO && p->seguindo == 3; }
+
 void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
     if (p->desligado || (p->est != E_PARADO && p->est != E_SENTADO) || p->escada.ativa) return;
     if (quer_arremessar(p)) {
@@ -1331,6 +1380,7 @@ void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
     if (acao == VISITA) {
         float dx = p->amigo_x - (p->x + p->w / 2.0f);
         if ((dx < 0 ? -dx : dx) <= p->w) { mudar(p, E_ACENO, 20); return; }
+        if (p->pega_pega && (rnd() & 1)) { pet_cacar(p); return; }
         mudar(p, E_ANDANDO, 2 * TEMPO_CORRIDA);
         p->seguindo = 1;
         return;

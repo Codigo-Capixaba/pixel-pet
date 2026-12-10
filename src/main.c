@@ -1256,10 +1256,12 @@ static void aplicar_sinal_claude(void) {
     parar_rapido_se_pode();
 }
 
+static void vizinhos_tick(void);
 static void rede_bola_tocada(void); /* a bola foi chutada ou pega aqui: este pet vira o dono dela na dupla */
 
 static void tick_rapido(void) {
     g_quadros++;
+    vizinhos_tick();
     g_ultimo_rapido = GetTickCount();
     if (caindo() || bola_ativa() ? g_quadros % 3 == 0 : g_quadros % 20 == 0) atualizar_janelas();
     if (g_wbola && g_bola.est != BOLA_PEGA) {
@@ -1400,6 +1402,108 @@ static int rede_alguem_presente(void) {
     for (int i = 0; i < REDE_MAX_PEERS; i++)
         if (g_remoto[i].presente) return 1;
     return 0;
+}
+
+/* ---------- vizinhos: os pets desta tela (processo principal + extras) se enxergam por memória compartilhada ---------- */
+
+typedef struct { volatile LONG ms, cx, pes, ativo, caca, alvo, toques, w, h, hits, hit_x, hit_dir; } Viz;
+static Viz *g_viz;      /* 3 casas: 0 = principal, 1 e 2 = extras */
+static LONG g_viz_toques[3], g_viz_hits[3];
+
+static void vizinhos_iniciar(void) {
+    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(Viz) * 3, L"Local\\pixel-pet-vizinhos");
+    if (!h) return;
+    g_viz = MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Viz) * 3);
+    if (g_viz) for (int i = 0; i < 3; i++) { g_viz_toques[i] = g_viz[i].toques; g_viz_hits[i] = g_viz[i].hits; }
+}
+
+/* vizinho vivo, no mesmo nível de chão, o mais perto; -1 se não há */
+static int vizinho_mais_perto(DWORD agora, float meu_x, LONG meu_pes) {
+    int melhor = -1;
+    float dmin = 1e9f;
+    for (int i = 0; i < 3; i++) {
+        const Viz *v = &g_viz[i];
+        if (i == g_extra || !v->ativo || agora - (DWORD)v->ms > 3000) continue;
+        LONG dy = v->pes - meu_pes;
+        if ((dy < 0 ? -dy : dy) > g_pet.h) continue;
+        float d = v->cx - meu_x;
+        if (d < 0) d = -d;
+        if (d < dmin) { dmin = d; melhor = i; }
+    }
+    return melhor;
+}
+
+/* x do corpo do primeiro vizinho que a linha y encontra à frente de xi; -1 se nenhum */
+static int raio_encontra_pet(int lado, int xi, int y) {
+    if (!g_viz) return -1;
+    DWORD agora = GetTickCount();
+    int achado = -1, melhor = 1 << 30;
+    for (int i = 0; i < 3; i++) {
+        const Viz *v = &g_viz[i];
+        if (i == g_extra || !v->ativo || agora - (DWORD)v->ms > 3000) continue;
+        int esq = v->cx - v->w / 2, dir = v->cx + v->w / 2;
+        if (y < v->pes - v->h || y > v->pes) continue;
+        int e;
+        if (lado > 0) { if (dir <= xi) continue; e = esq > xi ? esq : xi; }
+        else { if (esq >= xi) continue; e = dir < xi ? dir : xi; }
+        int d = e > xi ? e - xi : xi - e;
+        if (d < melhor) { melhor = d; achado = e; }
+    }
+    return achado;
+}
+
+static void vizinhos_tick(void) {
+    if (!g_viz || g_extra < 0) return;
+    DWORD agora = GetTickCount();
+    float meu_x = g_pet.x + g_pet.w / 2.0f;
+    LONG meu_pes = (LONG)(g_pet.y + g_pet.h);
+    int perto = vizinho_mais_perto(agora, meu_x, meu_pes), rede = rede_alguem_presente();
+    if (!rede) {
+        g_pet.pega_pega = perto >= 0;
+        g_pet.amigo = perto >= 0;
+        if (perto >= 0) g_pet.amigo_x = (float)g_viz[perto].cx;
+    }
+    for (int i = 0; i < 3 && !rede; i++) {
+        const Viz *v = &g_viz[i];
+        if (i == g_extra || !v->ativo || agora - (DWORD)v->ms > 3000) continue;
+        float d = v->cx - meu_x;
+        if (d < 0) d = -d;
+        if (v->caca && v->alvo == g_extra && d <= 10 * g_pet.w) {
+            g_pet.amigo = 1;
+            g_pet.amigo_x = (float)v->cx;
+            if (pet_fugir(&g_pet)) ligar_rapido();
+        }
+        if (v->toques != g_viz_toques[i]) { /* o vizinho me alcançou: agora o pegador sou eu */
+            g_viz_toques[i] = v->toques;
+            if (d <= 2 * g_pet.w) {
+                g_pet.amigo = 1;
+                g_pet.amigo_x = (float)v->cx;
+                if (pet_cacar(&g_pet)) ligar_rapido();
+            }
+        }
+    }
+    /* o raio de outro pet chegou onde estou: voo pra trás */
+    for (int i = 0; i < 3; i++) {
+        const Viz *v = &g_viz[i];
+        if (v->hits == g_viz_hits[i]) continue;
+        g_viz_hits[i] = v->hits;
+        float d = v->hit_x - meu_x;
+        if (i != g_extra && (d < 0 ? -d : d) <= g_pet.w && !g_pet.desligado && g_pet.est != E_PEGO) {
+            pet_soltar(&g_pet, &g_telas, (float)v->hit_dir * 9, -7);
+            ligar_rapido();
+        }
+    }
+    Viz *m = &g_viz[g_extra];
+    if (pet_raio_acertou(&g_pet)) { m->hit_x = g_pet.raio.acerto_x; m->hit_dir = g_pet.raio.lado; m->hits++; }
+    m->w = g_pet.w;
+    m->h = g_pet.h;
+    m->cx = (LONG)meu_x;
+    m->pes = meu_pes;
+    m->caca = pet_cacando(&g_pet);
+    m->alvo = perto;
+    if (g_pet.pegou) { g_pet.pegou = 0; m->toques++; }
+    m->ativo = g_ligado && !g_pet.desligado;
+    m->ms = (LONG)agora;
 }
 
 static void rede_enviar_estado(void) {
@@ -1991,6 +2095,7 @@ static void tick_lento(void) {
     } else {
         if (!g_rapido) checar_chao();
         pet_ver_tabua(&g_pet, &g_uplat);
+        vizinhos_tick();
         pet_decidir(&g_pet, &g_telas, rnd);
     }
     render();
@@ -2930,6 +3035,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     g_msg_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
 
     pet_init(&g_pet, SPR_W, SPR_H, 0, 0);
+    g_pet.na_frente = raio_encontra_pet;
     g_pet.chao_em = chao_em; /* a cesta só aparece onde o chão continua embaixo dela */
     pet_set_acao(&g_pet, BICHOS[g_bicho].acao);
     pet_set_subida(&g_pet, BICHOS[g_bicho].subida);
@@ -2958,6 +3064,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
         HANDLE v = FindFirstChangeNotificationW(pastas[i], FALSE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
         if (v != INVALID_HANDLE_VALUE) vigias[n++] = v;
     }
+    vizinhos_iniciar();
     if (!g_extra) for (int e = 1; e <= 2; e++) if (extra_marcado(e)) extra_abrir(e);
     MSG msg;
     for (;;) {
@@ -2980,6 +3087,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
             DispatchMessageW(&msg);
         }
         vigiar_luta();
+        vizinhos_tick();
         if (g_pai && WaitForSingleObject(g_pai, 0) == WAIT_OBJECT_0) return 0; /* o principal saiu */
     }
 }

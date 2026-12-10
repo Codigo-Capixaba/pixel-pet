@@ -104,6 +104,7 @@ typedef struct {
     int manual;          /* cena pedida no menu (Lutar agora: a luta, ou o raio quando ela não cabe): não
                             larga ao parar de digitar nem com a opção da digitação desmarcada */
     int cena;            /* CENA_*: qual cena o pedido manual tenta no primeiro tick (sem lugar, o raio) */
+    int acerto, acerto_x; /* 1 = o raio para num outro pet (x de tela dele) e explode ali; 2 = já avisado */
 } Raio;
 
 /* Luta com o Tór (bicho com ACAO_RAIO): só sob demanda, pelo Lutar agora do menu (digitando, o Domm só
@@ -454,7 +455,9 @@ typedef struct {
     int plataformas; /* ligadas no menu */
     int andar, escalar, dancar; /* ações ligadas no menu (pet_init liga) */
     int amigo; float amigo_x; /* boneco de um colega na tela: x do centro dele (main atualiza) */
-    int seguindo; /* anda até o colega e acena; vale só durante o E_ANDANDO que começou assim */
+    int seguindo; /* só no E_ANDANDO que começou assim: 1 visita o colega e acena, 3 caça (pega-pega), 4 foge de quem caça */
+    int pega_pega; /* há outro pet nesta tela (processo vizinho): visitar pode virar pega-pega (o main liga) */
+    int pegou;     /* alcançou quem caçava: o main avisa o vizinho e zera */
     int sono_pendente; /* mandaram dormir lá no alto: dorme ao pousar */
     int na_tabua; Ret tabua; /* em cima de plataforma do usuário: não sai dela andando nem escala */
     Escada escada;
@@ -471,6 +474,7 @@ typedef struct {
     Martelo mt;
     /* chão embaixo de (x, y_pes) com janelas e tábuas; o main liga. NULL (testes) = chão contínuo */
     int (*chao_em)(int x, int y_pes);
+    int (*na_frente)(int lado, int x_ini, int y); /* x de tela do primeiro outro pet que uma linha horizontal encontra a partir de x_ini (lado 1 ou -1); -1 se nenhum */
 } Pet;
 
 /* BOLA_NA_MAO: o pet segura; a física para e quem posiciona a bola é o pet_com_bola */
@@ -488,6 +492,8 @@ typedef struct { int com_som, silencio, ativo; } DetectorMusica;
 #define GRAVIDADE   4.0f
 #define VY_MAX      60.0f
 #define VEL_ANDAR   2.0f
+#define VEL_CACA    3.0f /* quem caça é mais rápido que quem foge */
+#define VEL_FUGA    2.2f
 #define QUIQUE      0.6f  /* fração do vx que sobra ao bater na borda */
 #define ATRITO_AR   0.99f
 #define VEL_ESCALAR 4.0f
@@ -596,6 +602,8 @@ int  arremesso_quadro(const Pet *p);  /* ARQ_* */
 void pet_set_acao(Pet *p, int acao);
 /* trocou de bicho: quem sobe voando nunca tem tábuas (sumem, se havia); quem não voa, no meio do voo, cai */
 void pet_set_subida(Pet *p, int subida);
+/* 1 uma vez só, quando o raio chega no outro pet que ele acerta (o main avisa o vizinho) */
+int  pet_raio_acertou(Pet *p);
 int  pet_raio_visivel(const Pet *p);  /* a bola na mão (carga) ou o raio e a explosão (disparo) */
 int  raio_quadro(const Pet *p);       /* RQ_* */
 int  pet_bordao(const Pet *p);        /* -1, ou o sorteio do bordão do disparo atual */
@@ -700,6 +708,10 @@ int  bola_precisa_timer(const Bola *b);
 /* você mexeu na bola: larga o que está fazendo (menos o trabalho) e vai brincar */
 void pet_chamar_pra_bola(Pet *p, unsigned (*rnd)(void));
 void pet_com_bola(Pet *p, Bola *b, const Telas *t, unsigned (*rnd)(void));
+/* pega-pega: o main dá amigo/amigo_x (quem caça ou foge). 1 se mudou de estado */
+int  pet_cacar(Pet *p);
+int  pet_fugir(Pet *p);
+int  pet_cacando(const Pet *p);
 int  pet_sacando(const Pet *p); /* do pegar ao fim do salto: o main roda o pet a 30 fps */
 
 #endif
