@@ -611,10 +611,31 @@ static const char *const *quadro_generico(const Pose *ps, int papel, int *giro) 
 /* centrado: em cima da cabeça (bordão do raio); senão começa em x e, sem espaço à direita na tela, vai
    pro lado esquerdo da cabeça (pensando) */
 static void desenhar_balao(const WCHAR *txt, int x, int y_base, int centrado) {
-    SIZE t;
     HGDIOBJ fonte_antiga = SelectObject(g_memdc, g_fonte);
-    GetTextExtentPoint32W(g_memdc, txt, lstrlenW(txt), &t);
-    int pad = g_esc * 2, bw = t.cx + pad * 2, bh = t.cy + pad;
+    int pad = g_esc * 2, maxw = g_ml - pad * 2;
+    WCHAR linhas[6][80];
+    int ini[6], tam[6], nl = 0, largura = 0, alt = 0;
+    int n = lstrlenW(txt), i0 = 0;
+    while (i0 < n && nl < 6) {
+        int fim = i0, melhor = -1;
+        for (;;) {
+            while (fim < n && txt[fim] != L' ') fim++;
+            SIZE t;
+            GetTextExtentPoint32W(g_memdc, txt + i0, fim - i0, &t);
+            if (t.cx > maxw && melhor >= 0) break;
+            melhor = fim;
+            alt = t.cy;
+            if (t.cx > largura) largura = t.cx;
+            if (fim >= n) break;
+            fim++;
+        }
+        ini[nl] = i0;
+        tam[nl] = melhor - i0 < 79 ? melhor - i0 : 79;
+        lstrcpynW(linhas[nl], txt + i0, tam[nl] + 1);
+        nl++;
+        i0 = melhor + 1;
+    }
+    int bw = largura + pad * 2, bh = alt * nl + pad;
     POINT cabeca = { (LONG)g_pet.x + g_pet.w / 2, (LONG)g_pet.y };
     if (centrado) {
         x = g_ml + g_pet.w / 2 - bw / 2;
@@ -623,7 +644,10 @@ static void desenhar_balao(const WCHAR *txt, int x, int y_base, int centrado) {
     } else if (g_pet.x + g_pet.w + bw > tela_do_ponto(cabeca).r) {
         x = g_ml - bw + g_esc * 2;
     }
-    int y = y_base - bh;
+    if (!centrado) x = x + bw > g_ww ? g_ww - bw : x;
+    if (x < 0) x = 0;
+    /* uma linha sobe da base; com mais, o topo fica e o balão cresce pra baixo */
+    int y = y_base - (alt + pad);
     if (y < 0) y = 0;
     unsigned borda = cor('D'), fundo = 0xFFFFFFFFu;
     for (int j = 0; j < bh; j++)
@@ -635,7 +659,7 @@ static void desenhar_balao(const WCHAR *txt, int x, int y_base, int centrado) {
         }
     SetBkMode(g_memdc, TRANSPARENT);
     SetTextColor(g_memdc, RGB(0x2B, 0x1D, 0x17));
-    TextOutW(g_memdc, x + pad, y + pad / 2, txt, lstrlenW(txt));
+    for (int k = 0; k < nl; k++) TextOutW(g_memdc, x + pad, y + pad / 2 + k * alt, linhas[k], lstrlenW(linhas[k]));
     SelectObject(g_memdc, fonte_antiga);
     /* GDI zera o alpha do que escreve: o balão inteiro é opaco */
     for (int j = 1; j < bh - 1; j++)
@@ -1942,7 +1966,7 @@ static void tick_lento(void) {
     switch (atualizacao_resultado()) {
     case 1: g_aviso_pend = L"J\x00e1 est\x00e1 na vers\x00e3o mais nova!"; break;
     case 2: g_aviso_pend = L"N\x00e3o consegui buscar agora\x2026"; break;
-    case 3: g_aviso_pend = L"Chegou novidade! Veja o menu"; break;
+    case 3: g_aviso_pend = L"Chegou novidade!"; break;
     }
     if (g_aviso_pend && !g_mouse.ativo && pet_pensar(&g_pet, AVISO_TICKS)) {
         g_aviso_txt = g_aviso_pend;
