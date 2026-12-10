@@ -32,7 +32,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_LUTAR = 124, /* Lutar agora: também por WM_COMMAND de fora, na janela principal (classe pixel-pet) */
        IDM_WAKANDA = 125, /* Chegada em Wakanda: idem */
        IDM_MARTELO = 126, /* Cena do martelo: idem */
-       IDM_VOLEI,
+       IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO,
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define WM_REDE         (WM_APP + 2)
@@ -51,7 +51,8 @@ static int g_usar_bola, g_usar_volei, g_usar_plat = 1, g_quadros; /* volei: a bo
 static int g_usar_andar = 1, g_usar_escalar = 1, g_usar_dancar = 1, g_dormir_sozinho = 1;
 static int g_bicho; /* índice em BICHOS[] */
 static char g_relay[256]; /* [rede] relay no config.ini */
-static int g_aviso_novidade; /* o balão do pensando diz "Chegou novidade!" */
+static const WCHAR *g_aviso_txt;  /* o balão do pensando diz isso em vez do texto do bicho */
+static const WCHAR *g_aviso_pend; /* aviso esperando o pet ficar à toa */
 static int g_aviso_dado;     /* já avisou nesta execução */
 static HWND g_wplat[MAX_PLAT];
 static PlatUsuario g_uplat;
@@ -932,12 +933,12 @@ static void render(void) {
         }
     }
 
-    if (p->est != E_PENSANDO) g_aviso_novidade = 0;
+    if (p->est != E_PENSANDO) g_aviso_txt = NULL;
     if (p->est == E_PENSANDO) {
         int s = g_esc;
         int ex = g_ml + g_pet.w / 2 - EST_T * s / 2, ey = g_mt - EST_T * s - s;
         desenhar_sprite(SPR_ESTRELA[(t / 2) % NQ(SPR_ESTRELA)], EST_T, EST_T, ex, ey, s, 0, cor);
-        desenhar_balao(g_aviso_novidade ? L"Chegou novidade!" : b->pensando ? b->pensando : L"Cerebrando\x2026",
+        desenhar_balao(g_aviso_txt ? g_aviso_txt : b->pensando ? b->pensando : L"Cerebrando\x2026",
                        g_ml + g_pet.w - g_esc * 3, ey + EST_T * s / 2, 0);
     }
 
@@ -1936,7 +1937,16 @@ static void tick_lento(void) {
     /* a troca em si fica no menu; aqui só avisa, uma vez, quando ele está à toa */
     if (atualizacao_pronta() && !g_aviso_dado && !g_mouse.ativo && pet_pensar(&g_pet, AVISO_TICKS)) {
         g_aviso_dado = 1;
-        g_aviso_novidade = 1;
+        g_aviso_txt = L"Chegou novidade!";
+    }
+    switch (atualizacao_resultado()) {
+    case 1: g_aviso_pend = L"J\x00e1 est\x00e1 na vers\x00e3o mais nova!"; break;
+    case 2: g_aviso_pend = L"N\x00e3o consegui buscar agora\x2026"; break;
+    case 3: g_aviso_pend = L"Chegou novidade! Veja o menu"; break;
+    }
+    if (g_aviso_pend && !g_mouse.ativo && pet_pensar(&g_pet, AVISO_TICKS)) {
+        g_aviso_txt = g_aviso_pend;
+        g_aviso_pend = NULL;
     }
 
     if (g_pet.est == E_DORMINDO) {
@@ -2340,6 +2350,9 @@ static void abrir_menu(void) {
         WCHAR novo[48];
         wsprintfW(novo, L"Atualizar para %S", atualizacao_versao());
         AppendMenuW(m, MF_STRING, IDM_ATUALIZAR, novo);
+    } else {
+        AppendMenuW(m, MF_STRING | (atualizacao_buscando() ? MF_GRAYED : 0), IDM_BUSCAR_ATUALIZACAO,
+                    atualizacao_buscando() ? L"Buscando atualiza\x00e7\x00f5" L"es\x2026" : L"Buscar atualiza\x00e7\x00f5" L"es");
     }
     WCHAR versao[48];
     wsprintfW(versao, L"Vers\x00e3o %S", VERSAO_ATUAL);
@@ -2424,6 +2437,9 @@ fim:
     case IDM_DANCAR: g_usar_dancar = !g_usar_dancar; aplicar_acoes(); break;
     case IDM_DORMIR_SOZINHO: g_dormir_sozinho = !g_dormir_sozinho; aplicar_acoes(); break;
     case IDM_ATUALIZAR: aplicar_atualizacao(); break;
+    case IDM_BUSCAR_ATUALIZACAO:
+        if (atualizacao_buscar() < 0) g_aviso_pend = L"Build local n\x00e3o se atualiza";
+        break;
     case IDM_REDE_SALA: rede_criar_sala(); break;
     case IDM_REDE_CRIAR: rede_criar_convite(); break;
     case IDM_REDE_ENTRAR: rede_entrar_com_convite(); break;

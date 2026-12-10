@@ -21,7 +21,7 @@
 
 static WCHAR g_exe[MAX_PATH], g_novo[MAX_PATH], g_velho[MAX_PATH];
 static char g_tag[32];
-static volatile LONG g_pronta;
+static volatile LONG g_pronta, g_ocupado, g_resultado;
 
 /* GET inteiro na memória (segue redirect pro storage do GitHub); NULL se não for 200 */
 static char *baixar(const WCHAR *url, DWORD max, DWORD *tam) {
@@ -76,12 +76,14 @@ static int gravar(const WCHAR *arq, const char *dados, DWORD n) {
     return ok;
 }
 
-/* 1 = exe novo baixado, conferido e gravado em g_novo */
+/* 1 = exe novo baixado, conferido e gravado em g_novo; 0 = já está na mais nova; -1 = não deu pra conferir */
 static int verificar(void) {
     DWORD n;
     char *json = baixar(API_ULTIMA, 512 * 1024, &n), tag[32];
-    int nova = json && json_tag(json, tag, sizeof tag) && versao_mais_nova(VERSAO_ATUAL, tag);
+    int leu = json && json_tag(json, tag, sizeof tag);
+    int nova = leu && versao_mais_nova(VERSAO_ATUAL, tag);
     free(json);
+    if (!leu) return -1;
     if (!nova) return 0;
 
     WCHAR url[512], wtag[32];
@@ -91,7 +93,7 @@ static int verificar(void) {
     unsigned char esperado[32], obtido[32];
     int tem_sha = txt && sha_hex(txt, esperado);
     free(txt);
-    if (!tem_sha) return 0; /* release sem .sha256 não é instalada */
+    if (!tem_sha) return -1; /* release sem .sha256 não é instalada */
 
     wsprintfW(url, L"%s%s/pixel-pet.exe", URL_RELEASE, wtag);
     char *exe = baixar(url, MAX_EXE, &n);
@@ -99,7 +101,7 @@ static int verificar(void) {
              && memcmp(esperado, obtido, 32) == 0 && gravar(g_novo, exe, n);
     free(exe);
     if (ok) lstrcpynA(g_tag, tag, sizeof g_tag); /* publicada antes de g_pronta */
-    return ok;
+    return ok ? 1 : -1;
 }
 
 static DWORD WINAPI rodar(LPVOID nada) {
@@ -107,10 +109,39 @@ static DWORD WINAPI rodar(LPVOID nada) {
     Sleep(ESPERA_INICIO_MS);
     DeleteFileW(g_velho); /* sobra da troca anterior; a essa altura o processo antigo já fechou */
     for (;;) {
-        if (verificar()) { InterlockedExchange(&g_pronta, 1); return 0; }
+        if (g_pronta) return 0;
+        if (InterlockedCompareExchange(&g_ocupado, 1, 0) == 0) {
+            int r = verificar();
+            if (r == 1) InterlockedExchange(&g_pronta, 1);
+            InterlockedExchange(&g_ocupado, 0);
+            if (r == 1) return 0;
+        }
         Sleep(INTERVALO_MS);
     }
 }
+
+static DWORD WINAPI buscar(LPVOID nada) {
+    (void)nada;
+    int r = verificar();
+    if (r == 1) InterlockedExchange(&g_pronta, 1);
+    InterlockedExchange(&g_resultado, r == 1 ? 3 : r == 0 ? 1 : 2);
+    InterlockedExchange(&g_ocupado, 0);
+    return 0;
+}
+
+int atualizacao_buscar(void) {
+    if (!g_novo[0]) return -1; /* build dev: nunca se atualiza */
+    if (g_pronta) return 0;
+    if (InterlockedCompareExchange(&g_ocupado, 1, 0) != 0) return 0;
+    HANDLE t = CreateThread(NULL, 0, buscar, NULL, 0, NULL);
+    if (!t) { InterlockedExchange(&g_ocupado, 0); return 0; }
+    CloseHandle(t);
+    return 1;
+}
+
+int atualizacao_buscando(void) { return g_ocupado != 0; }
+
+int atualizacao_resultado(void) { return (int)InterlockedExchange(&g_resultado, 0); }
 
 void atualizacao_iniciar(void) {
     int v[3];
