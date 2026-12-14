@@ -4,6 +4,7 @@
 Uso: python tools/gerar_variantes.py      (precisa de Pillow: pip install pillow)
 Rode depois de mexer em sprites, bichos ou nos textos do balão.
 """
+import json
 import re
 import sys
 from pathlib import Path
@@ -156,6 +157,66 @@ def extras_z(rotulo):
     return Z_QUADRO if rotulo == dict(POSES)['DORMINDO'] else None
 
 
+def folha_hd(titulo, dir_hd, paleta, estrela, borda):
+    """Folha de variantes para bicho com sprites HD (lê tools/hd/<slug>/manifest.json)."""
+    man = json.loads((dir_hd / 'manifest.json').read_text(encoding='utf-8'))
+    q_by_id = {q['id']: q for q in man['quadros']}
+    imgs_q = {q['id']: Image.open(dir_hd / q['arquivo']).convert('RGBA') for q in man['quadros']}
+    imgs_f = [Image.open(dir_hd / f['arquivo']).convert('RGBA') for f in man['fones']]
+
+    def quadro_hd(qid, com_fone):
+        im = imgs_q[qid].copy()
+        q = q_by_id[qid]
+        if com_fone and q.get('fone_tipo', 0) > 0:
+            fx, fy, fw, fh = q['fone_rect']
+            fim = imgs_f[q['fone_tipo'] - 1].resize((fw, fh), Image.LANCZOS)
+            im.paste(fim, (fx, fy), fim)
+        return im
+
+    def colar_hd(dst, x, y, im, z=None):
+        ImageDraw.Draw(dst).rectangle([x, y, x + CEL_W - 1, y + CEL_H - 1], fill=CELULA)
+        fit = im.resize((CEL_W - 4, int((CEL_W - 4) * im.height / im.width)), Image.LANCZOS)
+        dst.paste(fit, (x + (CEL_W - fit.width) // 2, y + CEL_H - 4 - fit.height), fit)
+        if z:
+            desenhar_quadro(dst, z, x + 74, y + 8, paleta, 3)
+
+    linhas = []
+    for p, r in POSES:
+        qs_s, qs_f = man['pose'].get(p, []), man['fone'].get(p, [])
+        if not (qs_s or qs_f):
+            continue
+        if max(len(qs_s), len(qs_f)) > MAX_POR_COLUNA:
+            linhas.append((r, [(COL_NORMAL, qs_s, False)]))
+            linhas.append((r + ' (fone)', [(COL_NORMAL, qs_f, True)]))
+        else:
+            linhas.append((r, [(COL_NORMAL, [] if p == 'OUVINDO' else qs_s, False), (COL_FONE, qs_f, True)]))
+
+    altura = TOPO + len(linhas) * PASSO_Y + 140 + 20
+    img = Image.new('RGB', (LARGURA, altura), FUNDO)
+    d = ImageDraw.Draw(img)
+    d.text((19, 16), titulo + ' (HD)', font=fonte(18, True), fill=TEXTO)
+    d.text((COL_NORMAL, 47), 'Normal', font=fonte(13), fill=SUAVE)
+    d.text((COL_FONE, 47), 'Com fone (tocando m\u00fasica)', font=fonte(13), fill=SUAVE)
+
+    for k, (rotulo, colunas) in enumerate(linhas):
+        y = TOPO + k * PASSO_Y
+        d.text((18, y + CEL_H // 2 - 8), rotulo, font=fonte(13), fill=TEXTO)
+        for col, qids, com_fone in colunas:
+            for i, qid in enumerate(qids):
+                colar_hd(img, col + i * PASSO_X, y, quadro_hd(qid, com_fone), z=extras_z(rotulo))
+
+    y = TOPO + len(linhas) * PASSO_Y
+    d.text((18, y + 80), 'Pensando (bal\u00e3o)', font=fonte(13), fill=TEXTO)
+    base = quadro_hd(man['pose']['PARADO'][0], False)
+    for i, texto in enumerate(BALOES):
+        cx = (COL_NORMAL, COL_FONE)[i]
+        colar_hd(img, cx, y + 55, base)
+        ex, ey = cx + CEL_W // 2 - len(estrela[0]) * ESC // 2, y + 55 - (len(estrela) + 1) * ESC
+        desenhar_quadro(img, estrela, ex, ey, paleta)
+        balao(img, texto, cx + CEL_W - ESC * 3, ey + len(estrela) * ESC // 2, borda)
+    return img
+
+
 def main():
     global Z_QUADRO
     sprites, bichos = ler_c('src/sprites.h'), ler_c('src/bichos.h')
@@ -212,7 +273,11 @@ def main():
         fone = {p: quadros(prefixo, p, True) for p, _ in POSES}
         paleta = {**pals['PALETA'], **pals[pal]}
         borda = paleta.get('D', (156, 74, 48))
-        img = folha(titulo, sem, fone, paleta, extras, estrela, borda)
+        dir_hd = RAIZ / 'tools' / 'hd' / slug if pal != 'PALETA' else None
+        if dir_hd and (dir_hd / 'manifest.json').exists():
+            img = folha_hd(titulo, dir_hd, paleta, estrela, borda)
+        else:
+            img = folha(titulo, sem, fone, paleta, extras, estrela, borda)
         destino = RAIZ / 'docs' / arquivo
         img.save(destino)
         saidas.append(arquivo)

@@ -8,6 +8,7 @@
 #include "../src/bomba.h"
 #include "../src/sprites.h"
 #include "../src/bichos.h"
+#include "../src/hd.h"
 #include "../src/versao.h"
 #include "sim_main.h"
 
@@ -1583,7 +1584,7 @@ static int tem_cor(const Bicho *b, char c) {
 #define BASQUETE BICHO_BASQUETE
 #define DOMM BICHO_DOMM
 static void test_bichos(void) {
-    CHECK(N_BICHOS == 13);
+    CHECK(N_BICHOS == 14);
     CHECK(BICHOS[BASQUETE].pose[P_ARREMESSO].n == N_ARQ && BICHOS[BASQUETE].fone[P_ARREMESSO].n == N_ARQ);
     CHECK(BICHOS[0].pose[P_ARREMESSO].q == NULL && BICHOS[0].pose[P_ARREMESSO].n == 0);
     CHECK(BICHOS[DOMM].pose[P_RAIO].n == N_RQ && BICHOS[DOMM].fone[P_RAIO].n == N_RQ);
@@ -6789,6 +6790,65 @@ static void test_ws_embutido(void) {
     CHECK(!rede_ip_privado(0xAC200001u) && !rede_ip_privado(0xAC0FFFFFu) && !rede_ip_privado(0x08080808u) && !rede_ip_privado(0xC0A70001u) && !rede_ip_privado(0));
 }
 
+/* ---------- sprites HD ---------- */
+
+static int contar_opacos(const unsigned *px, int n) {
+    int k = 0;
+    for (int i = 0; i < n; i++) if (px[i] >> 24) k++;
+    return k;
+}
+
+static void test_hd_shih_tzu(void) {
+    CHECK(hd_id_por_nome(L"Original") == -1);
+    CHECK(hd_id_por_nome(L"Gato") == -1);
+    int id = hd_id_por_nome(L"Shih Tzu");
+    CHECK(id >= 0);
+
+    int esc = 4, ml = 32 * esc, mt = 14 * esc, ww = SPR_W * esc + 2 * ml, wh = SPR_H * esc + mt;
+    unsigned *buf = (unsigned *)calloc((size_t)ww * wh, 4);
+    CHECK(buf != NULL);
+    /* todas as poses padrão (PARADO até SAQUE) decodificam e desenham pixels válidos pré-multiplicados */
+    for (int fone = 0; fone < 2; fone++) {
+        for (int p = P_PARADO; p <= P_SAQUE; p++) {
+            int n = hd_nquadros(id, p, fone);
+            CHECK(n >= 1);
+            for (int qi = 0; qi < n; qi++) {
+                memset(buf, 0, (size_t)ww * wh * 4);
+                CHECK(hd_desenhar(id, p, qi, fone, 0, 0, buf, ww, wh, ml, mt, esc) == 1);
+                int op = contar_opacos(buf, ww * wh);
+                CHECK(op > 500);
+                /* verifica invariante pré-multiplicado (R,G,B <= A) exigido por UpdateLayeredWindow */
+                for (int i = 0; i < ww * wh; i++) {
+                    unsigned px = buf[i], a = px >> 24;
+                    if (!a) continue;
+                    CHECK((px >> 16 & 255) <= a && (px >> 8 & 255) <= a && (px & 255) <= a);
+                }
+            }
+        }
+    }
+    /* espelhamento, rotação (basquete) e troca de escala (P/G) */
+    for (int giro = 0; giro < 4; giro++) {
+        memset(buf, 0, (size_t)ww * wh * 4);
+        CHECK(hd_desenhar(id, P_CAINDO, 0, 1, giro, 1, buf, ww, wh, ml, mt, esc) == 1);
+        CHECK(contar_opacos(buf, ww * wh) > 500);
+    }
+    memset(buf, 0, (size_t)ww * wh * 4);
+    CHECK(hd_desenhar(id, P_PARADO, 0, 0, 0, 0, buf, ww, wh, ml, mt, 3) == 1);
+    CHECK(contar_opacos(buf, ww * wh) > 300);
+    free(buf);
+
+    /* ícone da bandeja (ligado e desligado) */
+    unsigned ic1[32 * 32], ic0[32 * 32];
+    memset(ic1, 0, sizeof ic1);
+    memset(ic0, 0, sizeof ic0);
+    CHECK(hd_desenhar_icone(id, ic1, 32, 1) == 1);
+    CHECK(hd_desenhar_icone(id, ic0, 32, 0) == 1);
+    CHECK(contar_opacos(ic1, 32 * 32) > 200);
+    CHECK(contar_opacos(ic0, 32 * 32) > 200 && contar_opacos(ic0, 32 * 32) <= contar_opacos(ic1, 32 * 32));
+    CHECK(memcmp(ic0, ic1, sizeof ic0) != 0);
+    hd_encerrar();
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -6989,6 +7049,7 @@ int main(void) {
     test_rede_hmac();
     test_rede_selo();
     test_rede_vel_bola();
+    test_hd_shih_tzu();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }
