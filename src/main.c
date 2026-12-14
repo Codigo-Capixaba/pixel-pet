@@ -17,6 +17,8 @@
 #include "rede_srv.h"
 #include "sprites.h"
 #include "bichos.h"
+#include "hd.h"
+_Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H && HD_P_PARADO == P_PARADO, "hd.h dessincronizado");
 #include "versao.h"
 #include "atualizar.h"
 
@@ -596,24 +598,24 @@ static void desenhar_girado(const char *const *linhas, int k, int x0, int y0, in
 
 /* bicho sem arremesso desenhado (só o Basquete tem): mira agachado, sobe no quadro de pulo, gira o
    de queda de 90 em 90 graus, comemora acenando e senta quando erra */
-static const char *const *quadro_generico(const Pose *ps, int papel, int *giro) {
-    int pose = P_PARADO, i = 0;
+static void papel_generico(int papel, int *pose, int *qi, int *giro) {
+    *pose = P_PARADO;
+    *qi = 0;
     *giro = 0;
     if (papel >= ARQ_GIRO && papel < ARQ_GIRO + 4) {
-        pose = P_CAINDO;
+        *pose = P_CAINDO;
         *giro = papel - ARQ_GIRO;
     } else if (papel == ARQ_MIRA || papel == ARQ_POUSO) {
-        pose = P_POUSO;
+        *pose = P_POUSO;
     } else if (papel == ARQ_SOBE) {
-        pose = P_PULO;
-        i = 2;
+        *pose = P_PULO;
+        *qi = 2;
     } else if (papel == ARQ_FESTA || papel == ARQ_FESTA + 1) {
-        pose = P_ACENO;
-        i = papel - ARQ_FESTA;
+        *pose = P_ACENO;
+        *qi = papel - ARQ_FESTA;
     } else if (papel == ARQ_ERROU) {
-        pose = P_SENTADO;
+        *pose = P_SENTADO;
     }
-    return ps[pose].q[i % ps[pose].n];
 }
 
 /* centrado: em cima da cabeça (bordão do raio); senão começa em x e, sem espaço à direita na tela, vai
@@ -872,77 +874,82 @@ static void render(void) {
     memset(g_px, 0, (size_t)g_ww * g_wh * 4);
     const Pet *p = &g_pet;
     int t = p->tempo_estado, ox = 0, oy = 0, esp = p->dir < 0, giro = 0;
-    const char *const *q;
-
-    int fone = pet_com_fone(p);
+    int fone = pet_com_fone(p), usar_fone = fone, pose = P_PARADO, qi = 0;
     const Bicho *b = &BICHOS[g_bicho];
-/* com música, cada pose tem a variante de fone (mesma quantidade de quadros) */
-#define QUADRO(ps, i) (fone ? b->fone[ps].q[(i) % b->fone[ps].n] : b->pose[ps].q[(i) % b->pose[ps].n])
+
     switch (p->est) {
-    case E_ANDANDO:     q = QUADRO(P_ANDAR, t / 2); break;
-    case E_SENTADO:     q = QUADRO(P_SENTADO, 0); break;
-    case E_DORMINDO:    q = QUADRO(P_DORMINDO, g_fase_z & 1); break;
-    case E_PEGO:        q = QUADRO(P_PEGO, p->ticks / 3); break;
-    case E_CAINDO:      q = QUADRO(P_CAINDO, 0); break;
-    case E_SALTO:       q = p->vy < 0 ? QUADRO(P_PULO, 2) : QUADRO(P_CAINDO, 0); break;
-    case E_POUSO:       q = p->sacou ? QUADRO(P_SAQUE, 5) : QUADRO(P_POUSO, 0); break;
-    case E_ACENO:       q = QUADRO(P_ACENO, t < p->duracao - 2 ? (t / 3) % 2 : 2); break;
-    case E_TRABALHANDO: q = QUADRO(P_TRABALHANDO, p->ticks / 2); break;
+    case E_ANDANDO:     pose = P_ANDAR; qi = t / 2; break;
+    case E_SENTADO:     pose = P_SENTADO; break;
+    case E_DORMINDO:    pose = P_DORMINDO; qi = g_fase_z & 1; break;
+    case E_PEGO:        pose = P_PEGO; qi = p->ticks / 3; break;
+    case E_CAINDO:      pose = P_CAINDO; break;
+    case E_SALTO:       pose = p->vy < 0 ? P_PULO : P_CAINDO; qi = p->vy < 0 ? 2 : 0; break;
+    case E_POUSO:       pose = p->sacou ? P_SAQUE : P_POUSO; qi = p->sacou ? 5 : 0; break;
+    case E_ACENO:       pose = P_ACENO; qi = t < p->duracao - 2 ? (t / 3) % 2 : 2; break;
+    case E_TRABALHANDO: pose = P_TRABALHANDO; qi = p->ticks / 2; break;
     case E_PULO:
-        if (t < 2) q = QUADRO(P_PULO, 0);
+        pose = P_PULO;
+        if (t < 2) qi = 0;
         else if (t < 8) {
             float u = (t - 4.5f) / 3.5f;
-            q = QUADRO(P_PULO, 1);
+            qi = 1;
             oy = -(int)(g_esc * 7 * (1 - u * u));
-        } else q = QUADRO(P_PULO, 2);
+        } else qi = 2;
         break;
-    case E_ESCALANDO:   q = QUADRO(P_ESCALANDO, t / 3); esp = 0; break;
-    case E_VOANDO:      q = QUADRO(P_ESCALANDO, t / 3); esp = 0; break; /* a pose do voo parede acima */
-    case E_CORRENDO:    q = QUADRO(P_ANDAR, t); break;
-    case E_CHUTANDO:    q = QUADRO(P_CHUTANDO, 0); break;
+    case E_ESCALANDO:   pose = P_ESCALANDO; qi = t / 3; esp = 0; break;
+    case E_VOANDO:      pose = P_ESCALANDO; qi = t / 3; esp = 0; break; /* a pose do voo parede acima */
+    case E_CORRENDO:    pose = P_ANDAR; qi = t; break;
+    case E_CHUTANDO:    pose = P_CHUTANDO; break;
     /* vôlei: do pegar ao pouso o pet roda a 30 fps, então os quadros trocam a cada 2-3 ticks */
-    case E_SEGURANDO:   q = t < TEMPO_PEGAR ? QUADRO(P_PEGANDO, 0) : QUADRO(P_LEVANTANDO, 0); break;
-    case E_LANCANDO:    q = QUADRO(P_LEVANTANDO, 0); break;
-    case E_APROXIMANDO: q = QUADRO(P_ANDAR, t / 2); break;
+    case E_SEGURANDO:   pose = t < TEMPO_PEGAR ? P_PEGANDO : P_LEVANTANDO; break;
+    case E_LANCANDO:    pose = P_LEVANTANDO; break;
+    case E_APROXIMANDO: pose = P_ANDAR; qi = t / 2; break;
     /* saque: 0 impulso, 1 subindo, 2 armando, 3 golpe, 4 braço descendo, 5 pouso */
-    case E_IMPULSO:     q = QUADRO(P_SAQUE, 0); break;
+    case E_IMPULSO:     pose = P_SAQUE; qi = 0; break;
     case E_SAQUE:
-        if (!p->bateu) q = QUADRO(P_SAQUE, t < TEMPO_SUBINDO ? 1 : 2);
-        else q = QUADRO(P_SAQUE, t - (p->bateu - 1) < TEMPO_CORTADA ? 3 : 4);
+        pose = P_SAQUE;
+        if (!p->bateu) qi = t < TEMPO_SUBINDO ? 1 : 2;
+        else qi = t - (p->bateu - 1) < TEMPO_CORTADA ? 3 : 4;
         break;
-    case E_OUVINDO:     q = b->pose[P_OUVINDO].q[(p->ticks / 3) % b->pose[P_OUVINDO].n]; break;
+    case E_OUVINDO:     pose = P_OUVINDO; qi = p->ticks / 3; usar_fone = 0; break;
     case E_ARREMESSO: {
         const Pose *ps = fone ? b->fone : b->pose;
         if (pet_em_wakanda(p)) { /* a pose normal; com o Tór perto, a capa (o gerador exige o P_CAPA de quem tem o raio) */
             int dq = wakanda_quadro_domm(p);
             if (dq >= 0 && ps[P_CAPA].n == 2) {
-                q = ps[P_CAPA].q[dq];
+                pose = P_CAPA;
+                qi = dq;
                 esp = wakanda_capa_espelhar(p);
-            } else q = ps[P_PARADO].q[0];
+            }
             break;
         }
         if (pet_em_luta(p)) { /* o gerador exige os quadros da luta de quem tem o raio */
             int lq = luta_quadro_domm(p);
-            if (lq < N_LQ && ps[P_LUTA].n == N_LQ) q = ps[P_LUTA].q[lq];
-            else q = ps[P_RAIO].n == N_RQ ? ps[P_RAIO].q[RQ_PAUSA] : ps[P_PARADO].q[0]; /* braços cruzados */
+            if (lq < N_LQ && ps[P_LUTA].n == N_LQ) { pose = P_LUTA; qi = lq; }
+            else if (ps[P_RAIO].n == N_RQ) { pose = P_RAIO; qi = RQ_PAUSA; } /* braços cruzados */
             ox = luta_tremor(p) * g_esc;
             break;
         }
         if (p->acao == ACAO_RAIO) { /* o gerador exige os quadros do raio de quem tem essa ação */
             int papel = raio_quadro(p);
-            q = papel < N_RQ && ps[P_RAIO].n == N_RQ ? ps[P_RAIO].q[papel] : ps[P_PARADO].q[0];
+            if (papel < N_RQ && ps[P_RAIO].n == N_RQ) { pose = P_RAIO; qi = papel; }
             break;
         }
         int papel = arremesso_quadro(p);
-        q = papel < N_ARQ && ps[P_ARREMESSO].n == N_ARQ ? ps[P_ARREMESSO].q[papel] : quadro_generico(ps, papel, &giro);
+        if (papel < N_ARQ && ps[P_ARREMESSO].n == N_ARQ) { pose = P_ARREMESSO; qi = papel; }
+        else papel_generico(papel, &pose, &qi, &giro);
         break;
     }
-    default:            q = QUADRO(P_PARADO, 0); break;
+    default:            pose = P_PARADO; break;
     }
-#undef QUADRO
 
-    if (giro) desenhar_girado(q, giro, g_ml + ox, g_mt + oy, g_esc, esp);
-    else desenhar_sprite(q, SPR_W, SPR_H, g_ml + ox, g_mt + oy, g_esc, esp, cor_pet);
+    int hd = hd_id_por_nome(b->nome);
+    if (hd < 0 || !hd_desenhar(hd, pose, qi, usar_fone, giro, esp, g_px, g_ww, g_wh, g_ml + ox, g_mt + oy, g_esc)) {
+        const Pose *ps = usar_fone ? b->fone : b->pose;
+        const char *const *q = ps[pose].q[(qi >= 0 ? qi : 0) % ps[pose].n];
+        if (giro) desenhar_girado(q, giro, g_ml + ox, g_mt + oy, g_esc, esp);
+        else desenhar_sprite(q, SPR_W, SPR_H, g_ml + ox, g_mt + oy, g_esc, esp, cor_pet);
+    }
 
     if (fone) {
         /* duas notinhas subindo, defasadas, uma de cada lado da cabeça */
@@ -2061,7 +2068,9 @@ static void render_remoto(Remoto *r) {
     r->desenhado = chave;
     memset(g_px, 0, (size_t)g_ww * g_wh * 4);
     g_bicho_cor = r->bicho;
-    desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt, g_esc, esp, cor_pet);
+    int hd = hd_id_por_nome(b->nome);
+    if (hd < 0 || !hd_desenhar(hd, pose, idx, 0, 0, esp, g_px, g_ww, g_wh, g_ml, g_mt, g_esc))
+        desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt, g_esc, esp, cor_pet);
     if (r->acao == RA_DORMINDO) {
         int s = (g_esc + 1) / 2;
         for (int k = 0; k < 2; k++) {
@@ -2169,14 +2178,17 @@ static HICON criar_icone(void) {
     unsigned *px;
     HBITMAP cores = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&px, NULL, 0);
     memset(px, 0, (size_t)s * s * 4);
-    /* corpo sem as pontas dos braços: colunas 2..17 = 16x16 */
-    for (int y = 0; y < 16; y++)
-        for (int x = 0; x < 16; x++) {
-            char c = BICHOS[g_bicho].pose[P_PARADO].q[0][y][x + 2];
-            if (c == '.') continue;
-            for (int j = 0; j < k; j++)
-                for (int i = 0; i < k; i++) px[(off + y * k + j) * s + off + x * k + i] = g_ligado ? cor_pet(c) : apagar(cor_pet(c));
-        }
+    int hd = hd_id_por_nome(BICHOS[g_bicho].nome);
+    if (hd < 0 || !hd_desenhar_icone(hd, px, s, g_ligado)) {
+        /* corpo sem as pontas dos braços: colunas 2..17 = 16x16 */
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++) {
+                char c = BICHOS[g_bicho].pose[P_PARADO].q[0][y][x + 2];
+                if (c == '.') continue;
+                for (int j = 0; j < k; j++)
+                    for (int i = 0; i < k; i++) px[(off + y * k + j) * s + off + x * k + i] = g_ligado ? cor_pet(c) : apagar(cor_pet(c));
+            }
+    }
     HBITMAP mascara = CreateBitmap(s, s, 1, 1, NULL);
     ICONINFO ii = { TRUE, 0, 0, mascara, cores };
     HICON ic = CreateIconIndirect(&ii);
@@ -3126,6 +3138,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
                 for (int i = 0; i < n; i++) FindCloseChangeNotification(vigias[i]);
                 if (g_mutex) ReleaseMutex(g_mutex);
                 if (!g_extra) { extra_parar(1); extra_parar(2); }
+                hd_encerrar();
                 return 0;
             }
             TranslateMessage(&msg);

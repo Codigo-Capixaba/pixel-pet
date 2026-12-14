@@ -86,7 +86,7 @@ leve possível em RAM e CPU**.
   (P/M/G), Bichinho, Reagir ao Claude Code (liga/desliga) e Fechar. Config salva em
   `%LOCALAPPDATA%\pixel-pet\config.ini`.
 - **Bichinhos:** submenu "Bichinho" troca o personagem (original + gato, sapo, fantasminha,
-  pinguim, robozinho, gotinha, Chico, Gemini, gatinho laranja, basquete, Dr. Domm); muda o visual e, por bicho, a ação de
+  pinguim, robozinho, gotinha, Chico, Gemini, gatinho laranja, basquete, Dr. Domm, capivara, Shih Tzu); muda o visual e, por bicho, a ação de
   digitação (`acao`: cesta, o padrão, ou raio), o balão do clique (`pensando`, NULL =
   "Cerebrando…") e os bordões. Novos bichos entram sempre no fim da tabela, para o índice salvo no
   `config.ini` continuar valendo. Cada bicho é um arquivo em `tools/bichos/` (desenho base, poses
@@ -101,6 +101,16 @@ leve possível em RAM e CPU**.
   conflito de merge, rode o gerador de novo em vez de resolver à mão). Cada bicho tem paleta própria; fone e notebook
   usam a `PALETA` global, por isso `P/p/G/g` são reservadas. Spec:
   [docs/superpowers/specs/2026-12-04-bichinhos-design.md](docs/superpowers/specs/2026-12-04-bichinhos-design.md).
+- **Sprites HD (`src/hd.c`, `src/hd.h`, Shih Tzu):** um bicho pode ter um pacote de quadros PNG em alta
+  definição (192×160, correspondendo a 24×20 unidades de sprite, centrado no pet e alinhado nos pés)
+  embutido em C (`tools/empacotar_hd.py` gera `src/shih_tzu_hd.h` a partir de `tools/hd/shih-tzu/`,
+  commitado para o build não depender de Python). O `hd.c` carrega `gdiplus.dll` sob demanda (como o
+  `uxtheme.dll`), decodifica cada PNG na primeira vez que aparece, redimensiona por área exata na
+  escala atual (`g_esc`) em BGRA pré-multiplicado (mesmo formato do `UpdateLayeredWindow`) e guarda no
+  cache; quem não usa bicho HD não gasta RAM extra. Poses de música usam quadros dedicados (parado,
+  dormindo, notebook, dancinha) ou sobrepõem fones finos (frente, perfil 3/4, costas) na âncora de
+  cada quadro. O `Bicho` também continua com o desenho 20×16 em `tools/bichos/shih-tzu.mjs` como
+  fallback seguro. Funciona no pet principal, nos extras/remotos e no ícone da bandeja.
 - **Dr. Domm:** vilão caricato (paródia genérica de vilão de quadrinho, sem nome, logo ou arte de
   terceiros): máscara de metal com rebites e grade na boca, olhos nas fendas, capuz e capa verdes,
   manoplas de metal e cinto. Letras próprias na paleta (`M H h b B E e Q q`, fora das globais).
