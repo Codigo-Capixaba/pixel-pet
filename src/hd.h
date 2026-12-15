@@ -24,6 +24,9 @@ int  hd_id_por_nome(const wchar_t *nome);
 /* Quantidade de quadros HD para (id, pose, fone); 0 se não houver (cai no pixel art). */
 int  hd_nquadros(int id, int pose, int fone);
 
+/* Quantos px um bicho ampliado (Bender) passa da altura dos outros HD; 0 nos demais e em quem não é HD. */
+int  hd_sobra(int id, int esc);
+
 /* Desenha o quadro (id, pose, idx, fone) em dst (dw x dh, BGRA pré-multiplicado), ancorado no
    retângulo do pet (x0, y0, 20*esc x 16*esc). giro: 0..3 quartos de volta horários.
    Retorna 1 se desenhou, 0 se falhou (chamador faz fallback pro pixel art). */
