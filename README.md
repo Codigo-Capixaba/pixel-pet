@@ -255,6 +255,9 @@ esquerdo abre o mesmo menu):
   - **Versículos do dia:** até 10 por dia, entre 8h e 18h, com pelo menos 30 min entre um e outro e sem repetir até
     acabar a lista. Quem escolhe o texto é você, no `versiculos.txt` (**Avisos > Editar os versículos...**): um por
     linha, `texto — Livro 1:2`. O pet não traz nenhum
+  - **Reuniões do Outlook** (1 h antes, 3 min antes e na hora) e **E-mails novos do Outlook** (remetente e assunto):
+    só com o Outlook clássico aberto; o novo Outlook não deixa outro programa ler. O pet só lê, não grava nada disso em
+    disco nem manda pra fora. `[avisos] ignorar_remetentes=boletim,noreply@` no `config.ini` pula remetentes
   - **Vai chover** e **O ar piorou:** tempo e qualidade do ar de Vitória, do Google, com a mesma chave do trânsito da
     ponte (ou outra em `[clima] chave_arquivo=`). Um aviso por chuva e um quando o ar piora de cor; nada de noite. A
     chave também libera **Câmeras > Tempo e ar no rodapé**. Só as coordenadas fixas da cidade saem daqui, com teto de
@@ -375,6 +378,8 @@ Wakanda e da luta.
 | `src/cenas_tela.c` | Janelas das cenas do Dr. Domm (luta, raios do céu, feixe, atores da Wakanda e do martelo). É incluído pelo `main.c` (usa os `static` dele), não compila sozinho |
 | `src/claude_sinal.c`, `src/rede_tela.c`, `src/menu.c`, `src/camera_tela.c`, `src/casa_tela.c`, `src/ponte_tela.c` | Pedaços do `main.c`, incluídos por ele do mesmo jeito: hook e sinal do Claude Code; pets em dupla, vizinhos e bombinha; bandeja e menu; widgets das câmeras |
 | `src/ponte.c`, `src/ponte_net.c` | Terceira Ponte: a lógica pura (resposta do Google, trechos, cota, agenda, geometria) e a rede numa thread; a chave é lida na hora e apagada da memória depois |
+| `src/avisos.c`, `src/lembretes_md.c`, `src/versiculos.c`, `src/outlook.c`, `src/clima.c` | Avisos, só a lógica pura: fila e prioridade, textos, e o que cada fonte avisa. O balão fica no `src/avisos_tela.c`, e cada fonte tem o seu `*_tela.c` |
+| `src/outlook_net.c` | Leitura do Outlook por COM, numa thread; `tests/outlook_falso.c` é um Outlook de mentira pros testes |
 | `src/camera.c`, `src/camera_net.c` | Câmeras: a lógica pura (URL da foto, validade, geometria do widget e da janela de casa, fases e sorteio dela) e o download numa thread (WinHTTP, JPEG pelo WIC) |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
 | `src/versao.c`, `src/atualizar.c` | Versão gravada no build e atualização automática (WinHTTP, SHA-256, troca do exe) |

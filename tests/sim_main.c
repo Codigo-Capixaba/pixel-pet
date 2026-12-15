@@ -316,6 +316,9 @@ int f_ponte_net_pedir(HWND h, UINT a, UINT b, int t) { (void)h; (void)a; (void)b
 
 #define RegOpenKeyExW(...) ERROR_FILE_NOT_FOUND
 
+int f_outlook_net_pedir(HWND h, UINT m, int o, const char *i) { (void)h; (void)m; (void)o; (void)i; return 1; }
+#define outlook_net_pedir f_outlook_net_pedir
+
 static int g_clima_pedidos;
 int f_clima_net_pedir(HWND h, UINT m, int t) { (void)h; (void)m; g_clima_pedidos |= t; return 1; }
 #define clima_net_pedir f_clima_net_pedir
@@ -1465,6 +1468,14 @@ void sim_lembretes(const char *txt) {
         arq_criar(arq, txt);
     }
     g_lemb.minuto = -1;
+}
+void sim_reuniao(int em_s, const char *assunto) {
+    OutlookRes *r = calloc(1, sizeof *r);
+    r->agenda_ok = r->nr = 1;
+    r->r[0].inicio = relogio() + em_s;
+    r->r[0].fim = r->r[0].inicio + 1800;
+    lstrcpynA(r->r[0].assunto, assunto, sizeof r->r[0].assunto);
+    outlook_chegou(r);
 }
 int sim_clima_pedidos(void) {
     int p = g_clima_pedidos;

@@ -28,6 +28,7 @@ _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H &
 #include "avisos.h"
 #include "lembretes_md.h"
 #include "versiculos.h"
+#include "outlook_net.h"
 #include "clima_net.h"
 
 #ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
@@ -53,6 +54,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
 #define WM_PONTE_FOTO   (WM_APP + 4) /* wParam = índice | ok << 8, lParam = CamFoto * */
 #define WM_PONTE_ROTA   (WM_APP + 5) /* lParam = PonteRotas * */
 #define WM_CLIMA        (WM_APP + 6) /* wParam = trabalhos; lParam = ClimaRes * */
+#define WM_OUTLOOK      (WM_APP + 7) /* lParam = OutlookRes * */
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
 #define OCIOSO_MS       (5 * 60 * 1000)
@@ -1293,6 +1295,7 @@ static void tick_lento(void) {
 #include "avisos_tela.c" /* balão de avisos */
 #include "lembretes_tela.c" /* lembretes do usuário */
 #include "versiculos_tela.c" /* versículos do dia */
+#include "outlook_tela.c" /* reuniões e e-mails do Outlook */
 #include "clima_tela.c" /* tempo e ar */
 
 #include "menu.c" /* bandeja e menu */
@@ -1326,6 +1329,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_PONTE_FOTO:
         ponte_foto_chegou(w, (CamFoto *)l);
+        return 0;
+    case WM_OUTLOOK:
+        outlook_chegou((OutlookRes *)l);
         return 0;
     case WM_CLIMA:
         clima_chegou((int)w, (ClimaRes *)l);

@@ -2,7 +2,7 @@
    camera_tela.c) e não compila sozinho. Só o pet principal avisa. A fila e os textos ficam no avisos.c. */
 
 #define AVISOS_TICK_MS 2000
-enum { AO_FIM, AO_PAUSA, AO_RECADOS, AO_CHUVA, AO_AR, AO_LEMBRETES, AO_VERSICULOS, N_AO };
+enum { AO_FIM, AO_PAUSA, AO_RECADOS, AO_CHUVA, AO_AR, AO_LEMBRETES, AO_VERSICULOS, AO_REUNIOES, AO_EMAILS, N_AO };
 static const struct { const WCHAR *chave, *rotulo; } AVISOS_OPC[N_AO] = {
     { L"fim", L"Sess\x00e3o do Claude terminou" },
     { L"pausa", L"Pausa a cada 1h30 de uso" },
@@ -11,6 +11,8 @@ static const struct { const WCHAR *chave, *rotulo; } AVISOS_OPC[N_AO] = {
     { L"ar", L"O ar piorou (pede chave do Google)" },
     { L"lembretes", L"Meus lembretes" },
     { L"versiculos", L"Vers\x00ed" L"culos do dia" },
+    { L"reunioes", L"Reuni\x00f5" L"es do Outlook" },
+    { L"emails", L"E-mails novos do Outlook" },
 };
 static int g_ao[N_AO]; /* [avisos] no config.ini; tudo desligado de fábrica */
 
@@ -37,6 +39,8 @@ static Rotina rotina_agora(void) {
     return rotina_do_horario(min / 60, min % 60);
 }
 
+static int outlook_em_reuniao(void);
+
 static CtxAviso avisos_contexto(void) {
     LASTINPUTINFO li = { sizeof li, 0 };
     GetLastInputInfo(&li);
@@ -45,7 +49,7 @@ static CtxAviso avisos_contexto(void) {
     return (CtxAviso){ .rot = rotina_agora(),
                        .ocupado = g_mouse.ativo || g_pet.escada.ativa || pet_lutando_a_mao(&g_pet)
                                   || (g_pet.est != E_ARREMESSO && pet_no_ar(&g_pet)) || g_pet.est == E_ESCALANDO,
-                       .reuniao = em_chamada(),
+                       .reuniao = em_chamada() || outlook_em_reuniao(),
                        .presente = GetTickCount() - li.dwTime < PRESENTE_S * 1000u,
                        .tela_cheia = q == QUNS_BUSY || q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE };
 }
@@ -266,6 +270,7 @@ static void lembretes_preparar(void);
 static void versiculos_preparar(void);
 static void avaliar_lembretes(long long agora);
 static void avaliar_versiculos(long long agora);
+static void avaliar_outlook(long long agora);
 
 static void avisos_alternar(int i) {
     g_ao[i] = !g_ao[i];
@@ -289,5 +294,6 @@ static void tick_avisos(void) {
     avaliar_recados(agora);
     avaliar_lembretes(agora);
     avaliar_versiculos(agora);
+    avaliar_outlook(agora);
     avisos_despachar();
 }

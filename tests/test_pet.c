@@ -15,6 +15,8 @@
 #include "../src/avisos.h"
 #include "../src/lembretes_md.h"
 #include "../src/versiculos.h"
+#include "../src/outlook.h"
+#include "outlook_falso.h"
 
 #define TRAV " \xe2\x80\x94 " /* " — " */
 #include "../src/clima.h"
@@ -8793,6 +8795,108 @@ static void test_versiculo_vencido(void) {
     CHECK(versiculo_vencido(1000, 1000, &c));
 }
 
+static void test_estagio_reuniao(void) {
+    long long T = dias_civis(2026, 12, 4) * 86400 + 10 * 3600 + 30 * 60;
+    int f = 0;
+    CHECK(estagio_reuniao(T, T - 3601, &f) == 0 && f == 0);
+    CHECK(estagio_reuniao(T, T - 3600, &f) == ESTAGIO_60);
+    CHECK(estagio_reuniao(T, T - 3000, &f) == 0); /* já avisou */
+    CHECK(estagio_reuniao(T, T - 181, &f) == 0);
+    CHECK(estagio_reuniao(T, T - 180, &f) == ESTAGIO_3);
+    CHECK(estagio_reuniao(T, T - 1, &f) == 0);
+    CHECK(estagio_reuniao(T, T, &f) == ESTAGIO_0);
+    CHECK(estagio_reuniao(T, T + 299, &f) == 0);
+    CHECK(f == (ESTAGIO_60 | ESTAGIO_3 | ESTAGIO_0));
+    f = 0;
+    CHECK(estagio_reuniao(T, T + 299, &f) == ESTAGIO_0 && f == 7);
+    f = 0;
+    CHECK(estagio_reuniao(T, T + 300, &f) == 0 && f == 0); /* passou: ignora */
+    /* pet aberto em T-2 min: só o R3, e o R60 fica marcado */
+    f = 0;
+    CHECK(estagio_reuniao(T, T - 120, &f) == ESTAGIO_3 && f == (ESTAGIO_60 | ESTAGIO_3));
+    CHECK(estagio_reuniao(T, T - 60, &f) == 0);
+    CHECK(estagio_reuniao(T, T + 10, &f) == ESTAGIO_0);
+    /* aberto 40 min antes: R60 com "em 40 min" */
+    f = 0;
+    CHECK(estagio_reuniao(T, T - 2400, &f) == ESTAGIO_60);
+}
+
+static void test_agenda(void) {
+    char o[AVISO_TXT];
+    long long T = dias_civis(2026, 12, 4) * 86400 + 10 * 3600 + 30 * 60;
+    Reuniao r = { T, T + 1800, "Daily do Portal" };
+    CHECK(!reuniao_agora(&r, 1, T - 1) && reuniao_agora(&r, 1, T) && !reuniao_agora(&r, 1, T + 1800));
+    texto_reuniao(ESTAGIO_60, &r, 1, T - 3600, o, AVISO_TXT);
+    CHECK(!strcmp(o, "Reuni\xc3\xa3o em 1h: Daily do Portal \xc3\xa0s 10:30"));
+    texto_reuniao(ESTAGIO_60, &r, 1, T - 2400, o, AVISO_TXT);
+    CHECK(!strcmp(o, "Reuni\xc3\xa3o em 40 min: Daily do Portal \xc3\xa0s 10:30"));
+    texto_reuniao(ESTAGIO_3, &r, 1, T - 180, o, AVISO_TXT);
+    CHECK(!strcmp(o, "Em 3 min: Daily do Portal"));
+    texto_reuniao(ESTAGIO_3, &r, 1, T - 100, o, AVISO_TXT);
+    CHECK(!strcmp(o, "Em 2 min: Daily do Portal"));
+    texto_reuniao(ESTAGIO_0, &r, 1, T + 5, o, AVISO_TXT);
+    CHECK(!strcmp(o, "Come\xc3\xa7ou: Daily do Portal"));
+    Reuniao duas[2] = { r, r };
+    strcpy(duas[1].assunto, "");
+    texto_reuniao(ESTAGIO_0, duas, 2, T, o, AVISO_TXT);
+    CHECK(!strcmp(o, "Come\xc3\xa7ou: Daily do Portal\nCome\xc3\xa7ou: (sem assunto)"));
+}
+
+static void test_email(void) {
+    char o[AVISO_TXT];
+    texto_email("Ana Silva", "Pede a revis\xc3\xa3o do contrato\nat\xc3\xa9 sexta.", o, AVISO_TXT);
+    CHECK(!strcmp(o, EMAIL_ICONE " Ana Silva: Pede a revis\xc3\xa3o do contrato at\xc3\xa9 sexta."));
+    /* exatamente EMAIL_MAX caracteres com o "…" no fim */
+    char longo[400];
+    memset(longo, 'x', 300);
+    longo[300] = 0;
+    texto_email("Ana", longo, o, AVISO_TXT);
+    CHECK(contar_codepoints(o) == EMAIL_MAX);
+    CHECK(!strcmp(o + strlen(o) - 3, "\xe2\x80\xa6"));
+    memset(longo, 'y', EMAIL_MAX - 7); /* "📧 Ana: " = 7 caracteres: cabe certinho, sem "…" */
+    longo[EMAIL_MAX - 7] = 0;
+    texto_email("Ana", longo, o, AVISO_TXT);
+    CHECK(contar_codepoints(o) == EMAIL_MAX && o[strlen(o) - 1] == 'y');
+    /* nome até EMAIL_NOME */
+    texto_email("Fulano de Tal da Silva Sauro Junior Neto Bisneto", "oi", o, AVISO_TXT);
+    CHECK(!strncmp(o, EMAIL_ICONE " Fulano de Tal da Silva Sauro Junior Net\xe2\x80\xa6: oi", strlen(o)));
+    texto_email("", "assunto", o, AVISO_TXT);
+    CHECK(!strcmp(o, EMAIL_ICONE " E-mail: assunto"));
+    char n[AVISO_NOMES][AVISO_NOME] = { "Ana", "Bruno", "Carla" };
+    texto_emails_grupo((const char (*)[AVISO_NOME])n, 3, o, AVISO_TXT);
+    CHECK(!strcmp(o, "3 e-mails novos: Ana, Bruno e Carla"));
+    texto_emails_grupo((const char (*)[AVISO_NOME])n, 5, o, AVISO_TXT);
+    CHECK(!strcmp(o, "5 e-mails novos: Ana, Bruno e mais 3"));
+    texto_emails_grupo((const char (*)[AVISO_NOME])n, 2, o, AVISO_TXT);
+    CHECK(!strcmp(o, "2 e-mails novos: Ana e Bruno"));
+}
+
+static void test_remetente_ignorado(void) {
+    CHECK(remetente_ignorado("Boletim Semanal", "", "boletim"));
+    CHECK(remetente_ignorado("Ana", "NoReply@exemplo.com", "x, noreply@ ; y"));
+    CHECK(!remetente_ignorado("Ana", "ana@exemplo.com", "") && !remetente_ignorado("Ana", "", " , ;") && !remetente_ignorado("", "", "a"));
+}
+
+static void test_outlook_falso(void) {
+    int linha = outlook_falso_rodar();
+    if (linha) printf("  tests/outlook_falso.c:%d\n", linha);
+    CHECK(linha == 0);
+}
+
+static void test_outlook_sim(void) {
+    sim_montar(4242, 900, 0, 0);
+    sim_rodar(2000);
+    sim_menu(sim_id_aviso(7));
+    sim_reuniao(120, "Daily");
+    if (!sim_noite()) {
+        for (int i = 0; i < 100 && !sim_balao(); i++) { sim_mexeu(); sim_rodar(500); }
+        CHECK(sim_balao() == 1 && sim_balao_tipo() == AV_REUNIAO_3);
+        sim_balao_clique();
+    }
+    sim_menu(sim_id_aviso(7));
+    CHECK(sim_violacoes() == 0);
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -9039,12 +9143,18 @@ int main(void) {
     test_versiculos_agenda();
     test_versiculos_ordem();
     test_versiculo_vencido();
+    test_estagio_reuniao();
+    test_agenda();
+    test_email();
+    test_remetente_ignorado();
+    test_outlook_falso();
     test_rotina_horario();
     test_rotina_estados();
     test_rotina_dormir_do_menu();
     test_rotina_espera();
     test_casa_sim();
     test_lembretes_sim();
+    test_outlook_sim();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }
