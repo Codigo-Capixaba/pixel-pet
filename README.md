@@ -306,6 +306,8 @@ esquerdo abre o mesmo menu):
   O sorteio só escolhe entre as ligadas; desligando tudo, ele fica parado ou sentado.
   - **Cama de noite e almoço ao meio-dia:** das 22h às 6h ele dorme na cama e das 11h30 às 12h30 almoça, depois de
     1 min sem ninguém clicar nele. Um clique o tira de lá; música tocando adia a cama. Vem desligado
+- **Configurações...:** uma janela ao lado do pet com o bichinho, o tamanho, as ações automáticas e os avisos à vista.
+  Cada clique vale na hora e já fica salvo; Tab, setas e espaço também servem. Esc ou clicar fora fecha
 - **Fechar:** encerra o processo de verdade (ligado ou desligado)
 
 As escolhas ficam em `%LOCALAPPDATA%\pixel-pet\config.ini` (`arremessar`, `janela` e `ligado` entre elas).
@@ -412,7 +414,7 @@ Wakanda e da luta.
 | `src/cenas.c` | Lógica pura das cenas do Dr. Domm: luta com o Tór, raios do céu, Chegada em Wakanda, Cena do martelo e o Lutar agora (fases, caminhos da travessia e da investida, desenho dos raios e do feixe em grades de letras). `src/pet_interno.h` é o que ele divide com o `pet.c` |
 | `src/main.c` | Janela layered, render, timers, mouse, leitura do pico de áudio e da digitação, janelas da cesta e do raio, balões |
 | `src/cenas_tela.c` | Janelas das cenas do Dr. Domm (luta, raios do céu, feixe, atores da Wakanda e do martelo). É incluído pelo `main.c` (usa os `static` dele), não compila sozinho |
-| `src/claude_sinal.c`, `src/rede_tela.c`, `src/menu.c`, `src/camera_tela.c`, `src/casa_tela.c`, `src/ponte_tela.c` | Pedaços do `main.c`, incluídos por ele do mesmo jeito: hook e sinal do Claude Code; pets em dupla, vizinhos e bombinha; bandeja e menu; widgets das câmeras |
+| `src/claude_sinal.c`, `src/rede_tela.c`, `src/menu.c`, `src/config_tela.c`, `src/camera_tela.c`, `src/casa_tela.c`, `src/ponte_tela.c` | Pedaços do `main.c`, incluídos por ele do mesmo jeito: hook e sinal do Claude Code; pets em dupla, vizinhos e bombinha; bandeja e menu; janela de configurações; widgets das câmeras |
 | `src/ponte.c`, `src/ponte_net.c` | Terceira Ponte: a lógica pura (resposta do Google, trechos, cota, agenda, geometria) e a rede numa thread; a chave é lida na hora e apagada da memória depois |
 | `src/avisos.c`, `src/lembretes_md.c`, `src/versiculos.c`, `src/outlook.c`, `src/clima.c` | Avisos, só a lógica pura: fila e prioridade, textos, e o que cada fonte avisa. O balão fica no `src/avisos_tela.c`, e cada fonte tem o seu `*_tela.c` |
 | `src/biblia.c`, `src/biblia.bin` | Versículos que vêm com o pet e o sorteio deles; o `.bin` sai do `tools/gerar_biblia.py` (o build não roda Python) |

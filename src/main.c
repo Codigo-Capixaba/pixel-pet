@@ -49,7 +49,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA, IDM_SENTAR, IDM_ESCALAR_AGORA, IDM_TAM_MINI,
        IDM_CAM0 = 300, /* + índice em CAMERAS */
        IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345, IDM_VERSICULOS_EDITAR, IDM_VERSICULO_AGORA,
-       IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS,
+       IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS, IDM_CONFIG,
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
@@ -1360,6 +1360,7 @@ static void tick_lento(void) {
 #include "clima_tela.c" /* tempo e ar */
 
 #include "menu.c" /* bandeja e menu */
+#include "config_tela.c" /* janela de configurações */
 
 /* ---------- janela ---------- */
 
@@ -1769,6 +1770,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet-aviso";
     wc.lpfnWndProc = balao_proc;
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-config";
+    wc.lpfnWndProc = cfg_proc;
     RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet";
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,

@@ -91,12 +91,11 @@ static void trocar_bicho(int i) {
 /* as pastas de skins\ com um skin.ini que serve, lidas quando o menu abre */
 static WCHAR g_skins[MAX_SKINS][64];
 
-static void skins_menu(HMENU m) {
+static int skins_listar(WCHAR nomes[][48]) {
     WCHAR busca[MAX_PATH];
     WIN32_FIND_DATAW d;
     int n = 0;
     wsprintfW(busca, L"%s\\skins\\*", g_dir_cfg);
-    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     HANDLE f = FindFirstFileW(busca, &d);
     if (f != INVALID_HANDLE_VALUE) {
         do {
@@ -104,12 +103,20 @@ static void skins_menu(HMENU m) {
             SkinAberta *s = skin_da_pasta(d.cFileName);
             if (!s) continue;
             lstrcpyW(g_skins[n], d.cFileName);
-            AppendMenuW(m, MF_STRING | (g_skin && !lstrcmpiW(g_skin_pasta, d.cFileName) ? MF_CHECKED : 0), IDM_SKIN0 + n, skin_info(s)->nome);
+            lstrcpyW(nomes[n++], skin_info(s)->nome);
             skin_fechar(s);
-            n++;
         } while (n < MAX_SKINS && FindNextFileW(f, &d));
         FindClose(f);
     }
+    return n;
+}
+
+static void skins_menu(HMENU m) {
+    static WCHAR nomes[MAX_SKINS][48];
+    int n = skins_listar(nomes);
+    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    for (int i = 0; i < n; i++)
+        AppendMenuW(m, MF_STRING | (g_skin && !lstrcmpiW(g_skin_pasta, g_skins[i]) ? MF_CHECKED : 0), IDM_SKIN0 + i, nomes[i]);
     AppendMenuW(m, MF_STRING, IDM_SKINS_PASTA, L"Pasta das minhas skins...");
 }
 
@@ -464,6 +471,9 @@ static void extra_sincronizar(void) {
         if (extra_marcado(s) && !extra_vivo(s)) { extra_parar(s); extra_marcar(s, 0); }
 }
 
+static void executar_comando(int id, POINT pt);
+static void config_abrir(void);
+
 static void abrir_menu(void) {
     g_ult_mexida = GetTickCount();
     if (!g_extra) extra_sincronizar();
@@ -555,6 +565,7 @@ static void abrir_menu(void) {
         AppendMenuW(m, MF_POPUP, (UINT_PTR)extras, L"Pets simult\x00e2neos");
     }
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(m, MF_STRING, IDM_CONFIG, L"Configura\x00e7\x00f5" L"es...");
     if (g_extra) {
     } else if (atualizacao_pronta()) {
         WCHAR novo[48];
@@ -577,14 +588,18 @@ fim:
     PostMessageW(g_wnd, WM_NULL, 0, 0);
     DestroyMenu(m);
     if (!g_ligado) { DestroyMenu(tam); DestroyMenu(acoes); DestroyMenu(bichos); } /* não entraram no menu */
+    executar_comando(id, pt);
+}
 
+/* o que cada item do menu e da janela de configurações faz; pt = o cursor */
+static void executar_comando(int id, POINT pt) {
     switch (id) {
     case IDM_LIGAR:
         if (g_ligado) desligar();
         else ligar();
         break;
     case IDM_DORMIR:
-        if (dormindo) { g_dormiu_manual = 0; pet_acordar(&g_pet); }
+        if (g_pet.est == E_DORMINDO) { g_dormiu_manual = 0; pet_acordar(&g_pet); }
         else { g_dormiu_manual = 1; pet_dormir(&g_pet); }
         render();
         if (precisa_timer()) ligar_rapido();
@@ -691,6 +706,7 @@ fim:
     case IDM_JOGO: jogo_alternar(); break;
     case IDM_SOLO: if (g_solo) { jogo_parar(); render(); } else solo_iniciar(); break;
     case IDM_REDE_SAIR: rede_desligar(); break;
+    case IDM_CONFIG: config_abrir(); break;
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
     default:
         if (id >= IDM_SKIN0 && id < IDM_SKIN0 + MAX_SKINS) trocar_skin(g_skins[id - IDM_SKIN0]);
