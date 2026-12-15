@@ -51,9 +51,10 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA, IDM_SENTAR, IDM_ESCALAR_AGORA, IDM_TAM_MINI,
        IDM_CAM0 = 300, /* + índice em CAMERAS */
        IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345, IDM_VERSICULOS_EDITAR, IDM_VERSICULO_AGORA,
-       IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS, IDM_CONFIG, IDM_AG_PERGUNTAR, IDM_AG_LIGAR, IDM_AG_EMAIL,
+       IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS, IDM_AG_PERGUNTAR, IDM_AG_LIGAR, IDM_AG_EMAIL,
        IDM_AG_MOTOR0 = 390, /* + AgMotor */
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
+       IDM_ALVO0 = 500, /* + pet: de quem é a grade de bichinhos da janela */
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define WM_REDE         (WM_APP + 2)
@@ -1571,7 +1572,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         return 0;
     case WM_RBUTTONUP:
-        abrir_menu();
+        config_abrir(0);
         return 0;
     case WM_COMMAND: /* só as três cenas: pra disparar de fora, sem simular teclado */
         if (h == g_wnd && LOWORD(w) == IDM_LUTAR) { lutar_agora(); return 0; }
@@ -1579,7 +1580,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (h == g_wnd && LOWORD(w) == IDM_MARTELO) { martelo_agora(); return 0; }
         break;
     case WM_BANDEJA:
-        if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_LBUTTONUP) abrir_menu();
+        if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_LBUTTONUP) config_abrir(1);
         else if (LOWORD(l) == NIN_BALLOONUSERCLICK && !g_ligado) ligar(); /* clicou na notificação de um aviso guardado */
         return 0;
     case WM_DPICHANGED:
@@ -1591,7 +1592,6 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE:
-        if (h == g_wnd && m == WM_SETTINGCHANGE && l && lstrcmpW((LPCWSTR)l, L"ImmersiveColorSet") == 0) tema_mudou();
         if (h == g_wnd && (m == WM_DISPLAYCHANGE || w == SPI_SETWORKAREA)) {
             atualizar_telas();
             casa_fim(0);
@@ -1795,7 +1795,6 @@ static void pet_nascer(HINSTANCE inst) {
     } else {
         pet_desligar(&g_pet); /* salvo desligado: só o ícone cinza, até o Ligar */
     }
-    seguir_tema_do_windows();
     if (!g_extra) adicionar_bandeja();
     if (g_ligado) acordar_tudo();
     agente_configurar(); /* e o timer dos avisos: desligado, eles ainda se guardam */

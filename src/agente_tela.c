@@ -398,24 +398,3 @@ static void agente_abrir(void) {
     SetForegroundWindow(g_ag.wnd);
     SetFocus(g_ag.edit);
 }
-
-static void agente_menu(HMENU m) {
-    HMENU s = CreatePopupMenu();
-    if (g_ag.ligado) {
-        WCHAR t[128];
-        int n = wsprintfW(t, L"Perguntar ao ");
-        MultiByteToWideChar(CP_UTF8, 0, g_ag.nome, -1, t + n, 80);
-        lstrcatW(t, L"...\tCtrl+Alt+J");
-        AppendMenuW(s, MF_STRING, IDM_AG_PERGUNTAR, t);
-        AppendMenuW(s, MF_SEPARATOR, 0, NULL);
-    }
-    AppendMenuW(s, MF_STRING | (g_ag.ligado ? MF_CHECKED : 0), IDM_AG_LIGAR, L"Dois cliques pergunta \x00e0 IA");
-    for (int i = 0; i < N_AG_MOTOR; i++) {
-        WCHAR t[32];
-        wsprintfW(t, L"Responder com o %S", AG_NOME[i]);
-        AppendMenuW(s, MF_STRING | (g_ag.motor == (AgMotor)i ? MF_CHECKED : 0), IDM_AG_MOTOR0 + i, t);
-    }
-    AppendMenuW(s, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(s, MF_STRING | (agente_quer_email() ? MF_CHECKED : 0), IDM_AG_EMAIL, L"Resumir e-mails novos com o Claude");
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)s, L"Agente de IA");
-}

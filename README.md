@@ -196,18 +196,20 @@ Ele aparece caindo do topo da tela onde está o mouse. Só uma instância roda p
 ## Menu
 
 Clique com o botão direito no bicho ou no ícone dele na bandeja do sistema (no ícone, o clique
-esquerdo abre o mesmo menu):
+esquerdo também serve) e abre a janela do pet, com tudo à vista. Escolhas e chaves valem na hora, ficam
+salvas e a janela continua aberta; botão faz o que diz e fecha ela. Tab, setas e espaço também servem, e
+Esc ou clicar fora fecha:
 
 - **Desligar / Ligar:** Desligar esconde tudo (bicho, bola, tábuas, cesta, raio, Tór e balão), para os timers
   e passa a ignorar digitação, Claude Code e música; o processo continua aberto, só com o ícone
-  cinza na bandeja ("Pixel Pet (desligado)"). Desligado, o menu tem só **Ligar** e **Fechar** (e,
+  cinza na bandeja ("Pixel Pet (desligado)"). Desligado, a janela tem só **Ligar** e **Fechar o pet** (e,
   com o Dr. Domm, o **Lutar agora**, a **Chegada em Wakanda** e a **Cena do martelo** cinza).
   Ligar traz ele de volta caindo de onde estava (ou no meio da tela do mouse, se abriu desligado),
   com as suas tábuas, e tudo volta a funcionar. Fica salvo: se fechar desligado, abre desligado.
   Com **Avisos** ligados, desligado ele guarda o que chegar: a dica do ícone conta quantos ("Pixel Pet (desligado): 2 avisos
   guardados"), reunião e lembrete também viram uma notificação do Windows, sem som, e clicar nela liga o pet
 - **Lutar agora** (só com o Dr. Domm): o único jeito de ver a luta com o Tór. Começa na hora, sem
-  digitar, com **Disparar raio enquanto digito** marcado ou não, e não para quando você começa ou
+  digitar, com **Raio ao digitar** marcado ou não, e não para quando você começa ou
   para de digitar. Voando, ele desce e luta ao pousar; dormindo, acorda e luta; sem espaço pra cena,
   solta um raio no lugar. Fica cinza desligado ou com o raio, a luta, a Chegada em Wakanda ou a Cena
   do martelo em cena.
@@ -225,7 +227,7 @@ esquerdo abre o mesmo menu):
 - **Tamanho:** mini, pequeno, médio ou grande
 - **Bichinho:** o original ou um dos 9 bichos novos; troca na hora (no meio da cesta, do raio ou
   da luta, ele cai de onde está e recomeça com a ação do bicho novo)
-- **Skins suas, em PNG:** em **Bichinho > Pasta das minhas skins...**, cada subpasta com um `skin.ini` vira um bichinho
+- **Skins suas, em PNG:** em **Minhas skins...**, cada subpasta com um `skin.ini` vira um bichinho
   a mais no menu. A skin muda só o desenho; as brincadeiras são as do original, e quem joga com você vê o original:
 
   ```ini
@@ -279,7 +281,7 @@ esquerdo abre o mesmo menu):
     e até 4 KB do texto vão pra Anthropic, então o pet pergunta antes de ligar; e-mail de empresa, veja se ela permite.
     O marcado como particular, pessoal ou confidencial, cifrado ou com restrição de uso, nunca vai; chegando vários juntos,
     sai só a lista de nomes
-  - **Responder com o OpenCode ou o Codex:** as perguntas vão pra ele em vez do Claude Code, se você já tiver um dos dois
+  - **OpenCode ou Codex no lugar do Claude Code:** as perguntas vão pra ele em vez do Claude Code, se você já tiver um dos dois
     instalado e logado; o resumo de e-mail continua no Claude. O que você pergunta vai pro provedor do modelo, que pode
     guardar ou usar o que recebe, então o pet confirma antes de trocar. Cada um tem a sua conversa do dia. Nenhum dos dois
     lê as `pastas=`. O Codex precisa ser uma versão recente (testado com a 0.177) e ainda lê o seu `AGENTS.md` global, se
@@ -306,22 +308,23 @@ esquerdo abre o mesmo menu):
     `pastas=` é o que as perguntas podem ler (sem ela, nada), `nome=` aparece na caixinha, e `claude=` só se ele não estiver
     em `~\.local\bin` nem no PATH (tem que ser `.exe`). `motor=` é `claude`, `opencode` ou `codex`; sem `modelo_*=`, vale o
     padrão de cada um. `opencode=` e `codex=` só se eles não estiverem no PATH nem na pasta do npm
-- **Pets simultâneos:** até mais 3 bichos na tela, 4 com o principal, cada um com o seu menu. São todos do
-  mesmo processo, e fechar o principal fecha todos
+- **Pets simultâneos:** até mais 3 bichos na tela, 4 com o principal, cada um com a sua janela no botão direito.
+  Em **Pets na tela**, escolha o pet e, na grade de bichinhos, o bicho dele (ou **Desligado**). São todos do mesmo
+  processo, e fechar o principal fecha todos
 - **Câmeras:** abre (ou fecha) um cartão com a foto de agora de uma câmera pública de Vitória: Enseada
   (Clima ao Vivo, a cada minuto), Noroeste e Jabour (Windy, a cada 10 min). Arraste pra mover, puxe a
   borda pra redimensionar e feche no ✕; posição e tamanho ficam salvos. Sem internet, fica a última
-  foto com "sem conexão"; sem uso do PC por 5 min, não baixa nada. Só o pet principal tem esse menu, e
+  foto com "sem conexão"; sem uso do PC por 5 min, não baixa nada. Só o pet principal tem essa parte, e
   **Desligar** fecha os cartões
   - **Terceira Ponte:** um cartão com as 4 fotos das câmeras da Ceturb (a cada minuto) e o trânsito nos
     dois sentidos. Um clique alterna entre o completo e o de bolso, com duas linhas. O trânsito vem da
     Google Routes API e precisa de uma chave sua: ponha ela num arquivo de texto e o caminho dele em
     `[ponte] chave_arquivo=` no `config.ini`. Sem chave, o trânsito fica "sem dados" e as fotos funcionam
     igual. O pet para em 150 consultas por dia
-  - **Olhar a janela:** aparece uma janela com cortinas no chão do pet, ele anda até ela e fica de costas
+  - **Olhar a janela agora:** aparece uma janela com cortinas no chão do pet, ele anda até ela e fica de costas
     olhando a foto de uma das câmeras por 20 s (ocupado ou no ar, ela espera até 20 s). Um clique ou
     arrastar o pet encerra. Precisa de espaço ao lado dele; sem foto ou sem espaço, nada aparece
-  - **Olhar a janela de vez em quando:** o mesmo, sozinho, a cada 5 a 40 min de uso do PC; vem desligado
+  - **Olhar a janela**, nas ações automáticas: o mesmo, sozinho, a cada 5 a 40 min de uso do PC; vem desligado
 - **Avisos:** balões ao lado do pet, cada tipo com a sua chave e todos desligados de fábrica. Clique fecha; com jogo,
   vídeo em tela cheia ou apresentação eles esperam, e de noite só aparecem os que têm hora ou são seus
   - **Sessão do Claude terminou:** quando um turno de 20 s ou mais acaba ("A, B e C terminaram!")
@@ -333,7 +336,7 @@ esquerdo abre o mesmo menu):
     ```powershell
     "Backup", "Terminou sem falhas" | Set-Content -Encoding utf8 "$env:LOCALAPPDATA\pixel-pet\recados\backup.txt"
     ```
-  - **Meus lembretes:** você escreve no `%LOCALAPPDATA%\pixel-pet\lembretes.md` (**Avisos > Editar meus lembretes...**),
+  - **Meus lembretes:** você escreve no `%LOCALAPPDATA%\pixel-pet\lembretes.md` (**Editar meus lembretes...**),
     um por linha, e o balão fica até o clique. Só com a data, avisa de manhã; sem data, nunca; `[x]` é feito. O pet
     só lê o arquivo (quem anota nele é você, ou o **Agente de IA** quando você pede), e um lembrete que venceu com ele fechado aparece quando abrir:
 
@@ -342,11 +345,11 @@ esquerdo abre o mesmo menu):
     - [ ] 2026-12-31 — renovar o seguro
     ```
 
-    **Lembretes de hoje**, no mesmo menu, lista os do dia e os atrasados; clicar num deles abre o arquivo
+    Com os lembretes ligados, a janela mostra os do dia e os atrasados (até 4)
   - **Versículos do dia:** até 10 por dia, entre 8h e 18h, com pelo menos 30 min entre um e outro e sem repetir até
     acabar a lista. Já vêm com o pet, da Bíblia Livre: a cada 10, 5 saem dos mais conhecidos, 4 de Salmos, Provérbios,
     evangelhos e cartas, e 1 de qualquer livro. Genealogia, guerra e frase que não se entende sozinha ficam fora.
-    Pra usar só os seus, escreva no `versiculos.txt` (**Avisos > Usar os meus versículos...**): um por linha,
+    Pra usar só os seus, escreva no `versiculos.txt` (**Usar os meus versículos...**): um por linha,
     `texto — Livro 1:2`.
     **Versículo de agora** mostra o próximo na hora
   - **Reuniões do Outlook** (1 h antes, 3 min antes e na hora) e **E-mails novos do Outlook** (remetente e assunto):
@@ -354,26 +357,22 @@ esquerdo abre o mesmo menu):
     disco nem manda pra fora, a não ser que você ligue o resumo do **Agente de IA**. `[avisos] ignorar_remetentes=boletim,noreply@` no `config.ini` pula remetentes
   - **Vai chover** e **O ar piorou:** tempo e qualidade do ar de Vitória, do Google, com a mesma chave do trânsito da
     ponte (ou outra em `[clima] chave_arquivo=`). Um aviso por chuva e um quando o ar piora de cor; nada de noite. A
-    chave também libera **Câmeras > Tempo e ar no rodapé**. Só as coordenadas fixas da cidade saem daqui, com teto de
+    chave também libera **Tempo e ar no rodapé**, em **Câmeras**. Só as coordenadas fixas da cidade saem daqui, com teto de
     100 consultas de tempo e 30 de ar por dia
 - **Ações automáticas:** liga/desliga cada coisa que ele faz sozinho: andar, escalar a borda,
   plataformas, bola, dançar com música, dormir sozinho, reagir ao Claude Code, reagir a música e
-  **arremessar enquanto digito** (ligado de fábrica; desligado, a digitação não muda nada). Com o
-  Dr. Domm o item se chama **Disparar raio enquanto digito**; é a mesma opção, e liga e desliga só o
+  **cesta ao digitar** (ligado de fábrica; desligado, a digitação não muda nada). Com o
+  Dr. Domm o item se chama **Raio ao digitar**; é a mesma opção, e liga e desliga só o
   raio da digitação (a luta é só pelo **Lutar agora**).
   O sorteio só escolhe entre as ligadas; desligando tudo, ele fica parado ou sentado.
-  - **Cama de noite e almoço ao meio-dia:** das 22h às 6h ele dorme na cama e das 11h30 às 12h30 almoça, depois de
+  - **Cama e almoço:** das 22h às 6h ele dorme na cama e das 11h30 às 12h30 almoça, depois de
     1 min sem ninguém clicar nele. Um clique o tira de lá; música tocando adia a cama. Vem desligado
-- **Configurações...:** uma janela ao lado do pet com o bichinho, o tamanho, as ações automáticas e os avisos à vista.
-  Cada clique vale na hora e já fica salvo; Tab, setas e espaço também servem. Esc ou clicar fora fecha
-- **Fechar:** encerra o processo de verdade (ligado ou desligado)
+- **Fechar o pet:** encerra o processo de verdade (ligado ou desligado)
 
 As escolhas ficam em `%LOCALAPPDATA%\pixel-pet\config.ini` (`arremessar`, `janela` e `ligado` entre elas).
 Se a luta do Dr. Domm com o Tór travar, o pet a encerra sozinho em até ~26 s (a Chegada em Wakanda
 em até ~24 s e a Cena do martelo em até ~33 s) e anota o estado, com o nome da cena, em
 `%LOCALAPPDATA%\pixel-pet\luta-trava.log` (só aparece se isso acontecer).
-
-O menu segue o tema do Windows (escuro ou claro) e troca junto quando você muda o tema.
 
 ## Integração com o Claude Code e o Codex
 
@@ -472,7 +471,7 @@ Wakanda e da luta.
 | `src/cenas.c` | Lógica pura das cenas do Dr. Domm: luta com o Tór, raios do céu, Chegada em Wakanda, Cena do martelo e o Lutar agora (fases, caminhos da travessia e da investida, desenho dos raios e do feixe em grades de letras). `src/pet_interno.h` é o que ele divide com o `pet.c` |
 | `src/main.c` | Janela layered, render, timers, mouse, leitura do pico de áudio e da digitação, janelas da cesta e do raio, balões |
 | `src/cenas_tela.c` | Janelas das cenas do Dr. Domm (luta, raios do céu, feixe, atores da Wakanda e do martelo). É incluído pelo `main.c` (usa os `static` dele), não compila sozinho |
-| `src/claude_sinal.c`, `src/rede_tela.c`, `src/menu.c`, `src/config_tela.c`, `src/camera_tela.c`, `src/casa_tela.c`, `src/ponte_tela.c` | Pedaços do `main.c`, incluídos por ele do mesmo jeito: hook e sinal do Claude Code; pets em dupla, vizinhos e bombinha; bandeja e menu; janela de configurações; widgets das câmeras |
+| `src/claude_sinal.c`, `src/rede_tela.c`, `src/menu.c`, `src/config_tela.c`, `src/camera_tela.c`, `src/casa_tela.c`, `src/ponte_tela.c` | Pedaços do `main.c`, incluídos por ele do mesmo jeito: hook e sinal do Claude Code; pets em dupla, vizinhos e bombinha; bandeja e menu; janela do pet; widgets das câmeras |
 | `src/ponte.c`, `src/ponte_net.c` | Terceira Ponte: a lógica pura (resposta do Google, trechos, cota, agenda, geometria) e a rede numa thread; a chave é lida na hora e apagada da memória depois |
 | `src/avisos.c`, `src/lembretes_md.c`, `src/versiculos.c`, `src/outlook.c`, `src/clima.c` | Avisos, só a lógica pura: fila e prioridade, textos, e o que cada fonte avisa. O balão fica no `src/avisos_tela.c`, e cada fonte tem o seu `*_tela.c` |
 | `src/biblia.c`, `src/biblia.bin` | Versículos que vêm com o pet e o sorteio deles; o `.bin` sai do `tools/gerar_biblia.py` (o build não roda Python) |

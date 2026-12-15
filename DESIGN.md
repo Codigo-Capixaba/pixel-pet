@@ -82,10 +82,10 @@ leve possível em RAM e CPU**.
   útil); com telas empilhadas ele atravessa pra de baixo; tela vizinha com chão mais alto ou vão
   sem monitor viram parede. Soltar fora de qualquer tela puxa pra mais próxima.
 - **Botão direito / ícone na bandeja:** enquanto o pet roda, fica um ícone (o próprio bicho) na área de
-  notificação. O menu tem: Dormir/Acordar, Chamar aqui (volta pro meio da tela), Criar plataforma, Tamanho
-  (P/M/G), Bichinho, Reagir ao Claude Code (liga/desliga) e Fechar. Config salva em
+  notificação. Os dois abrem a mesma janela (`config_tela.c`), com todos os comandos; não há menu do Windows.
+  Config salva em
   `%LOCALAPPDATA%\pixel-pet\config.ini`.
-- **Bichinhos:** submenu "Bichinho" troca o personagem (original + gato, sapo, fantasminha,
+- **Bichinhos:** a grade "Bichinho" troca o personagem (original + gato, sapo, fantasminha,
   pinguim, robozinho, gotinha, Chico, Gemini, gatinho laranja, basquete, Dr. Domm, capivara, Shih Tzu, Jinbe); muda o visual e, por bicho, a ação de
   digitação (`acao`: cesta, o padrão, ou raio), o balão do clique (`pensando`, NULL =
   "Cerebrando…") e os bordões. Novos bichos entram sempre no fim da tabela, para o índice salvo no
@@ -234,8 +234,8 @@ leve possível em RAM e CPU**.
     `pet_lutar_agora` marca `luta_pedida`: no chão (ou dormindo, que acorda) a cena começa já, com
     `raio.manual`; voando, ele desce (`voo_descer`) e luta ao pousar; caindo, pulando, escalando
     (solta da parede) ou na escada (as tábuas somem), ao chegar no chão. Arrastar, soltar, trocar a
-    ação, dormir ou desligar desfazem o pedido. É o único caminho da luta: funciona com **Disparar
-    raio enquanto digito** marcado ou não (essa opção liga e desliga só o raio da digitação), não
+    ação, dormir ou desligar desfazem o pedido. É o único caminho da luta: funciona com **Raio
+    ao digitar** marcado ou não (essa opção liga e desliga só o raio da digitação), não
     para quando a digitação começa ou para; clique, arrastar, Desligar, troca de bicho, mudança de
     tela e a rede seguem encerrando. Sem lugar pra cena, um raio só e acabou; sem lugar nem pro raio,
     nada. Com ela em cena ou pendente, o "dormir

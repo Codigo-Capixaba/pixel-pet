@@ -111,15 +111,6 @@ static int skins_listar(WCHAR nomes[][48]) {
     return n;
 }
 
-static void skins_menu(HMENU m) {
-    WCHAR nomes[MAX_SKINS][48];
-    int n = skins_listar(nomes);
-    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    for (int i = 0; i < n; i++)
-        AppendMenuW(m, MF_STRING | (g_skin && !lstrcmpiW(g_skin_pasta, g_skins[i]) ? MF_CHECKED : 0), IDM_SKIN0 + i, nomes[i]);
-    AppendMenuW(m, MF_STRING, IDM_SKINS_PASTA, L"Pasta das minhas skins...");
-}
-
 static void trocar_skin(const WCHAR *pasta) {
     SkinAberta *s = skin_da_pasta(pasta);
     if (!s) return;
@@ -194,31 +185,6 @@ static void chamar_aqui(void) {
     pet_soltar(&g_pet, &g_telas, 0, 0);
     if (g_wbola) soltar_bola_perto_do_pet();
     ligar_rapido();
-}
-
-/* Menu escuro/claro igual ao Windows: API não documentada do uxtheme (ordinais estáveis desde o
-   Windows 10 1903, a mesma do Explorer). Sem ela o menu fica claro, como sempre foi. */
-typedef void (WINAPI *FnVoid)(void);
-DO_PET FnVoid g_tema_atualizar, g_tema_limpar_menus;
-
-static void seguir_tema_do_windows(void) {
-    HMODULE ux = LoadLibraryExW(L"uxtheme.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!ux) return;
-    typedef int (WINAPI *FnModo)(int);
-    typedef BOOL (WINAPI *FnJanela)(HWND, BOOL);
-    FnModo modo = (FnModo)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(135));     /* SetPreferredAppMode */
-    FnJanela janela = (FnJanela)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(133)); /* AllowDarkModeForWindow */
-    g_tema_atualizar = (FnVoid)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(104));   /* RefreshImmersiveColorPolicyState */
-    g_tema_limpar_menus = (FnVoid)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(136)); /* FlushMenuThemes */
-    if (modo) modo(1); /* AllowDark: segue o tema do sistema */
-    if (janela) janela(g_wnd, TRUE);
-    if (g_tema_atualizar) g_tema_atualizar();
-    if (g_tema_limpar_menus) g_tema_limpar_menus();
-}
-
-static void tema_mudou(void) {
-    if (g_tema_atualizar) g_tema_atualizar();
-    if (g_tema_limpar_menus) g_tema_limpar_menus();
 }
 
 static void copiar_texto(const char *txt) {
@@ -381,7 +347,7 @@ static void ligar(void) {
 }
 
 /* Lutar agora (menu da bandeja, ou WM_COMMAND IDM_LUTAR na janela principal): a luta na hora, sem digitar
-   e mesmo com "Disparar raio enquanto digito" desmarcado (a luta só vem por aqui: digitando é só o raio);
+   e mesmo com "Raio ao digitar" desmarcado (a luta só vem por aqui: digitando é só o raio);
    no ar, ao pousar; dormindo, acorda; sem lugar, o
    raio. Ignorado desligado, com outro bicho ou com o raio ou a luta já em cena. */
 static void lutar_agora(void) {
@@ -482,128 +448,7 @@ static void extra_sincronizar(void) {
         if (extra_marcado(s) && !extra_vivo(s)) { extra_parar(s); extra_marcar(s, 0); }
 }
 
-static void executar_comando(int id, POINT pt);
-static void config_abrir(void);
-
-static void abrir_menu(void) {
-    g_ult_mexida = GetTickCount();
-    if (!g_extra) extra_sincronizar();
-    HMENU m = CreatePopupMenu(), tam = CreatePopupMenu(), acoes = CreatePopupMenu(), bichos = CreatePopupMenu();
-    int dormindo = g_pet.est == E_DORMINDO;
-    if (!g_extra) {
-        AppendMenuW(m, MF_STRING, IDM_LIGAR, g_ligado ? L"Desligar" : L"Ligar");
-        AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    }
-    if (BICHOS[g_bicho].acao == ACAO_RAIO) { /* cinza desligado ou com o raio ou qualquer cena já em andamento */
-        AppendMenuW(m, MF_STRING | (g_ligado && pet_pode_lutar_agora(&g_pet) ? 0 : MF_GRAYED), IDM_LUTAR, L"Lutar agora");
-        AppendMenuW(m, MF_STRING | (g_ligado && pet_pode_wakanda(&g_pet) ? 0 : MF_GRAYED), IDM_WAKANDA, L"Chegada em Wakanda");
-        AppendMenuW(m, MF_STRING | (g_ligado && pet_pode_martelo(&g_pet) ? 0 : MF_GRAYED), IDM_MARTELO, L"Cena do martelo");
-    }
-    if (!g_ligado) goto fim; /* desligado: só Ligar, Fechar e (cinza) as três cenas */
-    AppendMenuW(m, MF_STRING, IDM_DORMIR, dormindo ? L"Acordar" : L"Dormir");
-    AppendMenuW(m, MF_STRING, IDM_SENTAR, g_pet.sentar_fixo ? L"Levantar" : L"Sentar");
-    AppendMenuW(m, MF_STRING, IDM_ESCALAR_AGORA, L"Escalar");
-    AppendMenuW(m, MF_STRING, IDM_CHAMAR, L"Chamar aqui");
-    AppendMenuW(m, MF_STRING, IDM_CRIAR_PLAT, L"Criar plataforma");
-    AppendMenuW(tam, MF_STRING | (g_tamanho == 2 ? MF_CHECKED : 0), IDM_TAM_MINI, L"Mini");
-    AppendMenuW(tam, MF_STRING | (g_tamanho == 3 ? MF_CHECKED : 0), IDM_TAM_P, L"Pequeno");
-    AppendMenuW(tam, MF_STRING | (g_tamanho == 4 ? MF_CHECKED : 0), IDM_TAM_M, L"M\x00e9" L"dio");
-    AppendMenuW(tam, MF_STRING | (g_tamanho == 5 ? MF_CHECKED : 0), IDM_TAM_G, L"Grande");
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)tam, L"Tamanho");
-    for (int i = 0; i < N_BICHOS; i++)
-        AppendMenuW(bichos, MF_STRING | (g_bicho == i && !g_skin ? MF_CHECKED : 0), IDM_BICHO0 + i, BICHOS[i].nome);
-    skins_menu(bichos);
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)bichos, L"Bichinho");
-    AppendMenuW(acoes, MF_STRING | (g_usar_andar ? MF_CHECKED : 0), IDM_ANDAR, L"Andar");
-    AppendMenuW(acoes, MF_STRING | (g_usar_escalar ? MF_CHECKED : 0), IDM_ESCALAR, L"Escalar a borda");
-    AppendMenuW(acoes, MF_STRING | (g_usar_plat ? MF_CHECKED : 0), IDM_PLAT, L"Plataformas");
-    AppendMenuW(acoes, MF_STRING | (g_usar_bola && !g_usar_volei ? MF_CHECKED : 0), IDM_BOLA, L"Bola de futebol");
-    AppendMenuW(acoes, MF_STRING | (g_usar_bola && g_usar_volei ? MF_CHECKED : 0), IDM_VOLEI, L"Bola de v\x00f4lei");
-    AppendMenuW(acoes, MF_STRING | (g_usar_dancar ? MF_CHECKED : 0), IDM_DANCAR, L"Dan\x00e7" L"ar com m\x00fasica");
-    AppendMenuW(acoes, MF_STRING | (g_dormir_sozinho ? MF_CHECKED : 0), IDM_DORMIR_SOZINHO, L"Dormir sozinho (5 min sem uso)");
-    AppendMenuW(acoes, MF_STRING | (g_usar_rotina ? MF_CHECKED : 0), IDM_ROTINA, L"Cama de noite e almo\x00e7" L"o ao meio-dia");
-    AppendMenuW(acoes, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(acoes, MF_STRING | (g_reagir_claude ? MF_CHECKED : 0), IDM_CLAUDE, L"Reagir ao Claude Code");
-    AppendMenuW(acoes, MF_STRING | (g_reagir_musica ? MF_CHECKED : 0), IDM_MUSICA, L"Reagir a m\x00fasica");
-    AppendMenuW(acoes, MF_STRING | (g_usar_arremesso ? MF_CHECKED : 0), IDM_ARREMESSAR,
-                BICHOS[g_bicho].acao == ACAO_RAIO ? L"Disparar raio enquanto digito" : L"Arremessar enquanto digito");
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)acoes, L"A\x00e7\x00f5" L"es autom\x00e1ticas");
-    HMENU dupla = CreatePopupMenu();
-    AppendMenuW(dupla, MF_STRING | MF_GRAYED, 0,
-                !g_rede_ligada ? L"Desconectado" : rede_cli_ativa() ? (rede_alguem_presente() ? L"Conectado, com amigo" : L"Conectado, esperando amigo") : L"Conectando\x2026");
-    AppendMenuW(dupla, MF_STRING | (g_solo ? MF_CHECKED : 0), IDM_SOLO, L"Bombinha sozinho (contra o rob\x00f4)");
-    AppendMenuW(dupla, MF_STRING, IDM_REDE_SALA, L"Criar sala neste PC (mesma rede)");
-    AppendMenuW(dupla, MF_STRING, IDM_REDE_CRIAR, L"Criar convite em servidor externo");
-    AppendMenuW(dupla, MF_STRING, IDM_REDE_ENTRAR, L"Entrar com o convite copiado");
-    if (g_rede_ligada) AppendMenuW(dupla, MF_STRING | (g_jogo.ativo && !g_solo ? MF_CHECKED : 0), IDM_JOGO, L"Jogar bombinha");
-    if (g_rede_ligada) AppendMenuW(dupla, MF_STRING, IDM_REDE_SAIR, L"Desconectar");
-    if (!g_extra) AppendMenuW(m, MF_POPUP, (UINT_PTR)dupla, L"Pets em dupla");
-    else DestroyMenu(dupla);
-    if (!g_extra) {
-        HMENU cams = CreatePopupMenu();
-        for (int k = 0; k < N_CAMERAS; k++) {
-            WCHAR nome[48];
-            MultiByteToWideChar(CP_UTF8, 0, CAMERAS[k].nome, -1, nome, NQ(nome));
-            AppendMenuW(cams, MF_STRING | (g_cams[k].wnd ? MF_CHECKED : 0), IDM_CAM0 + k, nome);
-        }
-        AppendMenuW(cams, MF_STRING | (g_ponte.wnd ? MF_CHECKED : 0), IDM_PONTE, L"Terceira Ponte");
-        AppendMenuW(cams, MF_SEPARATOR, 0, NULL);
-        if (g_cl.tem_chave) AppendMenuW(cams, MF_STRING | (g_cl.rodape ? MF_CHECKED : 0), IDM_CLIMA, L"Tempo e ar no rodap\x00e9");
-        AppendMenuW(cams, MF_STRING | (casa_pode_manual() ? 0 : MF_GRAYED), IDM_OLHAR_JANELA, L"Olhar a janela");
-        AppendMenuW(cams, MF_STRING | (g_usar_janela ? MF_CHECKED : 0), IDM_JANELA, L"Olhar a janela de vez em quando");
-        AppendMenuW(m, MF_POPUP, (UINT_PTR)cams, L"C\x00e2meras");
-        HMENU av = CreatePopupMenu();
-        for (int i = 0; i < N_AO; i++) AppendMenuW(av, MF_STRING | (g_ao[i] ? MF_CHECKED : 0), IDM_AVISO0 + i, AVISOS_OPC[i].rotulo);
-        AppendMenuW(av, MF_SEPARATOR, 0, NULL);
-        if (g_ao[AO_LEMBRETES]) lembretes_menu(av);
-        AppendMenuW(av, MF_STRING, IDM_LEMBRETES_EDITAR, L"Editar meus lembretes...");
-        if (g_ao[AO_VERSICULOS]) AppendMenuW(av, MF_STRING, IDM_VERSICULO_AGORA, L"Vers\x00ed" L"culo de agora");
-        AppendMenuW(av, MF_STRING, IDM_VERSICULOS_EDITAR, L"Usar os meus vers\x00ed" L"culos...");
-        AppendMenuW(av, MF_STRING | MF_GRAYED, 0, L"Vers\x00ed" L"culos: B\x00ed" L"blia Livre, CC BY 3.0 BR"); /* crédito que a licença pede */
-        AppendMenuW(m, MF_POPUP, (UINT_PTR)av, L"Avisos");
-        agente_menu(m);
-        HMENU extras = CreatePopupMenu();
-        for (int s = 1; s <= MAX_EXTRA; s++) {
-            HMENU sub = CreatePopupMenu();
-            WCHAR ini[MAX_PATH], rot[64];
-            ini_extra(s, ini);
-            int vivo = extra_vivo(s), atual = GetPrivateProfileIntW(L"pet", L"bicho", 0, ini);
-            AppendMenuW(sub, MF_STRING | (vivo ? 0 : MF_CHECKED), IDM_EXTRA0 + (s - 1) * 32, L"Desligado");
-            for (int i = 0; i < N_BICHOS; i++)
-                AppendMenuW(sub, MF_STRING | (vivo && atual == i ? MF_CHECKED : 0), IDM_EXTRA0 + (s - 1) * 32 + 1 + i, BICHOS[i].nome);
-            wsprintfW(rot, L"Pet %d: %s", s + 1, vivo && atual >= 0 && atual < N_BICHOS ? BICHOS[atual].nome : L"desligado");
-            AppendMenuW(extras, MF_POPUP, (UINT_PTR)sub, rot);
-        }
-        AppendMenuW(m, MF_POPUP, (UINT_PTR)extras, L"Pets simult\x00e2neos");
-    }
-    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_STRING, IDM_CONFIG, L"Configura\x00e7\x00f5" L"es...");
-    if (g_extra) {
-    } else if (atualizacao_pronta()) {
-        WCHAR novo[48];
-        wsprintfW(novo, L"Atualizar para %S", atualizacao_versao());
-        AppendMenuW(m, MF_STRING, IDM_ATUALIZAR, novo);
-    } else {
-        AppendMenuW(m, MF_STRING | (atualizacao_buscando() ? MF_GRAYED : 0), IDM_BUSCAR_ATUALIZACAO,
-                    atualizacao_buscando() ? L"Buscando atualiza\x00e7\x00f5" L"es\x2026" : L"Buscar atualiza\x00e7\x00f5" L"es");
-    }
-    WCHAR versao[48];
-    wsprintfW(versao, L"Vers\x00e3o %S", VERSAO_ATUAL);
-    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, versao);
-fim:
-    AppendMenuW(m, MF_STRING, IDM_FECHAR, g_extra ? L"Remover este pet" : L"Fechar");
-
-    POINT pt;
-    GetCursorPos(&pt);
-    SetForegroundWindow(g_wnd); /* sem isso o menu não fecha ao clicar fora */
-    int id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, g_wnd, NULL);
-    PostMessageW(g_wnd, WM_NULL, 0, 0);
-    DestroyMenu(m);
-    if (!g_ligado) { DestroyMenu(tam); DestroyMenu(acoes); DestroyMenu(bichos); } /* não entraram no menu */
-    executar_comando(id, pt);
-}
-
-/* o que cada item do menu e da janela de configurações faz; pt = o cursor */
+/* o que cada item da janela faz; pt = onde o cursor estava quando ela abriu */
 static void executar_comando(int id, POINT pt) {
     switch (id) {
     case IDM_LIGAR:
@@ -718,7 +563,6 @@ static void executar_comando(int id, POINT pt) {
     case IDM_JOGO: jogo_alternar(); break;
     case IDM_SOLO: if (g_solo) { jogo_parar(); render(); } else solo_iniciar(); break;
     case IDM_REDE_SAIR: rede_desligar(); break;
-    case IDM_CONFIG: config_abrir(); break;
     case IDM_AG_PERGUNTAR: agente_abrir(); break;
     case IDM_AG_LIGAR: agente_alternar(); break;
     case IDM_AG_EMAIL: agente_alternar_email(); break;

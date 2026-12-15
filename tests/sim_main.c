@@ -38,7 +38,7 @@ static struct {
     RECT mon[MAXMON], work[MAXMON];
     int dpi[MAXMON], nmon;
     float peak;
-    int z, menu_escolha, quant, sem_vigia, disparos;
+    int z, quant, sem_vigia, disparos;
     UINT menu_lutar; /* GetMenuState do Lutar agora no último menu aberto (0xFFFFFFFF = não tem) */
     UINT menu_wakanda; /* o mesmo da Chegada em Wakanda */
     UINT menu_martelo; /* e da Cena do martelo */
@@ -94,13 +94,15 @@ static HWND WINAPI f_CreateWindowExW(DWORD ex, LPCWSTR cls, LPCWSTR t, DWORD st,
     return NULL;
 }
 static void trovao_saiu(void);
+static LRESULT CALLBACK cfg_proc(HWND h, UINT m, WPARAM w, LPARAM l);
 static BOOL WINAPI f_DestroyWindow(HWND h) {
     int i = idx_de(h);
     if (i < 0) return FALSE;
     if (lstrcmpW(S.j[i].cls, L"pixel-pet-trovao") == 0) trovao_saiu();
     if (S.j[i].visivel) S.cena_sujo = 1;
     if (S.capture == h) { S.capture = NULL; wndproc(h, WM_CAPTURECHANGED, 0, 0); } /* como o Windows faz */
-    wndproc(h, WM_DESTROY, 0, 0);
+    if (lstrcmpW(S.j[i].cls, L"pixel-pet-config") == 0) cfg_proc(h, WM_DESTROY, 0, 0);
+    else wndproc(h, WM_DESTROY, 0, 0);
     free(S.j[i].px);
     memset(&S.j[i], 0, sizeof S.j[i]);
     return TRUE;
@@ -189,17 +191,6 @@ static BOOL WINAPI f_SetForegroundWindow(HWND h) { (void)h; return TRUE; }
 #define SIM_IDM_WAKANDA 125    /* o IDM_WAKANDA, idem */
 #define SIM_IDM_MARTELO 126    /* o IDM_MARTELO, idem */
 #define SIM_IDM_ARREMESSAR 122 /* o IDM_ARREMESSAR, idem */
-static BOOL WINAPI f_TrackPopupMenu(HMENU m, UINT f, int x, int y, int r, HWND h, const RECT *rc) {
-    (void)f; (void)x; (void)y; (void)r; (void)h; (void)rc;
-    S.menu_lutar = GetMenuState(m, SIM_IDM_LUTAR, MF_BYCOMMAND);
-    S.menu_wakanda = GetMenuState(m, SIM_IDM_WAKANDA, MF_BYCOMMAND);
-    S.menu_martelo = GetMenuState(m, SIM_IDM_MARTELO, MF_BYCOMMAND);
-    S.menu_raio[0] = 0;
-    GetMenuStringW(m, SIM_IDM_ARREMESSAR, S.menu_raio, 64, MF_BYCOMMAND);
-    int e = S.menu_escolha;
-    S.menu_escolha = 0;
-    return e;
-}
 static BOOL WINAPI f_PostMessageW(HWND h, UINT m, WPARAM w, LPARAM l) { (void)h; (void)m; (void)w; (void)l; return TRUE; }
 static BOOL WINAPI f_Shell_NotifyIconW(DWORD m, PNOTIFYICONDATAW d) { (void)m; (void)d; return TRUE; }
 static UINT_PTR WINAPI f_SetTimer(HWND h, UINT_PTR id, UINT ms, TIMERPROC fn) {
@@ -284,7 +275,6 @@ static HRESULT WINAPI f_CoCreateInstance(REFCLSID c, LPUNKNOWN o, DWORD x, REFII
 #define SetCapture f_SetCapture
 #define ReleaseCapture f_ReleaseCapture
 #define SetForegroundWindow f_SetForegroundWindow
-#define TrackPopupMenu f_TrackPopupMenu
 #define PostMessageW f_PostMessageW
 #define Shell_NotifyIconW f_Shell_NotifyIconW
 #define SetTimer f_SetTimer
@@ -638,6 +628,27 @@ static HWND janela_no_cursor(void) {
     return melhor < 0 ? NULL : hw_de(melhor);
 }
 
+static int janela_item(int id) {
+    for (int k = 0; k < g_cfg.n; k++) if (g_cfg.i[k].id == id) return k;
+    return -1;
+}
+static UINT janela_estado(int id) {
+    int k = janela_item(id);
+    return k < 0 ? 0xFFFFFFFFu : g_cfg.i[k].off ? MF_GRAYED : 0;
+}
+/* abre a janela pela bandeja, anota o que ela mostra, clica em id (0 = nada) e fecha */
+static void menu_da_janela(int id) {
+    wndproc(g_wnd, WM_BANDEJA, 0, WM_RBUTTONUP);
+    S.menu_lutar = janela_estado(IDM_LUTAR);
+    S.menu_wakanda = janela_estado(IDM_WAKANDA);
+    S.menu_martelo = janela_estado(IDM_MARTELO);
+    int r = janela_item(IDM_ARREMESSAR), k = id ? janela_item(id) : -1;
+    lstrcpynW(S.menu_raio, r < 0 ? L"" : g_cfg.i[r].txt, 64);
+    if (k >= 0) cfg_clicar(k);
+    else if (id) executar_comando(id, S.cursor); /* o fuzz pede até o que a janela não mostra agora */
+    if (g_cfg.wnd) DestroyWindow(g_cfg.wnd);
+}
+
 static void aplicar_evento(const Evento *e) {
     S.last_input = (DWORD)S.now;
     switch (e->tipo) {
@@ -657,7 +668,7 @@ static void aplicar_evento(const Evento *e) {
         break;
     }
     case EV_SOM: S.peak = e->x ? 0.5f : 0.0f; break;
-    case EV_MENU: S.menu_escolha = e->x; wndproc(g_wnd, WM_BANDEJA, 0, WM_RBUTTONUP); break;
+    case EV_MENU: menu_da_janela(e->x); break;
     }
 }
 
@@ -1044,12 +1055,11 @@ void sim_recursos(int *gdi, int *user, int *janelas) {
 void sim_comando(int id) { wndproc(g_wnd, WM_COMMAND, (WPARAM)id, 0); acordar(); checar(); }
 
 int sim_menu_lutar(void) {
-    S.menu_escolha = 0;
-    wndproc(g_wnd, WM_BANDEJA, 0, WM_RBUTTONUP);
+    menu_da_janela(0);
     return S.menu_lutar == 0xFFFFFFFFu ? -1 : (S.menu_lutar & MF_GRAYED) ? 1 : 0;
 }
 
-void sim_menu(int id) { S.menu_escolha = id; wndproc(g_wnd, WM_BANDEJA, 0, WM_RBUTTONUP); acordar(); checar(); }
+void sim_menu(int id) { menu_da_janela(id); acordar(); checar(); }
 int sim_id_lutar(void) { return IDM_LUTAR; }
 int sim_id_arremessar(void) { return IDM_ARREMESSAR; }
 int sim_id_dormir(void) { return IDM_DORMIR; }
@@ -1063,11 +1073,10 @@ int sim_estado(void) { return g_pet.est; }
 int sim_fase_voo(void) { return g_pet.est == E_VOANDO ? g_pet.voo.fase : -1; }
 void sim_pos_domm(float *x, float *y, int *h) { *x = g_pet.x; *y = g_pet.y; *h = g_pet.h; }
 int sim_raios(void) { return M.raios; }
-/* abre o menu: 1 se o item da ação da digitação diz "Disparar raio enquanto digito" */
+/* abre o menu: 1 se o item da ação da digitação diz "Raio ao digitar" */
 int sim_rotulo_disparar_raio(void) {
-    S.menu_escolha = 0;
-    wndproc(g_wnd, WM_BANDEJA, 0, WM_RBUTTONUP);
-    return lstrcmpW(S.menu_raio, L"Disparar raio enquanto digito") == 0;
+    menu_da_janela(0);
+    return lstrcmpW(S.menu_raio, L"Raio ao digitar") == 0;
 }
 int sim_raio_visivel(void) { return pet_raio_visivel(&g_pet); }
 void sim_tor(int r[4]) { Ret t = luta_tor(&g_pet); r[0] = t.l; r[1] = t.t; r[2] = t.r; r[3] = t.b; }
@@ -1143,8 +1152,7 @@ void sim_fuzz(unsigned semente, double ms) {
 /* ---------------- Chegada em Wakanda ---------------- */
 int sim_id_wakanda(void) { return IDM_WAKANDA; }
 int sim_menu_wakanda(void) {
-    S.menu_escolha = 0;
-    wndproc(g_wnd, WM_BANDEJA, 0, WM_RBUTTONUP);
+    menu_da_janela(0);
     return S.menu_wakanda == 0xFFFFFFFFu ? -1 : (S.menu_wakanda & MF_GRAYED) ? 1 : 0;
 }
 int sim_em_wakanda(void) { return pet_em_wakanda(&g_pet); }
@@ -1265,8 +1273,7 @@ void sim_fuzz_wakanda(unsigned semente, double ms) {
 /* ---------------- Cena do martelo ---------------- */
 int sim_id_martelo(void) { return IDM_MARTELO; }
 int sim_menu_martelo(void) {
-    S.menu_escolha = 0;
-    wndproc(g_wnd, WM_BANDEJA, 0, WM_RBUTTONUP);
+    menu_da_janela(0);
     return S.menu_martelo == 0xFFFFFFFFu ? -1 : (S.menu_martelo & MF_GRAYED) ? 1 : 0;
 }
 int sim_em_martelo(void) { return pet_em_martelo(&g_pet); }
@@ -1477,6 +1484,29 @@ int sim_vizinho_caca(int i) {
     g_viz = NULL;
     g_vbola = NULL;
     return r;
+}
+/* 1 = a janela tem tudo que o menu tinha; desligado, só Ligar e Fechar */
+int sim_janela_completa(void) {
+    static const int IDS[] = { IDM_LIGAR, IDM_DORMIR, IDM_SENTAR, IDM_ESCALAR_AGORA, IDM_CHAMAR, IDM_CRIAR_PLAT, IDM_SKINS_PASTA, IDM_SOLO,
+                               IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_CAM0, IDM_CAM0 + N_CAMERAS - 1, IDM_PONTE, IDM_OLHAR_JANELA,
+                               IDM_JANELA, IDM_AVISO0 + N_AO - 1, IDM_LEMBRETES_EDITAR, IDM_VERSICULOS_EDITAR, IDM_AG_LIGAR, IDM_AG_EMAIL,
+                               IDM_ALVO0 + MAX_EXTRA, IDM_BICHO0 + N_BICHOS - 1, IDM_TAM_G, IDM_BUSCAR_ATUALIZACAO, IDM_FECHAR };
+    int ok = 1;
+    wndproc(g_wnd, WM_RBUTTONUP, 0, 0);
+    for (int i = 0; i < NQ(IDS); i++)
+        if (janela_item(IDS[i]) < 0 && (g_ligado || IDS[i] == IDM_LIGAR || IDS[i] == IDM_FECHAR)) { printf("falta o item %d\n", IDS[i]); ok = 0; }
+    if (!g_ligado && janela_item(IDM_DORMIR) >= 0) ok = 0;
+    for (int i = 0; i < g_cfg.n; i++) { /* nada fora da janela nem por cima de outro */
+        RECT a = g_cfg.i[i].r, x;
+        if (a.left < 0 || a.top < 0 || a.right > g_cfg.w || a.bottom > g_cfg.h) ok = 0;
+        for (int j = 0; j < i; j++) if (IntersectRect(&x, &a, &g_cfg.i[j].r)) ok = 0;
+    }
+    if (g_ligado) {
+        cfg_clicar(janela_item(IDM_ALVO0 + 2)); /* a grade passa a ser do pet 3 */
+        ok &= janela_item(IDM_EXTRA0 + 32 + 1) >= 0 && janela_item(IDM_BICHO0) < 0 && g_cfg.wnd;
+    }
+    if (g_cfg.wnd) DestroyWindow(g_cfg.wnd);
+    return ok && !g_cfg.i;
 }
 int sim_avisos_guardados(void) { return g_fila.n; }
 const WCHAR *sim_dica(void) { return g_nid.szTip; }
