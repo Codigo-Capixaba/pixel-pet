@@ -43,6 +43,7 @@ static CtxAviso avisos_contexto(void) {
     return (CtxAviso){ .rot = rotina_agora(),
                        .ocupado = g_mouse.ativo || g_pet.escada.ativa || pet_lutando_a_mao(&g_pet)
                                   || (g_pet.est != E_ARREMESSO && pet_no_ar(&g_pet)) || g_pet.est == E_ESCALANDO,
+                       .reuniao = em_chamada(),
                        .presente = GetTickCount() - li.dwTime < PRESENTE_S * 1000u,
                        .tela_cheia = q == QUNS_BUSY || q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE };
 }

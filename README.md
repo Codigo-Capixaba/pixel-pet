@@ -106,7 +106,7 @@ cada um:
   luta nem com a Chegada em Wakanda; encerram a cena as mesmas coisas que encerram a luta.
 - **Música:** quando sai som contínuo do PC ele põe fone e segue a vida normal (anda, escala, senta,
   digita), com uma dancinha e notinhas de vez em quando. Som curto (o "plim" de uma notificação)
-  não conta.
+  não conta, nem voz de chamada: com o microfone em uso (Teams, Zoom, navegador) o fone sai.
 - **Bola:** liga pelo menu. Você pega a bola com o mouse e arremessa (ou clica pra dar um toquinho);
   ela quica, rola e para. De vez em quando ele corre atrás e fica chutando, até cansar depois de
   alguns chutes. Se a bola parar em cima de outra janela, ele desiste.

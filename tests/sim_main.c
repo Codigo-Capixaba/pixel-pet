@@ -314,6 +314,8 @@ static int g_ponte_pedidos;
 int f_ponte_net_pedir(HWND h, UINT a, UINT b, int t) { (void)h; (void)a; (void)b; g_ponte_pedidos |= t; return 1; }
 #define ponte_net_pedir f_ponte_net_pedir
 
+#define RegOpenKeyExW(...) ERROR_FILE_NOT_FOUND
+
 static int g_clima_pedidos;
 int f_clima_net_pedir(HWND h, UINT m, int t) { (void)h; (void)m; g_clima_pedidos |= t; return 1; }
 #define clima_net_pedir f_clima_net_pedir

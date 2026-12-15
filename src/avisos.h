@@ -26,7 +26,7 @@ typedef struct {
     Rotina rot;
     int ocupado;    /* no ar, na mão ou numa cena: o balão espera */
     int presente;   /* o usuário mexeu no PC nos últimos PRESENTE_S */
-    int reuniao;    /* uma reunião da agenda está acontecendo */
+    int reuniao;    /* numa chamada ou reunião: o que não é urgente espera */
     int tela_cheia; /* jogo, vídeo ou apresentação: tudo espera */
 } CtxAviso;
 #define PRESENTE_S 120

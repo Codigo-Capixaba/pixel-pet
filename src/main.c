@@ -1099,8 +1099,43 @@ static void zerar_digitacao(void) {
     aplicar_digitando(0);
 }
 
+/* algum programa usando o microfone agora? Varre o ConsentStore\microphone do usuário (apps da loja) e a
+   subchave NonPackaged (programas comuns: Teams, Zoom, navegador...) */
+static int varrer_microfone(HKEY h, int recursivo) {
+    WCHAR nome[512];
+    for (DWORD i = 0;; i++) {
+        DWORD n = ARRAYSIZE(nome);
+        if (RegEnumKeyExW(h, i, nome, &n, NULL, NULL, NULL, NULL) != ERROR_SUCCESS) return 0;
+        HKEY sub;
+        if (RegOpenKeyExW(h, nome, 0, KEY_READ, &sub) != ERROR_SUCCESS) continue;
+        unsigned long long ini = 0, fim = 0;
+        DWORD t1 = sizeof ini, t2 = sizeof fim;
+        int achou = 0;
+        if (recursivo && !lstrcmpiW(nome, L"NonPackaged")) achou = varrer_microfone(sub, 0);
+        else if (RegQueryValueExW(sub, L"LastUsedTimeStart", NULL, NULL, (BYTE *)&ini, &t1) == ERROR_SUCCESS &&
+                 RegQueryValueExW(sub, L"LastUsedTimeStop", NULL, NULL, (BYTE *)&fim, &t2) == ERROR_SUCCESS)
+            achou = ini != 0 && fim == 0; /* começou e ainda não parou */
+        RegCloseKey(sub);
+        if (achou) return 1;
+    }
+}
+
+static int em_chamada(void) {
+    HKEY h;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                      L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone",
+                      0, KEY_READ, &h) != ERROR_SUCCESS)
+        return 0;
+    int r = varrer_microfone(h, 1);
+    RegCloseKey(h);
+    return r;
+}
+
 static void tick_sensores(void) {
-    if (g_reagir_musica) aplicar_musica(detector_musica(&g_det, ler_pico()));
+    if (g_reagir_musica && em_chamada()) { /* a voz da reunião não é música */
+        g_det = (DetectorMusica){ 0 };
+        aplicar_musica(0);
+    } else if (g_reagir_musica) aplicar_musica(detector_musica(&g_det, ler_pico()));
     if (g_usar_arremesso) aplicar_digitando(ler_digitacao());
 }
 
