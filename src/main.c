@@ -40,7 +40,7 @@ _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H &
 #endif
 
 /* ID_SENSORES: 1x por segundo, música e digitação (era o timer só do áudio) */
-enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7, ID_CASA = 8, ID_PONTE = 9, ID_ROTINA = 10, ID_AVISOS = 11, ID_CLIMA = 12 };
+enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7, ID_CASA = 8, ID_PONTE = 9, ID_ROTINA = 10, ID_AVISOS = 11, ID_CLIMA = 12, ID_BARRA = 13 };
 #define SKIN_PCT_MIN 50
 #define SKIN_PCT_MAX 300
 #define MAX_SKINS 16 /* quantas pastas de skins\ o menu mostra */
@@ -803,6 +803,41 @@ static int desenhar_skin(const Pet *p, int pose, int fone, int esp, int oy) {
                          g_ml + g_pet.w / 2, g_mt + g_pet.h + oy);
 }
 
+typedef struct { HWND antes, alvo; int achou; } BarraAcima;
+
+/* de cima pra baixo na ordem z, até chegar no pet: para na primeira barra de tarefas que o cobre */
+static BOOL CALLBACK enum_barra(HWND h, LPARAM l) {
+    BarraAcima *b = (BarraAcima *)l;
+    WCHAR classe[32];
+    RECT r, pet, x;
+    if (h == g_wnd) return FALSE;
+    if (GetClassNameW(h, classe, 32) && (!lstrcmpW(classe, L"Shell_TrayWnd") || !lstrcmpW(classe, L"Shell_SecondaryTrayWnd"))
+        && IsWindowVisible(h) && GetWindowRect(h, &r) && GetWindowRect(g_wnd, &pet) && IntersectRect(&x, &r, &pet)) {
+        b->alvo = b->antes;
+        b->achou = 1;
+        return FALSE;
+    }
+    b->antes = h;
+    return TRUE;
+}
+
+/* sentada no chão da tela, a perna passa na frente da barra; clicada, a barra volta pra cima, então confere de novo */
+static void perna_na_frente(void) {
+    DO_PET int vigiando;
+    POINT meio = { (LONG)g_pet.x + g_pet.w / 2, (LONG)g_pet.y + g_pet.h / 2 };
+    int desce = g_skin ? skin_desce(g_skin) : 0;
+    if (!desce || (int)g_pet.y + g_pet.h + desce <= tela_do_ponto(meio).b) {
+        if (vigiando) KillTimer(g_wnd, ID_BARRA);
+        vigiando = 0;
+        return;
+    }
+    BarraAcima b = { 0 };
+    EnumWindows(enum_barra, (LPARAM)&b);
+    if (b.achou) SetWindowPos(g_wnd, b.alvo ? b.alvo : HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetTimer(g_wnd, ID_BARRA, 250, NULL);
+    vigiando = 1;
+}
+
 static void render(void) {
     casa_passo(); /* a janela de casa acompanha o pet: chegou, saiu */
     sincronizar_plataformas();
@@ -949,6 +984,7 @@ static void render(void) {
     SIZE tam = { g_ww, g_wh };
     BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
     UpdateLayeredWindow(g_wnd, NULL, &pos, &tam, g_memdc, &zero, 0, &bf, ULW_ALPHA);
+    perna_na_frente();
     balao_seguir();
 }
 
@@ -1439,6 +1475,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (w == ID_ROTINA) tick_rotina();
         else if (w == ID_AVISOS) tick_avisos();
         else if (w == ID_CLIMA) clima_agendar();
+        else if (w == ID_BARRA) perna_na_frente();
         return 0;
     case WM_REDE: {
         RedeEvento ev;
