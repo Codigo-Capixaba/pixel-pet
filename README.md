@@ -256,8 +256,10 @@ esquerdo abre o mesmo menu):
     - [ ] 2026-12-31 — renovar o seguro
     ```
   - **Versículos do dia:** até 10 por dia, entre 8h e 18h, com pelo menos 30 min entre um e outro e sem repetir até
-    acabar a lista. Quem escolhe o texto é você, no `versiculos.txt` (**Avisos > Editar os versículos...**): um por
-    linha, `texto — Livro 1:2`. O pet não traz nenhum.
+    acabar a lista. Já vêm com o pet, da Bíblia Livre: a cada 10, 5 saem dos mais conhecidos, 4 de Salmos, Provérbios,
+    evangelhos e cartas, e 1 de qualquer livro. Genealogia, guerra e frase que não se entende sozinha ficam fora.
+    Pra usar só os seus, escreva no `versiculos.txt` (**Avisos > Usar os meus versículos...**): um por linha,
+    `texto — Livro 1:2`.
     **Versículo de agora** mostra o próximo na hora
   - **Reuniões do Outlook** (1 h antes, 3 min antes e na hora) e **E-mails novos do Outlook** (remetente e assunto):
     só com o Outlook clássico aberto; o novo Outlook não deixa outro programa ler. O pet só lê, não grava nada disso em
@@ -383,6 +385,7 @@ Wakanda e da luta.
 | `src/claude_sinal.c`, `src/rede_tela.c`, `src/menu.c`, `src/camera_tela.c`, `src/casa_tela.c`, `src/ponte_tela.c` | Pedaços do `main.c`, incluídos por ele do mesmo jeito: hook e sinal do Claude Code; pets em dupla, vizinhos e bombinha; bandeja e menu; widgets das câmeras |
 | `src/ponte.c`, `src/ponte_net.c` | Terceira Ponte: a lógica pura (resposta do Google, trechos, cota, agenda, geometria) e a rede numa thread; a chave é lida na hora e apagada da memória depois |
 | `src/avisos.c`, `src/lembretes_md.c`, `src/versiculos.c`, `src/outlook.c`, `src/clima.c` | Avisos, só a lógica pura: fila e prioridade, textos, e o que cada fonte avisa. O balão fica no `src/avisos_tela.c`, e cada fonte tem o seu `*_tela.c` |
+| `src/biblia.c`, `src/biblia.bin` | Versículos que vêm com o pet e o sorteio deles; o `.bin` sai do `tools/gerar_biblia.py` (o build não roda Python) |
 | `src/outlook_net.c` | Leitura do Outlook por COM, numa thread; `tests/outlook_falso.c` é um Outlook de mentira pros testes |
 | `src/camera.c`, `src/camera_net.c` | Câmeras: a lógica pura (URL da foto, validade, geometria do widget e da janela de casa, fases e sorteio dela) e o download numa thread (WinHTTP, JPEG pelo WIC) |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
@@ -396,3 +399,8 @@ Wakanda e da luta.
 ## Licença
 
 [GPL-3.0](LICENSE).
+
+Os versículos são da **Bíblia Livre**, © Diego Santos, Mario Sérgio e Marco Teles
+([site](http://sites.google.com/site/biblialivre/)), sob
+[CC BY 3.0 BR](http://creativecommons.org/licenses/by/3.0/br/), com uma seleção dos versículos e sem os colchetes e
+os títulos dos salmos.

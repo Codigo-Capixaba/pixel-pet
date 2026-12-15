@@ -477,7 +477,8 @@ static void abrir_menu(void) {
         AppendMenuW(av, MF_SEPARATOR, 0, NULL);
         AppendMenuW(av, MF_STRING, IDM_LEMBRETES_EDITAR, L"Editar meus lembretes...");
         if (g_ao[AO_VERSICULOS]) AppendMenuW(av, MF_STRING, IDM_VERSICULO_AGORA, L"Vers\x00ed" L"culo de agora");
-        AppendMenuW(av, MF_STRING, IDM_VERSICULOS_EDITAR, L"Editar os vers\x00ed" L"culos...");
+        AppendMenuW(av, MF_STRING, IDM_VERSICULOS_EDITAR, L"Usar os meus vers\x00ed" L"culos...");
+        AppendMenuW(av, MF_STRING | MF_GRAYED, 0, L"Vers\x00ed" L"culos: B\x00ed" L"blia Livre, CC BY 3.0 BR"); /* crédito que a licença pede */
         AppendMenuW(m, MF_POPUP, (UINT_PTR)av, L"Avisos");
         HMENU extras = CreatePopupMenu();
         for (int s = 1; s <= 2; s++) {

@@ -1,5 +1,5 @@
 /* Versículos do dia no balão. Incluído pelo main.c depois do lembretes_tela.c: usa os static de lá e não compila
-   sozinho. O arquivo é do usuário; sem ele, ou sem nenhuma linha boa, nada aparece. */
+   sozinho. O versiculos.txt é do usuário; sem ele, ou sem nenhuma linha boa, saem os que vêm com o pet (biblia.h). */
 
 #define VERS_LINHAS 4096
 #define VERS_ARQ    (1 << 20)
@@ -78,11 +78,26 @@ static void vers_montar_agenda(long long hoje, int seg) {
     g_vers.dia = hoje;
 }
 
-/* o da vez, sem avançar; 0 = sem arquivo ou sem nenhum */
+/* no Aviso.n: 0 em diante = linha do arquivo; VERS_BIBLIA - posição = dos que vêm com o pet */
+#define VERS_BIBLIA (-2)
+
+static int vers_da_biblia(Aviso *a) {
+    int semente = vers_ler(L"biblia", L"semente", 0), pos = vers_ler(L"biblia", L"pos", 0);
+    if (!semente) {
+        semente = (int)(GetTickCount() ^ (unsigned)relogio() * 2654435761u) | 1;
+        vers_gravar(L"biblia", L"semente", semente);
+    }
+    if (pos < 0) pos = 0; /* ini estragado */
+    a->n = VERS_BIBLIA - pos;
+    return biblia_versiculo((unsigned)semente, pos, a->texto, AVISO_TXT);
+}
+
+/* o da vez, sem avançar; 0 = não deu */
 static int vers_proximo(Aviso *a) {
     vers_carregar();
     a->tipo = AV_VERSICULO;
-    a->n = g_vers.n ? versiculo_da_vez(&g_vers.o, g_vers.ordem) : -1;
+    if (!g_vers.n) return vers_da_biblia(a);
+    a->n = versiculo_da_vez(&g_vers.o, g_vers.ordem);
     return a->n >= 0 && versiculo_texto(g_vers.txt + g_vers.ini[a->n], a->texto, AVISO_TXT);
 }
 
@@ -109,31 +124,27 @@ static void avaliar_versiculos(long long agora) {
 
 /* a ordem só anda com o que apareceu de verdade */
 static void versiculos_mostrou(int i) {
+    if (i <= VERS_BIBLIA) {
+        if (VERS_BIBLIA - i == vers_ler(L"biblia", L"pos", 0)) vers_gravar(L"biblia", L"pos", VERS_BIBLIA - i + 1);
+        return;
+    }
     if (i < 0 || i >= g_vers.n) return; /* o arquivo mudou no meio */
     versiculo_mostrado(&g_vers.o, g_vers.ordem, i);
     vers_gravar_ordem();
 }
 
-static void versiculos_editar(void);
-
 /* pedido no menu: aparece na hora, mesmo de noite ou em reunião */
 static void versiculo_agora(void) {
     Aviso a = { .expira = relogio() + 600 };
-    if (!vers_proximo(&a)) { versiculos_editar(); return; }
-    avisos_mostrar(&a);
+    if (vers_proximo(&a)) avisos_mostrar(&a);
 }
 
 static void versiculos_editar(void) {
     WCHAR arq[MAX_PATH];
     arq_dados(arq, L"versiculos.txt");
-    arq_criar(arq, "# Um vers\xc3\xad" "culo por linha: o texto, um travess\xc3\xa3o com espa\xc3\xa7os e a refer\xc3\xaancia.\r\n"
+    arq_criar(arq, "# Escreva aqui pra usar s\xc3\xb3 os seus; vazio, o pet sorteia os da B\xc3\xad" "blia Livre.\r\n"
+                   "# Um vers\xc3\xad" "culo por linha: o texto, um travess\xc3\xa3o com espa\xc3\xa7os e a refer\xc3\xaancia.\r\n"
                    "# Exemplo (linha com # n\xc3\xa3o conta):\r\n"
                    "# O Senhor \xc3\xa9 o meu pastor; nada me faltar\xc3\xa1. \xe2\x80\x94 Salmos 23:1\r\n\r\n");
     arq_editar(arq);
-}
-
-static void versiculos_preparar(void) { /* ligou sem ter o arquivo: abre pra escrever */
-    WCHAR arq[MAX_PATH];
-    arq_dados(arq, L"versiculos.txt");
-    if (GetFileAttributesW(arq) == INVALID_FILE_ATTRIBUTES) versiculos_editar();
 }

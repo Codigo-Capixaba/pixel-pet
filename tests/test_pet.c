@@ -15,6 +15,7 @@
 #include "../src/avisos.h"
 #include "../src/lembretes_md.h"
 #include "../src/versiculos.h"
+#include "../src/biblia.h"
 #include "../src/outlook.h"
 #include "outlook_falso.h"
 
@@ -8786,6 +8787,46 @@ static void test_versiculos_ordem(void) {
     CHECK(versiculo_da_vez(&nada, ordem) == -1);
 }
 
+static void test_biblia(void) {
+    char *t = biblia_abrir(), o[AVISO_TXT], de_novo[AVISO_TXT];
+    CHECK(t != NULL);
+    if (!t) return;
+    int tam[BIBLIA_GRUPOS] = { 0 }, boas = 1, linhas = 0;
+    for (char *p = t; *p; p = strchr(p, '\n') + 1, linhas++) { /* toda linha tem grupo e cabe no balão */
+        boas &= *p >= '1' && *p <= '3' && versiculo_texto(p + 1, o, AVISO_TXT);
+        if (*p >= '1' && *p <= '3') tam[*p - '1']++;
+    }
+    free(t);
+    CHECK(boas && linhas > 2000 && tam[0] > 500 && tam[1] > 1000 && tam[2] > 100);
+    /* 5, 4 e 1 a cada 10, e cada grupo só repete depois de acabar; a volta seguinte sai em outra ordem */
+    int menor[BIBLIA_GRUPOS] = { 7, 9, 3 }, g = -1, conta[3] = { 0 }, visto[3][9] = { { 0 } }, ok = 1;
+    for (int pos = 0; pos < 10; pos++) { CHECK(biblia_vez(5, pos, menor, &g) >= 0); conta[g]++; }
+    CHECK(conta[0] == 5 && conta[1] == 4 && conta[2] == 1);
+    for (int pos = 0; pos < 10 * 7 * 9 * 3; pos++) {
+        int i = biblia_vez(5, pos, menor, &g);
+        ok &= i >= 0 && i < menor[g];
+        if (!ok) break;
+        visto[g][i]++;
+        int mn = 1 << 30, mx = 0;
+        for (int k = 0; k < menor[g]; k++) { if (visto[g][k] < mn) mn = visto[g][k]; if (visto[g][k] > mx) mx = visto[g][k]; }
+        ok &= mx - mn <= 1;
+    }
+    CHECK(ok);
+    int dif = 0;
+    for (int pos = 0; pos < 20; pos++) {
+        int a = biblia_vez(5, pos, tam, &g), b = biblia_vez(6, pos, tam, &g);
+        dif += a != b;
+        CHECK(biblia_vez(5, pos, tam, &g) == a);
+    }
+    CHECK(dif > 15);
+    int vazio[BIBLIA_GRUPOS] = { 0 };
+    CHECK(biblia_vez(5, 0, vazio, &g) == -1 && biblia_vez(5, -1, tam, &g) == -1);
+    CHECK(biblia_versiculo(77, 123, o, AVISO_TXT) && strchr(o, '\n') && utf8_valido(o, (int)strlen(o)));
+    CHECK(biblia_versiculo(77, 123, de_novo, AVISO_TXT) && !strcmp(o, de_novo));
+    CHECK(biblia_versiculo(77, 124, de_novo, AVISO_TXT) && strcmp(o, de_novo));
+    CHECK(!biblia_versiculo(77, 123, o, 8));
+}
+
 static void test_versiculo_vencido(void) {
     CtxAviso c = { .rot = ROT_LIVRE, .presente = 1 };
     CHECK(!versiculo_vencido(1000, 1000 + VERS_ATRASO_S - 1, &c) && versiculo_vencido(1000, 1000 + VERS_ATRASO_S, &c));
@@ -9249,6 +9290,7 @@ int main(void) {
     test_hash_texto();
     test_versiculos_agenda();
     test_versiculos_ordem();
+    test_biblia();
     test_versiculo_vencido();
     test_estagio_reuniao();
     test_agenda();

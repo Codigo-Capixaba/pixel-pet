@@ -1,4 +1,4 @@
-/* Versículos do dia: versiculos.txt, do usuário (o pet só lê).
+/* Versículos do dia: versiculos.txt, do usuário (o pet só lê); sem nenhum lá, os do biblia.h.
    UTF-8 (BOM opcional), LF ou CRLF; linha que começa com '#' é comentário; em branco é pulada. Um versículo por
    linha: "<texto> — <Livro> <cap>:<vers>" (travessão U+2014 com um espaço de cada lado; o último da linha separa a
    referência, que fica numa linha própria no balão). Pulada: sem o travessão, texto vazio, referência sem livro ou

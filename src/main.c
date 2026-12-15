@@ -28,6 +28,7 @@ _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H &
 #include "avisos.h"
 #include "lembretes_md.h"
 #include "versiculos.h"
+#include "biblia.h"
 #include "outlook_net.h"
 #include "clima_net.h"
 

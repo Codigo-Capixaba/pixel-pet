@@ -38,7 +38,7 @@ typedef struct {
     TipoAviso tipo;
     long long expira; /* relógio dos avisos (s): sai da fila se não apareceu até lá; 0 = nunca */
     long long ref;    /* reuniões: início (s) */
-    int n;            /* FIM: quantas sessões juntou; VERSICULO: índice no arquivo */
+    int n;            /* FIM: quantas sessões juntou; VERSICULO: ver versiculos_tela.c */
     char nomes[AVISO_NOMES][AVISO_NOME];
     char texto[AVISO_TXT];
 } Aviso;

@@ -4,3 +4,5 @@ src/bichos.h linguist-generated=true -merge
 # Gerado por tools/empacotar_hd.py (PNGs embutidos dos bichos HD).
 src/shih_tzu_hd.h linguist-generated=true -merge
 src/jinbe_hd.h linguist-generated=true -merge
+# Gerado por tools/gerar_biblia.py (versículos comprimidos).
+src/biblia.bin binary linguist-generated=true

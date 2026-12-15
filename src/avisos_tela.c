@@ -272,7 +272,6 @@ static void avisos_desligar(void) {
 
 static void clima_configurar(void);
 static void lembretes_preparar(void);
-static void versiculos_preparar(void);
 static void avaliar_lembretes(long long agora);
 static void avaliar_versiculos(long long agora);
 static void avaliar_outlook(long long agora);
@@ -286,7 +285,6 @@ static void avisos_alternar(int i) {
         CreateDirectoryW(dir, NULL);
     }
     if (i == AO_LEMBRETES && g_ao[i]) lembretes_preparar();
-    if (i == AO_VERSICULOS && g_ao[i]) versiculos_preparar();
     avisos_configurar();
     if (i == AO_CHUVA || i == AO_AR) clima_configurar();
 }
