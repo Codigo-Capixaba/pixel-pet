@@ -18,6 +18,7 @@
 #include "rede_srv.h"
 #include "sprites.h"
 #include "bichos.h"
+#include "original_anim.h"
 #include "hd.h"
 #include "skin.h"
 _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H && HD_P_PARADO == P_PARADO, "hd.h dessincronizado");
@@ -847,6 +848,24 @@ static void perna_na_frente(void) {
     vigiando = 1;
 }
 
+/* o Original tem roteiro próprio pra digitar, dormir e dançar, contado do começo do estado */
+static int desenhar_original(const Pet *p, int pose, int fone, int esp, int oy) {
+    DO_PET int est_ant = -1;
+    DO_PET ULONGLONG desde;
+    ULONGLONG agora = GetTickCount64();
+    if (p->est != (Estado)est_ant) { est_ant = p->est; desde = agora; }
+    if (g_skin || g_bicho != BICHO_ORIGINAL) return 0;
+    const PassoOrig *r;
+    int n, volta;
+    if (pose == P_TRABALHANDO) { r = fone ? ORIG_TRABALHO_FONE : ORIG_TRABALHO; n = NQ(ORIG_TRABALHO); volta = ORIG_TRABALHO_VOLTA; }
+    else if (pose == P_DORMINDO) { r = fone ? ORIG_SONO_FONE : ORIG_SONO; n = NQ(ORIG_SONO); volta = ORIG_SONO_VOLTA; }
+    else if (pose == P_OUVINDO) { r = ORIG_DANCA; n = NQ(ORIG_DANCA); volta = ORIG_DANCA_VOLTA; }
+    else return 0;
+    int q = roteiro_quadro(r, n, volta, (agora - desde) / 100);
+    desenhar_sprite(SPR_ORIG[q], ORIG_W, ORIG_H, g_ml - ORIG_MARGEM * g_esc, g_mt + oy - ORIG_TOPO * g_esc, g_esc, esp, cor_pet);
+    return 1;
+}
+
 static void render(void) {
     casa_passo(); /* a janela de casa acompanha o pet: chegou, saiu */
     sincronizar_plataformas();
@@ -952,7 +971,7 @@ static void render(void) {
     if (p->est == E_JANELA && hd_tem(HD_COSTAS)) pose = HD_COSTAS;
     rotina_atras(p);
     int hd = hd_id_por_nome(b->nome);
-    if (desenhar_skin(p, pose, fone, esp, oy)) ;
+    if (desenhar_skin(p, pose, fone, esp, oy) || desenhar_original(p, pose, fone, esp, oy)) ;
     else if (hd < 0 || !hd_desenhar(hd, pose, qi, usar_fone, giro, esp, g_px, g_ww, g_wh, g_ml + ox, g_mt + oy, g_esc)) {
         const Pose *ps = usar_fone ? b->fone : b->pose;
         if (pose >= N_POSES) { pose = p->cama ? P_DORMINDO : P_PARADO; qi = 0; } /* o HD falhou */

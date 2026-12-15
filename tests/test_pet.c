@@ -8,6 +8,7 @@
 #include "../src/bomba.h"
 #include "../src/sprites.h"
 #include "../src/bichos.h"
+#include "../src/original_anim.h"
 #include "../src/hd.h"
 #include "../src/skin.h"
 #include "../src/versao.h"
@@ -1597,6 +1598,38 @@ static int tem_cor(const Bicho *b, char c) {
    Dr. Domm os seus N_RQ, com e sem fone. A ação de digitação é de cada bicho: o raio só no Dr. Domm */
 #define BASQUETE BICHO_BASQUETE
 #define DOMM BICHO_DOMM
+static void conferir_roteiro(const PassoOrig *r, int n, int volta) {
+    int ini = 0, total = 0;
+    CHECK(volta >= 0 && volta < n);
+    for (int i = 0; i < n; i++) {
+        CHECK(r[i].quadro < NQ(SPR_ORIG) && r[i].decimos > 0);
+        CHECK(roteiro_quadro(r, n, volta, (unsigned)total) == r[i].quadro);
+        if (i < volta) ini += r[i].decimos;
+        total += r[i].decimos;
+    }
+    for (int k = 0; k < total - ini; k++) /* dá a volta sem repetir o começo */
+        CHECK(roteiro_quadro(r, n, volta, (unsigned)(ini + k)) == roteiro_quadro(r, n, volta, (unsigned)(ini + k + 7 * (total - ini))));
+}
+
+static void test_original_anim(void) {
+    for (int i = 0; i < NQ(SPR_ORIG); i++)
+        for (int y = 0; y < ORIG_H; y++) {
+            CHECK(strlen(SPR_ORIG[i][y]) == ORIG_W);
+            for (const char *c = SPR_ORIG[i][y]; *c; c++) {
+                int tem = *c == '.';
+                for (int k = 0; k < NQ(PALETA); k++) tem |= PALETA[k].c == *c;
+                CHECK(tem);
+            }
+        }
+    conferir_roteiro(ORIG_TRABALHO, NQ(ORIG_TRABALHO), ORIG_TRABALHO_VOLTA);
+    conferir_roteiro(ORIG_TRABALHO_FONE, NQ(ORIG_TRABALHO_FONE), ORIG_TRABALHO_FONE_VOLTA);
+    conferir_roteiro(ORIG_SONO, NQ(ORIG_SONO), ORIG_SONO_VOLTA);
+    conferir_roteiro(ORIG_SONO_FONE, NQ(ORIG_SONO_FONE), ORIG_SONO_FONE_VOLTA);
+    conferir_roteiro(ORIG_DANCA, NQ(ORIG_DANCA), ORIG_DANCA_VOLTA);
+    /* com e sem fone no mesmo passo: o main troca no meio sem pular */
+    CHECK(NQ(ORIG_TRABALHO) == NQ(ORIG_TRABALHO_FONE) && NQ(ORIG_SONO) == NQ(ORIG_SONO_FONE));
+}
+
 static void test_bichos(void) {
     CHECK(N_BICHOS == 15);
     CHECK(BICHOS[BASQUETE].pose[P_ARREMESSO].n == N_ARQ && BICHOS[BASQUETE].fone[P_ARREMESSO].n == N_ARQ);
@@ -9625,6 +9658,7 @@ int main(void) {
     test_caco_chao_sumiu_e_parede();
     test_cacos_pool_troca_os_mais_antigos();
     test_bichos();
+    test_original_anim();
     test_digitacao_histerese();
     test_arremesso_cesta_do_lado_com_espaco();
     test_arremesso_ciclo();

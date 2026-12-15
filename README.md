@@ -487,6 +487,7 @@ Wakanda e da luta.
 | `src/skin.c`, `src/balao.c` | Skins em PNG do usuário: o `skin.ini`, os quadros e o balão arredondado (a parte com janela fica no `src/balao_tela.c`) |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
 | `src/versao.c`, `src/atualizar.c` | Versão gravada no build e atualização automática (WinHTTP, SHA-256, troca do exe) |
+| `tools/gerar_original.mjs` | Gera `src/original_anim.h` (commitado): o Original abrindo o notebook, bocejando e dormindo, e dançando |
 | `tools/gerar_bichos.mjs` | Gera `src/bichos.h` (commitado; o build não roda Node) com as regras comuns: as poses derivadas de cada bicho, fone, notebook, vôlei, ação de digitação, balão do clique e bordões |
 | `tools/bichos/*.mjs` | Um arquivo por bicho (desenho base, poses à mão, paleta); `index.mjs` diz a ordem do menu e `comum.mjs` tem os helpers de desenho |
 | `tools/cenas/*.mjs` | Atores das cenas do Dr. Domm, que não são bichos: luta (Tór e falas), Chegada em Wakanda e Cena do martelo |
