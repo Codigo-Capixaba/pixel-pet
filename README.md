@@ -225,6 +225,8 @@ esquerdo abre o mesmo menu):
 - **Tamanho:** mini, pequeno, médio ou grande
 - **Bichinho:** o original ou um dos 9 bichos novos; troca na hora (no meio da cesta, do raio ou
   da luta, ele cai de onde está e recomeça com a ação do bicho novo)
+- **Pets simultâneos:** até mais 3 bichos na tela, 4 com o principal, cada um com o seu menu. Cada um é um processo
+  separado, e fechar o principal fecha todos
 - **Câmeras:** abre (ou fecha) um cartão com a foto de agora de uma câmera pública de Vitória: Enseada
   (Clima ao Vivo, a cada minuto), Noroeste e Jabour (Windy, a cada 10 min). Arraste pra mover, puxe a
   borda pra redimensionar e feche no ✕; posição e tamanho ficam salvos. Sem internet, fica a última

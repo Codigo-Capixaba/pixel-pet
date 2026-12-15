@@ -66,7 +66,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
 static HWND g_wnd, g_wbola;
 static HANDLE g_mutex;
 /* pets extras: processos filhos (--extra N, N = 1 a MAX_EXTRA), cada um com mutex e config-N.ini próprios */
-#define MAX_EXTRA 2
+#define MAX_EXTRA 3
 static int g_extra;      /* 0 = pet principal; 1..MAX_EXTRA = este processo é um extra */
 static HANDLE g_pai;     /* no extra: o principal, pra fechar junto */
 static HANDLE g_filho[MAX_EXTRA + 1]; /* no principal: os extras em execução */
