@@ -396,6 +396,15 @@ static void martelo_agora(void) {
     ligar_rapido();
 }
 
+static void arroto_agora(void) {
+    if (!g_ligado || BICHOS[g_bicho].acao != ACAO_ARROTO) return;
+    int dormia = g_pet.est == E_DORMINDO;
+    if (!pet_arroto_agora(&g_pet, &g_telas, rnd)) return;
+    if (dormia) g_dormiu_manual = 0;
+    render();
+    ligar_rapido();
+}
+
 static void ini_extra(int s, WCHAR *out) { wsprintfW(out, L"%s\\config-%d.ini", g_dir_cfg, s); }
 
 static int extra_marcado(int s) {
@@ -491,6 +500,7 @@ static void executar_comando(int id, POINT pt) {
     case IDM_LUTAR: lutar_agora(); break;
     case IDM_WAKANDA: wakanda_agora(); break;
     case IDM_MARTELO: martelo_agora(); break;
+    case IDM_ARROTO: arroto_agora(); break;
     case IDM_CRIAR_PLAT:
         /* pela bandeja o cursor está na barra de tarefas: colada no chão a tábua não serviria */
         if (tela_em(&g_telas, pt.x, pt.y) < 0) {

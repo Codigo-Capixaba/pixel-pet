@@ -51,6 +51,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_WAKANDA = 125, /* Chegada em Wakanda: idem */
        IDM_MARTELO = 126, /* Cena do martelo: idem */
        IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA, IDM_SENTAR, IDM_ESCALAR_AGORA, IDM_TAM_MINI,
+       IDM_ARROTO = 140, /* Arrotar fogo agora (Bender) */
        IDM_CAM0 = 300, /* + índice em CAMERAS */
        IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345, IDM_VERSICULOS_EDITAR, IDM_VERSICULO_AGORA,
        IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS, IDM_AG_PERGUNTAR, IDM_AG_LIGAR, IDM_AG_EMAIL, IDM_SKIN_MENOS, IDM_SKIN_MAIS,
@@ -105,7 +106,7 @@ DO_PET HWND g_wcaco[MAX_CACOS];
 DO_PET Telas g_telas;
 DO_PET Ret g_janelas[MAX_JANELAS];
 DO_PET int g_njanelas;
-DO_PET int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel do sprite */
+DO_PET int g_tamanho = 4, g_esc, g_ml, g_mt, g_mb, g_ww, g_wh; /* esc = px por pixel do sprite */
 DO_PET int g_skin_pct = 100; /* o - e o + da janela: [skin_tamanho] no config.ini, um por skin */
 DO_PET int g_alto;           /* px que a skin passa da altura dos bichos HD: o que fica na cabeça sobe isso */
 DO_PET int g_reagir_musica = 1, g_musica_ativa, g_audio_leituras;
@@ -189,7 +190,7 @@ typedef struct {
 } MedidorVtbl;
 typedef struct { const MedidorVtbl *lpVtbl; } Medidor;
 DO_PET Medidor *g_medidor;
-DO_PET int g_reagir_claude = 1, g_claude_ativo, g_dormiu_manual, g_rapido, g_fase_z;
+DO_PET int g_reagir_claude = 1, g_claude_ativo, g_dormiu_manual, g_rapido, g_fase_z, g_clique_bordao;
 DO_PET HDC g_memdc;
 DO_PET HBITMAP g_dib;
 DO_PET HGDIOBJ g_bmp_original;
@@ -589,11 +590,14 @@ static void sincronizar_tabua(HWND *wnd, int quer, const Ret *r) {
         BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
         UpdateLayeredWindow(*wnd, NULL, &pos, &tam, g_plat_dc, &zero, 0, &bf, ULW_ALPHA);
         ShowWindow(*wnd, SW_SHOWNOACTIVATE);
+        /* mantém a tábua logo atrás do pet no Z-order, assim pernas penduradas na beirada passam na frente */
+        if (g_wnd) SetWindowPos(*wnd, g_wnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     } else if (quer) {
         RECT atual;
         GetWindowRect(*wnd, &atual);
         if (atual.left != r->l || atual.top != r->t)
-            SetWindowPos(*wnd, NULL, r->l, r->t, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(*wnd, g_wnd ? g_wnd : HWND_TOPMOST, r->l, r->t, 0, 0,
+                         SWP_NOSIZE | SWP_NOACTIVATE | (g_wnd ? 0 : SWP_NOZORDER));
     } else if (*wnd) {
         DestroyWindow(*wnd);
         *wnd = NULL;
@@ -879,6 +883,16 @@ static void render(void) {
             if (papel < N_RQ && ps[P_RAIO].n == N_RQ) { pose = P_RAIO; qi = papel; }
             break;
         }
+        if (p->acao == ACAO_ARROTO) {
+            if (pet_arroto_chama(p)) {
+                pose = P_ARREMESSO;
+                qi = p->arroto.t / 3;
+                esp = p->arroto.lado < 0;
+            } else {
+                pose = P_PARADO;
+            }
+            break;
+        }
         int papel = arremesso_quadro(p);
         if (papel < N_ARQ && ps[P_ARREMESSO].n == N_ARQ) { pose = P_ARREMESSO; qi = papel; }
         else papel_generico(papel, &pose, &qi, &giro);
@@ -919,13 +933,58 @@ static void render(void) {
     }
 
     if (p->est == E_DORMINDO) {
-        /* dois Z subindo e indo pro lado, defasados, como as notinhas */
+        /* dois Z (ou 0/1 pro sonho binário) subindo e indo pro lado, defasados, como as notinhas */
         int s = (g_esc + 1) / 2;
+        int bin = !g_skin && (b->efeitos & EF_SONO_BINARIO) != 0;
         for (int k = 0; k < 2; k++) {
             int fase = (g_fase_z + k * 10) % 20;
             int zx = g_ml + g_pet.w * 3 / 4 + fase * s / 2;
             int zy = (p->cama ? g_mt : topo) + oy + 2 * g_esc - fase * g_esc * 3 / 4;
-            desenhar_sprite(SPR_LETRA_Z, Z_T, Z_T, zx, zy, s, 0, cor);
+            const char *const *glifo = bin ? (((g_fase_z / 10 + k) & 1) ? SPR_UM : SPR_ZERO) : SPR_LETRA_Z;
+            desenhar_sprite(glifo, Z_T, Z_T, zx, zy, s, 0, cor);
+        }
+    }
+
+    if (!g_skin && (b->efeitos & EF_FUMACA) && p->est != E_DORMINDO && p->est != E_ESCALANDO && p->est != E_PEGO
+        && p->est != E_CAINDO && p->est != E_JANELA && p->est != E_ALMOCO && !pet_arroto_chama(p)) {
+        /* duas nuvenzinhas suaves de fumaça subindo do charuto enquanto acordado */
+        int base_x = esp ? (g_ml + 2 * g_esc) : (g_ml + g_pet.w - 2 * g_esc);
+        int base_y = topo + oy + (p->est == E_SENTADO ? 3 * g_esc : 1 * g_esc);
+        for (int k = 0; k < 2; k++) {
+            int fase = (p->ticks + k * 12) % 24;
+            int fx = base_x + (esp ? -1 : 1) * (fase * g_esc / 7) + ((fase / 4) & 1 ? g_esc / 2 : -g_esc / 2);
+            int fy = base_y - fase * g_esc * 2 / 3;
+            if (hd >= 0) {
+                /* nuvenzinha translúcida suave em pré-multiplicado BGRA (combina com os sprites HD) */
+                int rad = (g_esc * (9 + fase / 3)) / 10;
+                if (rad < 2) rad = 2;
+                int a_max = (24 - fase) * 155 / 24;
+                for (int dy = -rad; dy <= rad; dy++) {
+                    int py = fy + dy;
+                    if (py < 0 || py >= g_wh) continue;
+                    for (int dx = -rad; dx <= rad; dx++) {
+                        int px_x = fx + dx;
+                        if (px_x < 0 || px_x >= g_ww) continue;
+                        int d2 = dx * dx + dy * dy, r2 = rad * rad;
+                        if (d2 > r2) continue;
+                        unsigned a = (unsigned)(a_max * (r2 - d2) / r2);
+                        if (!a) continue;
+                        unsigned dst_p = g_px[py * g_ww + px_x], inv = 255 - a;
+                        unsigned nr = (218 * a / 255) + ((dst_p >> 16 & 255) * inv + 127) / 255;
+                        unsigned ng = (224 * a / 255) + ((dst_p >> 8  & 255) * inv + 127) / 255;
+                        unsigned nb = (234 * a / 255) + ((dst_p       & 255) * inv + 127) / 255;
+                        unsigned na = a + ((dst_p >> 24) * inv + 127) / 255;
+                        if (na > 255) na = 255;
+                        if (nr > na) nr = na;
+                        if (ng > na) ng = na;
+                        if (nb > na) nb = na;
+                        g_px[py * g_ww + px_x] = na << 24 | nr << 16 | ng << 8 | nb;
+                    }
+                }
+            } else {
+                int s = (g_esc + 1) / 2;
+                desenhar_sprite(SPR_FUMACA[fase >= 10 ? 1 : 0], Z_T, Z_T, fx, fy, s, 0, cor);
+            }
         }
     }
 
@@ -935,8 +994,11 @@ static void render(void) {
         int ex = g_ml + g_pet.w / 2 - EST_T * s / 2, ey = topo - EST_T * s - s;
         if (g_bicho == BICHO_JINBE) desenhar_sprite(SPR_BOLHAS[(t / 2) % NQ(SPR_BOLHAS)], EST_T, EST_T, ex, ey, s, 0, cor_pet);
         else desenhar_sprite(SPR_ESTRELA[(t / 2) % NQ(SPR_ESTRELA)], EST_T, EST_T, ex, ey, s, 0, cor);
-        desenhar_balao(g_aviso_txt ? g_aviso_txt : b->pensando ? b->pensando : L"Cerebrando\x2026",
-                       g_ml + g_pet.w - g_esc * 3, ey + EST_T * s / 2, 0);
+        const WCHAR *txt = g_aviso_txt;
+        if (!txt && !g_skin && (b->efeitos & EF_CLIQUE_BORDAO) && b->nbordoes > 0)
+            txt = b->bordoes[g_clique_bordao % b->nbordoes];
+        if (!txt) txt = b->pensando ? b->pensando : L"Cerebrando\x2026";
+        desenhar_balao(txt, g_ml + g_pet.w - g_esc * 3, ey + EST_T * s / 2, 0);
     }
 
     /* bordão do raio: do disparo até o fim da pausa, em cima da cabeça */
@@ -1031,6 +1093,7 @@ static void criar_superficie_plat(void) {
 static void criar_superficie_pet(void) {
     g_ml = 32 * g_esc;
     g_mt = 14 * g_esc;
+    g_mb = 8 * g_esc; /* folga abaixo dos pés para pernas penduradas na beirada (ex.: Bender sentado) */
     g_alto = 0;
     if (g_skin) {
         int lado, cima, alt = skin_alt_px();
@@ -1041,7 +1104,7 @@ static void criar_superficie_pet(void) {
         if (g_ml < lado - g_pet.w / 2) g_ml = lado - g_pet.w / 2;
     }
     g_ww = g_pet.w + 2 * g_ml;
-    g_wh = g_pet.h + g_mt;
+    g_wh = g_pet.h + g_mt + g_mb;
 
     if (!g_memdc) g_memdc = CreateCompatibleDC(NULL);
     if (g_dib) {
@@ -1108,7 +1171,8 @@ static int intervalo_desejado(void) {
 }
 
 static int precisa_timer(void) {
-    return pet_precisa_timer(&g_pet) || bola_ativa() || cacos_ativos(&g_cacos);
+    return pet_precisa_timer(&g_pet) || bola_ativa() || cacos_ativos(&g_cacos)
+        || (!g_skin && (BICHOS[g_bicho].efeitos & EF_FUMACA) && g_ligado && g_pet.est != E_DORMINDO);
 }
 
 static void ligar_rapido(void) {
@@ -1586,6 +1650,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 else if (m == WM_LBUTTONUP && duplo_clique()) agente_abrir();
                 else if (m == WM_LBUTTONUP) {
                     g_dormiu_manual = 0;
+                    g_clique_bordao = (int)(rnd() & 0x7FFFFFFF);
                     pet_clique(&g_pet, rnd);
                     g_troca = 0;
                     if (hd_tem(HD_SOCO) && (rnd() & 1)) trocar_aceno(HD_SOCO, 14);
@@ -1602,6 +1667,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (h == g_wnd && LOWORD(w) == IDM_LUTAR) { lutar_agora(); return 0; }
         if (h == g_wnd && LOWORD(w) == IDM_WAKANDA) { wakanda_agora(); return 0; }
         if (h == g_wnd && LOWORD(w) == IDM_MARTELO) { martelo_agora(); return 0; }
+        if (h == g_wnd && LOWORD(w) == IDM_ARROTO) { arroto_agora(); return 0; }
         break;
     case WM_BANDEJA:
         if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_LBUTTONUP) config_abrir(1);

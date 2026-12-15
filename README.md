@@ -10,19 +10,22 @@ notebook enquanto o Claude Code trabalha e põe fone de ouvido quando você toca
 Todas as poses, com e sem fone, os balões, a bola e a plataforma: [docs/variantes.png](docs/variantes.png).
 As folhas saem de `python tools/gerar_variantes.py` (precisa de Pillow), lendo `src/sprites.h` e `src/bichos.h`; rode de novo ao mexer em sprite ou balão.
 
-Além do original, dá pra trocar o bicho pelo menu **Bichinho**: gato, sapo, fantasminha, pinguim,
-robozinho, gotinha, o Chico (cachorro salsicha), o Gemini (estrelinha), o gatinho laranja (malhado),
-a bola de basquete (de gorro de Natal), a capivara, o **Shih Tzu** (em alta definição, com ilustração
-2D pintada), o **Jinbe** (também em alta definição, homem-peixe de quimono, com cama, marmita, carta,
-soco e espreguiçada só dele) e o
+Além do original, dá pra trocar o bicho pelo menu **Bichinho**: **gato**, sapo, **fantasminha**,
+**pinguim**, **Bender** (o antigo robozinho, agora em versão Futurama com charuto aceso e fumaça,
+cerveja, sono binário `0`/`1`, bordões sarcásticos no clique e arroto de fogo enquanto você digita ou
+pelo menu **Arrotar fogo**), **gotinha**, **Chico** (cachorro salsicha), **Gemini** (estrelinha de 4 cores),
+**gatinho laranja** (malhado), a bola de basquete (de gorro de Natal), **capivara**, **Shih Tzu**,
+**Jinbe** (homem-peixe de quimono, com cama, marmita, carta, soco e espreguiçada só dele) e o
 **Dr. Domm**, um vilão caricato de máscara de metal, capuz e capa verde, que fala de si mesmo na
-terceira pessoa. Todos fazem as mesmas coisas (o Dr. Domm voa parede acima em vez de escalar, voa
+terceira pessoa. Os 11 bichos destacados acima (gato, fantasminha, pinguim, Bender, gotinha, Chico,
+Gemini, gatinho laranja, capivara, Shih Tzu e Jinbe) usam sprites **HD** em ilustração 2D pintada
+com o Motor HD v2. Todos fazem as mesmas coisas (o Dr. Domm voa parede acima em vez de escalar, voa
 em vez de subir a escada de tábuas, enquanto você digita dispara o Raio Domm no lugar da cesta e,
 pelo menu, luta contra o Tór, recebe a Chegada em Wakanda ou assiste à Cena do martelo); as poses de
 cada um:
 [gato](docs/variantes-gato.png), [sapo](docs/variantes-sapo.png),
 [fantasminha](docs/variantes-fantasminha.png), [pinguim](docs/variantes-pinguim.png),
-[robozinho](docs/variantes-robozinho.png), [gotinha](docs/variantes-gotinha.png),
+[Bender](docs/variantes-robozinho.png), [gotinha](docs/variantes-gotinha.png),
 [Chico](docs/variantes-chico.png), [Gemini](docs/variantes-gemini.png),
 [gatinho laranja](docs/variantes-gato-laranja.png), [basquete](docs/variantes-basquete.png), [Dr. Domm](docs/variantes-domm.png), [capivara](docs/variantes-capivara.png), [Shih Tzu](docs/variantes-shih-tzu.png), [Jinbe](docs/variantes-jinbe.png).
 
@@ -226,8 +229,8 @@ Esc ou clicar fora fecha:
 - **Criar plataforma:** uma tábua sua, embaixo do mouse (veja "Sua plataforma" acima)
 - **Tamanho:** mini, pequeno, médio ou grande. Com uma skin sua, aparecem também o **−** e o **+**, que mudam só o desenho
   dela, de 10 em 10%, de 50 a 300%; cada skin guarda o seu
-- **Bichinho:** o original ou um dos 9 bichos novos; troca na hora (no meio da cesta, do raio ou
-  da luta, ele cai de onde está e recomeça com a ação do bicho novo)
+- **Bichinho:** o original ou um dos 14 bichos (11 deles em HD); troca na hora (no meio da cesta, do raio,
+  do arroto ou da luta, ele cai de onde está e recomeça com a ação do bicho novo)
 - **Skins suas, em PNG:** em **Minhas skins...**, cada subpasta com um `skin.ini` vira um bichinho
   a mais no menu. A skin muda só o desenho; as brincadeiras são as do original, e quem joga com você vê o original:
 

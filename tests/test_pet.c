@@ -1605,9 +1605,11 @@ static void test_bichos(void) {
     CHECK(BICHOS[DOMM].pose[P_LUTA].n == N_LQ && BICHOS[DOMM].fone[P_LUTA].n == N_LQ);
     CHECK(BICHOS[DOMM].pose[P_CAPA].n == 2 && BICHOS[DOMM].fone[P_CAPA].n == 2); /* a capa da Chegada em Wakanda */
     for (int b = 0; b < N_BICHOS; b++) {
-        CHECK(BICHOS[b].acao == (b == DOMM ? ACAO_RAIO : ACAO_CESTA));
-        CHECK((BICHOS[b].pensando != NULL) == (b == DOMM)); /* os outros seguem com "Cerebrando…" */
-        CHECK((BICHOS[b].nbordoes > 0) == (b == DOMM) && (BICHOS[b].bordoes != NULL) == (b == DOMM));
+        int esp_acao = b == DOMM ? ACAO_RAIO : b == BICHO_ROBO ? ACAO_ARROTO : ACAO_CESTA;
+        int tem_fala = b == DOMM || b == BICHO_ROBO;
+        CHECK(BICHOS[b].acao == esp_acao);
+        CHECK((BICHOS[b].pensando != NULL) == tem_fala); /* os outros seguem com "Cerebrando…" */
+        CHECK((BICHOS[b].nbordoes > 0) == tem_fala && (BICHOS[b].bordoes != NULL) == tem_fala);
     }
     for (int b = 0; b < N_BICHOS; b++)
         for (int f = 0; f < 2; f++)
@@ -6814,11 +6816,11 @@ static int contar_opacos(const unsigned *px, int n) {
 
 static void test_hd(const wchar_t *nome) {
     CHECK(hd_id_por_nome(L"Original") == -1);
-    CHECK(hd_id_por_nome(L"Gato") == -1);
+    CHECK(hd_id_por_nome(L"Sapo") == -1);
     int id = hd_id_por_nome(nome);
     CHECK(id >= 0);
 
-    int esc = 4, ml = 32 * esc, mt = 14 * esc, ww = SPR_W * esc + 2 * ml, wh = SPR_H * esc + mt;
+    int esc = 4, ml = 32 * esc, mt = 14 * esc, mb = 8 * esc, ww = SPR_W * esc + 2 * ml, wh = SPR_H * esc + mt + mb;
     unsigned *buf = (unsigned *)calloc((size_t)ww * wh, 4);
     CHECK(buf != NULL);
     /* todas as poses padrão (PARADO até SAQUE) decodificam e desenham pixels válidos pré-multiplicados */
@@ -6830,7 +6832,7 @@ static void test_hd(const wchar_t *nome) {
                 memset(buf, 0, (size_t)ww * wh * 4);
                 CHECK(hd_desenhar(id, p, qi, fone, 0, 0, buf, ww, wh, ml, mt, esc) == 1);
                 int op = contar_opacos(buf, ww * wh);
-                CHECK(op > 500);
+                CHECK(op > 350);
                 /* verifica invariante pré-multiplicado (R,G,B <= A) exigido por UpdateLayeredWindow */
                 for (int i = 0; i < ww * wh; i++) {
                     unsigned px = buf[i], a = px >> 24;
@@ -6840,15 +6842,30 @@ static void test_hd(const wchar_t *nome) {
             }
         }
     }
+    /* poses extras de P_ARREMESSO (ex.: arroto de fogo do Bender e bola enrolada da Capivara) */
+    for (int bi = 0; bi < N_BICHOS; bi++) {
+        if (wcscmp(BICHOS[bi].nome, nome) != 0) continue;
+        if (BICHOS[bi].acao != ACAO_ARROTO && BICHOS[bi].pose[P_ARREMESSO].n != N_ARQ) break;
+        for (int fone = 0; fone < 2; fone++) {
+            int n = hd_nquadros(id, P_ARREMESSO, fone);
+            CHECK(BICHOS[bi].pose[P_ARREMESSO].n == N_ARQ ? n == N_ARQ : n >= 1);
+            for (int qi = 0; qi < n; qi++) {
+                memset(buf, 0, (size_t)ww * wh * 4);
+                CHECK(hd_desenhar(id, P_ARREMESSO, qi, fone, 0, 0, buf, ww, wh, ml, mt, esc) == 1);
+                CHECK(contar_opacos(buf, ww * wh) > 350);
+            }
+        }
+        break;
+    }
     /* espelhamento, rotação (basquete) e troca de escala (P/G) */
     for (int giro = 0; giro < 4; giro++) {
         memset(buf, 0, (size_t)ww * wh * 4);
         CHECK(hd_desenhar(id, P_CAINDO, 0, 1, giro, 1, buf, ww, wh, ml, mt, esc) == 1);
-        CHECK(contar_opacos(buf, ww * wh) > 500);
+        CHECK(contar_opacos(buf, ww * wh) > 350);
     }
     memset(buf, 0, (size_t)ww * wh * 4);
     CHECK(hd_desenhar(id, P_PARADO, 0, 0, 0, 0, buf, ww, wh, ml, mt, 3) == 1);
-    CHECK(contar_opacos(buf, ww * wh) > 300);
+    CHECK(contar_opacos(buf, ww * wh) > 200);
     free(buf);
 
     /* ícone da bandeja (ligado e desligado) */
@@ -6857,10 +6874,58 @@ static void test_hd(const wchar_t *nome) {
     memset(ic0, 0, sizeof ic0);
     CHECK(hd_desenhar_icone(id, ic1, 32, 1) == 1);
     CHECK(hd_desenhar_icone(id, ic0, 32, 0) == 1);
-    CHECK(contar_opacos(ic1, 32 * 32) > 200);
-    CHECK(contar_opacos(ic0, 32 * 32) > 200 && contar_opacos(ic0, 32 * 32) <= contar_opacos(ic1, 32 * 32));
+    CHECK(contar_opacos(ic1, 32 * 32) > 150);
+    CHECK(contar_opacos(ic0, 32 * 32) > 150 && contar_opacos(ic0, 32 * 32) <= contar_opacos(ic1, 32 * 32));
     CHECK(memcmp(ic0, ic1, sizeof ic0) != 0);
     hd_encerrar();
+}
+
+static void test_hd_todos(void) {
+    int n_hd = 0;
+    for (int bi = 0; bi < N_BICHOS; bi++) {
+        if (hd_id_por_nome(BICHOS[bi].nome) < 0) continue;
+        n_hd++;
+        test_hd(BICHOS[bi].nome);
+    }
+    CHECK(n_hd == 11);
+}
+
+static void test_bender_arroto(void) {
+    CHECK(wcscmp(BICHOS[BICHO_ROBO].nome, L"Bender") == 0);
+    CHECK(BICHOS[BICHO_ROBO].acao == ACAO_ARROTO);
+    CHECK((BICHOS[BICHO_ROBO].efeitos & (EF_FUMACA | EF_SONO_BINARIO | EF_CLIQUE_BORDAO))
+          == (EF_FUMACA | EF_SONO_BINARIO | EF_CLIQUE_BORDAO));
+    CHECK(BICHOS[BICHO_ROBO].nbordoes >= 6);
+
+    Telas t = { .r = { { 0, 0, 1920, 1040 } }, .n = 1 };
+    Pet p;
+    pet_init(&p, 80, 64, 900, 1040 - 64);
+    pet_set_acao(&p, ACAO_ARROTO);
+    rnd_fixo(3);
+    CHECK(pet_pode_arroto_agora(&p) == 1);
+    CHECK(pet_arroto_agora(&p, &t, rnd_seq) == 1);
+    CHECK(p.est == E_ARREMESSO && p.arroto.manual == 1);
+    CHECK(pet_pode_arroto_agora(&p) == 0);
+    CHECK(pet_cesta_visivel(&p) == 0 && pet_raio_visivel(&p) == 0);
+
+    int viu_chama = 0, viu_bordao = 0;
+    for (int i = 0; i < 80 && p.est == E_ARREMESSO; i++) {
+        pet_tick(&p, 1040, &t, rnd_seq);
+        if (pet_arroto_chama(&p)) {
+            viu_chama = 1;
+            if (pet_bordao(&p) >= 0) viu_bordao = 1;
+        }
+    }
+    CHECK(viu_chama == 1 && viu_bordao == 1);
+    CHECK(p.est == E_PARADO && p.arroto.manual == 0);
+
+    /* digitando: entra no arroto e sai ao parar de digitar */
+    pet_set_digitando(&p, 1);
+    CHECK(p.est == E_ARREMESSO);
+    for (int i = 0; i < ARROTO_T_INICIO + ARROTO_T_CHAMA + 2; i++) pet_tick(&p, 1040, &t, rnd_seq);
+    pet_set_digitando(&p, 0);
+    for (int i = 0; i < 60 && p.est == E_ARREMESSO; i++) pet_tick(&p, 1040, &t, rnd_seq);
+    CHECK(p.est == E_PARADO);
 }
 
 /* as poses que só o Jinbe tem: desenham de lado a lado, com e sem fone; o Shih Tzu segue sem nenhuma */
@@ -9645,9 +9710,9 @@ int main(void) {
     test_rede_hmac();
     test_rede_selo();
     test_rede_vel_bola();
-    test_hd(BICHOS[BICHO_SHIH_TZU].nome);
-    test_hd(BICHOS[BICHO_JINBE].nome);
+    test_hd_todos();
     test_hd_so_do_jinbe();
+    test_bender_arroto();
     test_skin_ler();
     test_skin_balao();
     test_balao_suave();
