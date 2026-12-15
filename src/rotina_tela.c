@@ -47,14 +47,17 @@ static unsigned cor_rotina(char c) {
 }
 
 /* a cabeceira vai antes do bicho; o cobertor e a tigela, depois */
+static int hd_tem(int pose) { return hd_nquadros(hd_id_por_nome(BICHOS[g_bicho].nome), pose, 0) > 0; }
+
 static void rotina_atras(const Pet *p) {
-    if (!p->cama) return;
+    if (!p->cama || hd_tem(HD_CAMA)) return;
     int h = NQ(SPR_CABECEIRA), pe = g_mt + g_pet.h - NQ(SPR_COBERTOR) * g_esc;
     desenhar_sprite(SPR_CABECEIRA, CAMA_W, h, g_ml + (SPR_W - CAMA_W) / 2 * g_esc, pe - h * g_esc, g_esc, 0, cor_rotina);
 }
 
 static void rotina_na_frente(const Pet *p) {
     int pe = g_mt + g_pet.h;
+    if (p->cama ? hd_tem(HD_CAMA) : hd_tem(HD_ALMOCO)) return; /* o desenho dele já traz o móvel */
     if (p->cama)
         desenhar_sprite(SPR_COBERTOR, CAMA_W, NQ(SPR_COBERTOR), g_ml + (SPR_W - CAMA_W) / 2 * g_esc,
                         pe - NQ(SPR_COBERTOR) * g_esc, g_esc, 0, cor_rotina);

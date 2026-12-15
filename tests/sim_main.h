@@ -147,6 +147,8 @@ void sim_clima_chave(void);
 int  sim_id_aviso(int i);
 void sim_aviso(int tipo, const char *txt);
 int  sim_balao(void), sim_balao_tipo(void), sim_balao_junto(void); /* aberto; AV_*; colado no pet */
+int  sim_avisos_guardados(void); /* na fila */
+const wchar_t *sim_dica(void); /* a do ícone da bandeja */
 void sim_balao_clique(void);
 void sim_reuniao(int em_s, const char *assunto); /* a agenda do Outlook com uma só, daqui a em_s */
 void sim_lembretes(const char *txt); /* grava o lembretes.md (NULL = deixa como está) e relê já */

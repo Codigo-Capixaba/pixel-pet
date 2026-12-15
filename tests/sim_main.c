@@ -789,6 +789,7 @@ static void montar(unsigned semente, int x, int musica, int bola, int quant) {
     S.peak = musica ? 0.5f : 0.0f;
     atualizar_telas();
     g_semente = semente | 1;
+    g_fila = (Fila){ 0 };
     g_bicho = BICHO_DOMM; /* o Dr. Domm */
     g_tamanho = 4;
     g_reagir_musica = g_reagir_claude = 1;
@@ -1452,6 +1453,8 @@ void sim_aviso(int tipo, const char *txt) {
     lstrcpynA(a.texto, txt, AVISO_TXT);
     fila_por(&g_fila, &a);
 }
+int sim_avisos_guardados(void) { return g_fila.n; }
+const WCHAR *sim_dica(void) { return g_nid.szTip; }
 int sim_balao(void) {
     int i = g_balao.wnd ? idx_de(g_balao.wnd) : -1;
     return i >= 0 && S.j[i].visivel && S.j[i].px;

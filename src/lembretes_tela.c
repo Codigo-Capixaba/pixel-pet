@@ -37,6 +37,32 @@ static void lembretes_editar(void) {
     arq_editar(arq);
 }
 
+/* "Lembretes de hoje": os pendentes de hoje e os atrasados; clicar abre o arquivo */
+static void lembretes_menu(HMENU m) {
+    static char txt[LMD_ARQ_MAX];
+    static LembreteMd l[LMD_MAX];
+    WCHAR arq[MAX_PATH];
+    long long hoje = relogio() / 86400;
+    int idx[LEMB_VEZ], q = 0;
+    HMENU sub = CreatePopupMenu();
+    arq_dados(arq, L"lembretes.md");
+    if (ler_pequeno(arq, txt, sizeof txt) >= 0) q = lmd_devidos(l, lmd_ler(txt, l, LMD_MAX), hoje, 1439, NULL, 0, idx, LEMB_VEZ);
+    for (int i = 0; i < q && i < LEMB_VEZ; i++) {
+        const LembreteMd *e = &l[idx[i]];
+        char tit[LEMBRETE_TITULO * 4 + 4], rot[sizeof tit + 24];
+        WCHAR w[LEMBRETE_TITULO * 2 + 32];
+        truncar_cp(e->texto, LEMBRETE_TITULO, tit, sizeof tit);
+        if (e->dia < hoje) wsprintfA(rot, "Atrasado: %s", tit);
+        else if (e->hora < 0) wsprintfA(rot, "Hoje: %s", tit);
+        else wsprintfA(rot, "%02d:%02d: %s", e->hora / 60, e->hora % 60, tit);
+        MultiByteToWideChar(CP_UTF8, 0, rot, -1, w, NQ(w));
+        for (WCHAR *k = w; *k; k++) if (*k == L'&') *k = L'+'; /* & viraria atalho */
+        AppendMenuW(sub, MF_STRING, IDM_LEMBRETES_EDITAR, w);
+    }
+    if (q <= 0) AppendMenuW(sub, MF_STRING | MF_GRAYED, 0, L"Nada pra hoje");
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)sub, L"Lembretes de hoje");
+}
+
 static void avaliar_lembretes(long long agora) {
     static char txt[LMD_ARQ_MAX];
     static LembreteMd l[LMD_MAX];

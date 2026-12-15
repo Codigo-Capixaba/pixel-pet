@@ -76,23 +76,24 @@ typedef struct { volatile LONG ms, cx, pes, ativo, caca, alvo, toques, w, h, hit
 typedef struct { volatile LONG dono, seq, x, y, vx, vy, est, ms; } BolaViz;
 static BolaViz *g_vbola;
 static LONG g_vbola_visto;
-static Viz *g_viz;      /* 3 casas: 0 = principal, 1 e 2 = extras */
-static LONG g_viz_toques[3], g_viz_hits[3];
+#define N_VIZ (MAX_EXTRA + 1)
+static Viz *g_viz;      /* 0 = principal; o resto, os extras */
+static LONG g_viz_toques[N_VIZ], g_viz_hits[N_VIZ];
 
 static void vizinhos_iniciar(void) {
-    size_t tam = sizeof(Viz) * 3 + sizeof(BolaViz);
-    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)tam, L"Local\\pixel-pet-vizinhos2");
+    size_t tam = sizeof(Viz) * N_VIZ + sizeof(BolaViz);
+    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)tam, L"Local\\pixel-pet-vizinhos3");
     if (!h) return;
     g_viz = MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, tam);
-    if (g_viz) g_vbola = (BolaViz *)(g_viz + 3);
-    if (g_viz) for (int i = 0; i < 3; i++) { g_viz_toques[i] = g_viz[i].toques; g_viz_hits[i] = g_viz[i].hits; }
+    if (g_viz) g_vbola = (BolaViz *)(g_viz + N_VIZ);
+    if (g_viz) for (int i = 0; i < N_VIZ; i++) { g_viz_toques[i] = g_viz[i].toques; g_viz_hits[i] = g_viz[i].hits; }
 }
 
 /* vizinho vivo, no mesmo nível de chão, o mais perto; -1 se não há */
 static int vizinho_mais_perto(DWORD agora, float meu_x, LONG meu_pes) {
     int melhor = -1;
     float dmin = 1e9f;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < N_VIZ; i++) {
         const Viz *v = &g_viz[i];
         if (i == g_extra || !v->ativo || agora - (DWORD)v->ms > 3000) continue;
         LONG dy = v->pes - meu_pes;
@@ -125,7 +126,7 @@ static void bola_local_tick(void) {
     if (!g_vbola || !g_wbola || rede_alguem_presente()) return;
     DWORD agora = GetTickCount();
     LONG d = g_vbola->dono;
-    int valido = d >= 0 && d < 3 && g_viz[d].ativo && g_viz[d].bola && agora - (DWORD)g_viz[d].ms <= 3000;
+    int valido = d >= 0 && d < N_VIZ && g_viz[d].ativo && g_viz[d].bola && agora - (DWORD)g_viz[d].ms <= 3000;
     if (!valido) g_vbola->dono = d = g_extra;
     if (d == g_extra) { bola_publicar(); return; }
     if (g_vbola->seq == g_vbola_visto || (g_mouse.ativo && g_mouse.na_bola)) return;
@@ -145,7 +146,7 @@ static int raio_encontra_pet(int lado, int xi, int y) {
     if (!g_viz) return -1;
     DWORD agora = GetTickCount();
     int achado = -1, melhor = 1 << 30;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < N_VIZ; i++) {
         const Viz *v = &g_viz[i];
         if (i == g_extra || !v->ativo || agora - (DWORD)v->ms > 3000) continue;
         int esq = v->cx - v->w / 2, dir = v->cx + v->w / 2;
@@ -190,7 +191,7 @@ static void vizinhos_tick(void) {
         }
     }
     /* o raio de outro pet chegou onde estou: voo pra trás */
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < N_VIZ; i++) {
         const Viz *v = &g_viz[i];
         if (v->hits == g_viz_hits[i]) continue;
         g_viz_hits[i] = v->hits;

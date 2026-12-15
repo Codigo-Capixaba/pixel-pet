@@ -65,10 +65,11 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
 
 static HWND g_wnd, g_wbola;
 static HANDLE g_mutex;
-/* pets extras: processos filhos (--extra N, N = 1 ou 2), cada um com mutex e config-N.ini próprios */
-static int g_extra;      /* 0 = pet principal; 1..2 = este processo é um extra */
+/* pets extras: processos filhos (--extra N, N = 1 a MAX_EXTRA), cada um com mutex e config-N.ini próprios */
+#define MAX_EXTRA 2
+static int g_extra;      /* 0 = pet principal; 1..MAX_EXTRA = este processo é um extra */
 static HANDLE g_pai;     /* no extra: o principal, pra fechar junto */
-static HANDLE g_filho[3]; /* no principal: os extras em execução */
+static HANDLE g_filho[MAX_EXTRA + 1]; /* no principal: os extras em execução */
 static Pet g_pet;
 static Bola g_bola;
 static int g_usar_bola, g_usar_volei, g_usar_plat = 1, g_quadros; /* volei: a bola ligada é a de vôlei */
@@ -722,6 +723,15 @@ static void parar_rapido_se_pode(void);
 static void render(void);
 #include "rotina_tela.c" /* cama e almoço */
 
+/* o aceno trocado por uma animação que só o bicho HD tem (soco, carta, espreguiçar); 0 = o aceno mesmo */
+static int g_troca;
+
+static void trocar_aceno(int pose, int ticks) {
+    if (g_pet.est != E_ACENO || !hd_tem(pose)) return;
+    g_troca = pose;
+    g_pet.duracao = ticks;
+}
+
 static void render(void) {
     casa_passo(); /* a janela de casa acompanha o pet: chegou, saiu */
     sincronizar_plataformas();
@@ -806,11 +816,19 @@ static void render(void) {
     default:            pose = P_PARADO; break;
     }
 
-    if (p->cama) oy = -CAMA_SOBE * g_esc;
+    if (p->est != E_ACENO) g_troca = 0;
+    if (g_troca == HD_SOCO) { pose = HD_SOCO; qi = t / 2 < 6 ? t / 2 : 5; }
+    else if (g_troca == HD_CARTA) { pose = HD_CARTA; qi = t / 8 < 3 ? t / 8 : 2; }
+    else if (g_troca == HD_ESPREGUICAR) { pose = HD_ESPREGUICAR; qi = t / 8 < 4 ? t / 8 : 3; }
+    if (p->cama && hd_tem(HD_CAMA)) { pose = HD_CAMA; esp = 0; }
+    else if (p->cama) oy = -CAMA_SOBE * g_esc;
+    if (p->est == E_ALMOCO && hd_tem(HD_ALMOCO)) { pose = HD_ALMOCO; qi = g_fase_z / 3; }
+    if (p->est == E_JANELA && hd_tem(HD_COSTAS)) pose = HD_COSTAS;
     rotina_atras(p);
     int hd = hd_id_por_nome(b->nome);
     if (hd < 0 || !hd_desenhar(hd, pose, qi, usar_fone, giro, esp, g_px, g_ww, g_wh, g_ml + ox, g_mt + oy, g_esc)) {
         const Pose *ps = usar_fone ? b->fone : b->pose;
+        if (pose >= N_POSES) { pose = p->cama ? P_DORMINDO : P_PARADO; qi = 0; } /* o HD falhou */
         const char *const *q = ps[pose].q[(qi >= 0 ? qi : 0) % ps[pose].n];
         if (giro) desenhar_girado(q, giro, g_ml + ox, g_mt + oy, g_esc, esp);
         else desenhar_sprite(q, SPR_W, SPR_H, g_ml + ox, g_mt + oy, g_esc, esp, cor_pet);
@@ -843,7 +861,8 @@ static void render(void) {
     if (p->est == E_PENSANDO) {
         int s = g_esc;
         int ex = g_ml + g_pet.w / 2 - EST_T * s / 2, ey = g_mt - EST_T * s - s;
-        desenhar_sprite(SPR_ESTRELA[(t / 2) % NQ(SPR_ESTRELA)], EST_T, EST_T, ex, ey, s, 0, cor);
+        if (g_bicho == BICHO_JINBE) desenhar_sprite(SPR_BOLHAS[(t / 2) % NQ(SPR_BOLHAS)], EST_T, EST_T, ex, ey, s, 0, cor_pet);
+        else desenhar_sprite(SPR_ESTRELA[(t / 2) % NQ(SPR_ESTRELA)], EST_T, EST_T, ex, ey, s, 0, cor);
         desenhar_balao(g_aviso_txt ? g_aviso_txt : b->pensando ? b->pensando : L"Cerebrando\x2026",
                        g_ml + g_pet.w - g_esc * 3, ey + EST_T * s / 2, 0);
     }
@@ -1459,7 +1478,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 render_bola();
             } else {
                 if (arrastou) pet_soltar_arrasto(&g_pet, &g_telas, vx, vy, rnd); /* o Domm paira; os outros caem */
-                else if (m == WM_LBUTTONUP) { g_dormiu_manual = 0; pet_clique(&g_pet, rnd); }
+                else if (m == WM_LBUTTONUP) { g_dormiu_manual = 0;
+                    pet_clique(&g_pet, rnd);
+                    g_troca = 0;
+                    if (hd_tem(HD_SOCO) && (rnd() & 1)) trocar_aceno(HD_SOCO, 14);
+                }
                 render();
             }
             ligar_rapido();
@@ -1475,6 +1498,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_BANDEJA:
         if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_LBUTTONUP) abrir_menu();
+        else if (LOWORD(l) == NIN_BALLOONUSERCLICK && !g_ligado) ligar(); /* clicou na notificação de um aviso guardado */
         return 0;
     case WM_DPICHANGED:
         if (h != g_wnd) return 0; /* bola e plataformas seguem a escala do pet */
@@ -1644,7 +1668,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
 
     if (strncmp(cmd, "--extra ", 8) == 0) {
         g_extra = cmd[8] - '0';
-        if (g_extra < 1 || g_extra > 2) return 0;
+        if (g_extra < 1 || g_extra > MAX_EXTRA) return 0;
         const char *pai = strstr(cmd, "--pai ");
         if (pai) g_pai = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)atol(pai + 6));
     }
@@ -1715,6 +1739,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     g_pet.chao_em = chao_em; /* a cesta só aparece onde o chão continua embaixo dela */
     pet_set_acao(&g_pet, BICHOS[g_bicho].acao);
     pet_set_subida(&g_pet, BICHOS[g_bicho].subida);
+    g_pet.ritmo = BICHOS[g_bicho].ritmo;
     aplicar_acoes();
     criar_superficie();
     if (g_ligado) {
@@ -1729,6 +1754,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     seguir_tema_do_windows();
     if (!g_extra) adicionar_bandeja();
     if (g_ligado) acordar_tudo();
+    else avisos_configurar(); /* desligado, os avisos ainda se guardam */
     if (!g_extra) atualizacao_iniciar();
 
     /* hooks do pet e registro de sessões do Claude Code: qualquer mudança reavalia o sinal */
@@ -1741,7 +1767,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
         if (v != INVALID_HANDLE_VALUE) vigias[n++] = v;
     }
     vizinhos_iniciar();
-    if (!g_extra) for (int e = 1; e <= 2; e++) if (extra_marcado(e)) extra_abrir(e);
+    if (!g_extra) for (int e = 1; e <= MAX_EXTRA; e++) if (extra_marcado(e)) extra_abrir(e);
     MSG msg;
     for (;;) {
         /* acorda pelo menos 1x por segundo, com mensagem ou sem: a rede de segurança da luta roda mesmo
@@ -1756,7 +1782,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
             if (msg.message == WM_QUIT) {
                 for (int i = 0; i < n; i++) FindCloseChangeNotification(vigias[i]);
                 if (g_mutex) ReleaseMutex(g_mutex);
-                if (!g_extra) { extra_parar(1); extra_parar(2); }
+                if (!g_extra) for (int e = 1; e <= MAX_EXTRA; e++) extra_parar(e);
                 hd_encerrar();
                 return 0;
             }

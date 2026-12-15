@@ -1392,10 +1392,9 @@ void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
         if (!p->arr.sem_lugar) { comecar_arremesso(p); return; }
         p->arr.sem_lugar = 0; /* não coube: segue a vida (andando acha lugar) e tenta na próxima */
     }
-    unsigned r = rnd() % 10;
-    if (r == 8) { mudar(p, E_SENTADO, 0); return; }
-    if (r == 9) { mudar(p, E_PARADO, 0); return; }
-    /* 80% ativo: pesos bola 2, andar 2, plataformas 1, dançar 1, só entre as ligadas e possíveis */
+    unsigned r = rnd() % 10, ativo = (unsigned)(p->ritmo > 0 ? p->ritmo : RITMO_PADRAO);
+    if (r >= ativo) { mudar(p, (r - ativo) & 1 ? E_PARADO : E_SENTADO, 0); return; }
+    /* ativo: pesos bola 2, andar 2, plataformas 1, dançar 1, só entre as ligadas e possíveis */
     enum { BOLA, ANDAR, PLAT, DANCAR, VISITA, N_ACOES };
     unsigned peso[N_ACOES] = {
         [VISITA] = p->amigo && p->andar ? 2 : 0,

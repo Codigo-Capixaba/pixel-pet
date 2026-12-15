@@ -72,6 +72,70 @@
       "arquivo": "levantando_0.png"
     },
     {
+      "id": "almoco_0",
+      "arquivo": "almoco_0.png"
+    },
+    {
+      "id": "almoco_1",
+      "arquivo": "almoco_1.png"
+    },
+    {
+      "id": "almoco_2",
+      "arquivo": "almoco_2.png"
+    },
+    {
+      "id": "almoco_3",
+      "arquivo": "almoco_3.png"
+    },
+    {
+      "id": "carta_0",
+      "arquivo": "carta_0.png"
+    },
+    {
+      "id": "carta_1",
+      "arquivo": "carta_1.png"
+    },
+    {
+      "id": "carta_2",
+      "arquivo": "carta_2.png"
+    },
+    {
+      "id": "soco_0",
+      "arquivo": "soco_0.png"
+    },
+    {
+      "id": "soco_1",
+      "arquivo": "soco_1.png"
+    },
+    {
+      "id": "soco_2",
+      "arquivo": "soco_2.png"
+    },
+    {
+      "id": "soco_3",
+      "arquivo": "soco_3.png"
+    },
+    {
+      "id": "soco_4",
+      "arquivo": "soco_4.png"
+    },
+    {
+      "id": "espreguicar_0",
+      "arquivo": "espreguicar_0.png"
+    },
+    {
+      "id": "espreguicar_1",
+      "arquivo": "espreguicar_1.png"
+    },
+    {
+      "id": "espreguicar_2",
+      "arquivo": "espreguicar_2.png"
+    },
+    {
+      "id": "espreguicar_3",
+      "arquivo": "espreguicar_3.png"
+    },
+    {
       "id": "trabalhando_0",
       "arquivo": "trabalhando_0.png"
     },
@@ -98,6 +162,14 @@
     {
       "id": "ouvindo_1",
       "arquivo": "ouvindo_1.png"
+    },
+    {
+      "id": "cama_0",
+      "arquivo": "cama_0.png"
+    },
+    {
+      "id": "costas_0",
+      "arquivo": "costas_0.png"
     },
     {
       "id": "parado_fone_0",
@@ -168,6 +240,66 @@
       "arquivo": "levantando_fone_0.png"
     },
     {
+      "id": "almoco_fone_0",
+      "arquivo": "almoco_fone_0.png"
+    },
+    {
+      "id": "almoco_fone_1",
+      "arquivo": "almoco_fone_1.png"
+    },
+    {
+      "id": "almoco_fone_2",
+      "arquivo": "almoco_fone_2.png"
+    },
+    {
+      "id": "almoco_fone_3",
+      "arquivo": "almoco_fone_3.png"
+    },
+    {
+      "id": "carta_fone_0",
+      "arquivo": "carta_fone_0.png"
+    },
+    {
+      "id": "carta_fone_1",
+      "arquivo": "carta_fone_1.png"
+    },
+    {
+      "id": "carta_fone_2",
+      "arquivo": "carta_fone_2.png"
+    },
+    {
+      "id": "soco_fone_0",
+      "arquivo": "soco_fone_0.png"
+    },
+    {
+      "id": "soco_fone_1",
+      "arquivo": "soco_fone_1.png"
+    },
+    {
+      "id": "soco_fone_2",
+      "arquivo": "soco_fone_2.png"
+    },
+    {
+      "id": "soco_fone_3",
+      "arquivo": "soco_fone_3.png"
+    },
+    {
+      "id": "soco_fone_4",
+      "arquivo": "soco_fone_4.png"
+    },
+    {
+      "id": "espreguicar_fone_0",
+      "arquivo": "espreguicar_fone_0.png"
+    },
+    {
+      "id": "espreguicar_fone_1",
+      "arquivo": "espreguicar_fone_1.png"
+    },
+    {
+      "id": "espreguicar_fone_2",
+      "arquivo": "espreguicar_fone_2.png"
+    },
+    {
       "id": "trabalhando_fone_0",
       "arquivo": "trabalhando_fone_0.png"
     },
@@ -235,6 +367,31 @@
       "chutando_0",
       "pouso_0"
     ],
+    "ALMOCO": [
+      "almoco_0",
+      "almoco_1",
+      "almoco_2",
+      "almoco_3"
+    ],
+    "CARTA": [
+      "carta_0",
+      "carta_1",
+      "carta_2"
+    ],
+    "SOCO": [
+      "soco_0",
+      "soco_1",
+      "soco_2",
+      "soco_3",
+      "soco_4",
+      "soco_0"
+    ],
+    "ESPREGUICAR": [
+      "espreguicar_0",
+      "espreguicar_1",
+      "espreguicar_2",
+      "espreguicar_3"
+    ],
     "TRABALHANDO": [
       "trabalhando_0",
       "trabalhando_1",
@@ -247,6 +404,12 @@
     "OUVINDO": [
       "ouvindo_0",
       "ouvindo_1"
+    ],
+    "CAMA": [
+      "cama_0"
+    ],
+    "COSTAS": [
+      "costas_0"
     ]
   },
   "fone": {
@@ -303,6 +466,31 @@
       "chutando_fone_0",
       "pouso_fone_0"
     ],
+    "ALMOCO": [
+      "almoco_fone_0",
+      "almoco_fone_1",
+      "almoco_fone_2",
+      "almoco_fone_3"
+    ],
+    "CARTA": [
+      "carta_fone_0",
+      "carta_fone_1",
+      "carta_fone_2"
+    ],
+    "SOCO": [
+      "soco_fone_0",
+      "soco_fone_1",
+      "soco_fone_2",
+      "soco_fone_3",
+      "soco_fone_4",
+      "soco_fone_0"
+    ],
+    "ESPREGUICAR": [
+      "espreguicar_fone_0",
+      "espreguicar_fone_1",
+      "espreguicar_fone_2",
+      "ouvindo_0"
+    ],
     "TRABALHANDO": [
       "trabalhando_fone_0",
       "trabalhando_fone_1",
@@ -315,6 +503,12 @@
     "OUVINDO": [
       "ouvindo_0",
       "ouvindo_1"
+    ],
+    "CAMA": [
+      "cama_0"
+    ],
+    "COSTAS": [
+      "costas_0"
     ]
   }
 }

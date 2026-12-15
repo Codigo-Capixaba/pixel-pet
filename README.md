@@ -13,7 +13,8 @@ As folhas saem de `python tools/gerar_variantes.py` (precisa de Pillow), lendo `
 Além do original, dá pra trocar o bicho pelo menu **Bichinho**: gato, sapo, fantasminha, pinguim,
 robozinho, gotinha, o Chico (cachorro salsicha), o Gemini (estrelinha), o gatinho laranja (malhado),
 a bola de basquete (de gorro de Natal), a capivara, o **Shih Tzu** (em alta definição, com ilustração
-2D pintada), o **Jinbe** (também em alta definição, homem-peixe de quimono) e o
+2D pintada), o **Jinbe** (também em alta definição, homem-peixe de quimono, com cama, marmita, carta,
+soco e espreguiçada só dele) e o
 **Dr. Domm**, um vilão caricato de máscara de metal, capuz e capa verde, que fala de si mesmo na
 terceira pessoa. Todos fazem as mesmas coisas (o Dr. Domm voa parede acima em vez de escalar, voa
 em vez de subir a escada de tábuas, enquanto você digita dispara o Raio Domm no lugar da cesta e,
@@ -203,6 +204,8 @@ esquerdo abre o mesmo menu):
   com o Dr. Domm, o **Lutar agora**, a **Chegada em Wakanda** e a **Cena do martelo** cinza).
   Ligar traz ele de volta caindo de onde estava (ou no meio da tela do mouse, se abriu desligado),
   com as suas tábuas, e tudo volta a funcionar. Fica salvo: se fechar desligado, abre desligado.
+  Com **Avisos** ligados, desligado ele guarda o que chegar: a dica do ícone conta quantos ("Pixel Pet (desligado): 2 avisos
+  guardados"), reunião e lembrete também viram uma notificação do Windows, sem som, e clicar nela liga o pet
 - **Lutar agora** (só com o Dr. Domm): o único jeito de ver a luta com o Tór. Começa na hora, sem
   digitar, com **Disparar raio enquanto digito** marcado ou não, e não para quando você começa ou
   para de digitar. Voando, ele desce e luta ao pousar; dormindo, acorda e luta; sem espaço pra cena,
@@ -255,6 +258,8 @@ esquerdo abre o mesmo menu):
     - [ ] 2026-12-31 10:00 — ligar pro dentista
     - [ ] 2026-12-31 — renovar o seguro
     ```
+
+    **Lembretes de hoje**, no mesmo menu, lista os do dia e os atrasados; clicar num deles abre o arquivo
   - **Versículos do dia:** até 10 por dia, entre 8h e 18h, com pelo menos 30 min entre um e outro e sem repetir até
     acabar a lista. Já vêm com o pet, da Bíblia Livre: a cada 10, 5 saem dos mais conhecidos, 4 de Salmos, Provérbios,
     evangelhos e cartas, e 1 de qualquer livro. Genealogia, guerra e frase que não se entende sozinha ficam fora.

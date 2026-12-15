@@ -10,7 +10,7 @@ const COSTAS = [
 ];
 
 export default {
-  id: 'JINBE', nome: 'Jinbe', olhos: [6], olho: 'K', pes: 15,
+  id: 'JINBE', nome: 'Jinbe', olhos: [6], olho: 'K', pes: 15, ritmo: 5,
   manual: { ESCALANDO: { quadros: escalada(COSTAS, 1, 16) } },
   cores: {
     D: 0x141418, S: 0xA4A4AC, Y: 0xF5B82E, B: 0x41C4FF, b: 0x0E9BE8, C: 0xFFEBB0, W: 0xFFFFFF, K: 0x141419,

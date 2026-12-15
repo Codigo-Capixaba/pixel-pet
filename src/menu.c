@@ -41,6 +41,12 @@ static HICON criar_icone(void) {
     return ic;
 }
 
+static void dica_da_bandeja(void) {
+    if (g_ligado) lstrcpyW(g_nid.szTip, L"Pixel Pet");
+    else if (!g_fila.n) lstrcpyW(g_nid.szTip, L"Pixel Pet (desligado)");
+    else wsprintfW(g_nid.szTip, g_fila.n > 1 ? L"Pixel Pet (desligado): %d avisos guardados" : L"Pixel Pet (desligado): %d aviso guardado", g_fila.n);
+}
+
 static void adicionar_bandeja(void) {
     g_nid.cbSize = sizeof g_nid;
     g_nid.hWnd = g_wnd;
@@ -48,14 +54,14 @@ static void adicionar_bandeja(void) {
     g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     g_nid.uCallbackMessage = WM_BANDEJA;
     if (!g_nid.hIcon) g_nid.hIcon = criar_icone();
-    lstrcpyW(g_nid.szTip, g_ligado ? L"Pixel Pet" : L"Pixel Pet (desligado)");
+    dica_da_bandeja();
     Shell_NotifyIconW(NIM_ADD, &g_nid);
 }
 
 static void atualizar_icone(void) {
     HICON antigo = g_nid.hIcon;
     g_nid.hIcon = criar_icone();
-    lstrcpyW(g_nid.szTip, g_ligado ? L"Pixel Pet" : L"Pixel Pet (desligado)");
+    dica_da_bandeja();
     Shell_NotifyIconW(NIM_MODIFY, &g_nid);
     if (antigo) DestroyIcon(antigo);
 }
@@ -65,6 +71,7 @@ static void trocar_bicho(int i) {
     g_pet.cabeca_dx = (float)(BICHOS[g_bicho].cabeca * g_esc); /* onde a mão e a bola ficam no saque */
     salvar_config();
     pet_set_acao(&g_pet, BICHOS[i].acao); /* no meio da cesta (ou do raio) de outro bicho, recomeça */
+    g_pet.ritmo = BICHOS[i].ritmo;
     pet_set_subida(&g_pet, BICHOS[i].subida); /* quem voa larga as tábuas; quem não voa, no ar, cai */
     atualizar_icone();
     render();
@@ -123,7 +130,7 @@ static void chamar_aqui(void) {
     POINT c;
     GetCursorPos(&c);
     Ret m = tela_do_ponto(c);
-    g_pet.x = (float)((m.l + m.r - g_pet.w) / 2 + (g_extra ? (g_extra * 2 - 3) * g_pet.w : 0));
+    g_pet.x = (float)((m.l + m.r - g_pet.w) / 2 + (g_extra + 1) / 2 * (g_extra & 1 ? -1 : 1) * g_pet.w);
     g_pet.y = (float)m.t;
     g_dormiu_manual = 0;
     pet_soltar(&g_pet, &g_telas, 0, 0);
@@ -287,7 +294,7 @@ static void desligar(void) {
     KillTimer(g_wnd, ID_LENTO);
     KillTimer(g_wnd, ID_CASA);
     KillTimer(g_wnd, ID_ROTINA);
-    avisos_desligar();
+    balao_guardar();
     KillTimer(g_wnd, ID_CLIMA);
     g_rapido = 0;
     g_cacos = (Cacos){ 0 };
@@ -402,7 +409,7 @@ static void extra_definir(int s, int v) {
 
 /* um extra fechado pelo menu dele (Remover este pet) fica desligado também aqui */
 static void extra_sincronizar(void) {
-    for (int s = 1; s <= 2; s++)
+    for (int s = 1; s <= MAX_EXTRA; s++)
         if (extra_marcado(s) && !extra_vivo(s)) { extra_parar(s); extra_marcar(s, 0); }
 }
 
@@ -475,13 +482,14 @@ static void abrir_menu(void) {
         HMENU av = CreatePopupMenu();
         for (int i = 0; i < N_AO; i++) AppendMenuW(av, MF_STRING | (g_ao[i] ? MF_CHECKED : 0), IDM_AVISO0 + i, AVISOS_OPC[i].rotulo);
         AppendMenuW(av, MF_SEPARATOR, 0, NULL);
+        if (g_ao[AO_LEMBRETES]) lembretes_menu(av);
         AppendMenuW(av, MF_STRING, IDM_LEMBRETES_EDITAR, L"Editar meus lembretes...");
         if (g_ao[AO_VERSICULOS]) AppendMenuW(av, MF_STRING, IDM_VERSICULO_AGORA, L"Vers\x00ed" L"culo de agora");
         AppendMenuW(av, MF_STRING, IDM_VERSICULOS_EDITAR, L"Usar os meus vers\x00ed" L"culos...");
         AppendMenuW(av, MF_STRING | MF_GRAYED, 0, L"Vers\x00ed" L"culos: B\x00ed" L"blia Livre, CC BY 3.0 BR"); /* crédito que a licença pede */
         AppendMenuW(m, MF_POPUP, (UINT_PTR)av, L"Avisos");
         HMENU extras = CreatePopupMenu();
-        for (int s = 1; s <= 2; s++) {
+        for (int s = 1; s <= MAX_EXTRA; s++) {
             HMENU sub = CreatePopupMenu();
             WCHAR ini[MAX_PATH], rot[64];
             ini_extra(s, ini);
@@ -638,7 +646,7 @@ fim:
             if (g_cams[id - IDM_CAM0].wnd) cam_fechar(id - IDM_CAM0);
             else cam_abrir(id - IDM_CAM0);
         } else if (id >= IDM_AVISO0 && id < IDM_AVISO0 + N_AO) avisos_alternar(id - IDM_AVISO0);
-        else if (id >= IDM_EXTRA0 && id < IDM_EXTRA0 + 64) extra_definir((id - IDM_EXTRA0) / 32 + 1, (id - IDM_EXTRA0) % 32);
+        else if (id >= IDM_EXTRA0 && id < IDM_EXTRA0 + 32 * MAX_EXTRA) extra_definir((id - IDM_EXTRA0) / 32 + 1, (id - IDM_EXTRA0) % 32);
         break;
     }
 }

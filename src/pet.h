@@ -474,6 +474,7 @@ typedef struct {
     int desligado;             /* Desligar na bandeja: escondido, ignora digitação, Claude e música */
     int acao;                  /* ACAO_*: do bicho escolhido (o main passa com pet_set_acao) */
     int luta_pedida;           /* CENA_*: cena pedida no menu no ar (voo, queda, pulo); começa ao pousar */
+    int ritmo;                 /* de cada 10 decisões, quantas são fazer alguma coisa; 0 = RITMO_PADRAO */
     int subida;                /* SUBIDA_*: do bicho escolhido (o main passa com pet_set_subida) */
     Voo voo;
     Arremesso arr;
@@ -506,6 +507,7 @@ typedef struct { int com_som, silencio, ativo; } DetectorMusica;
 #define QUIQUE      0.6f  /* fração do vx que sobra ao bater na borda */
 #define ATRITO_AR   0.99f
 #define VEL_ESCALAR 4.0f
+#define RITMO_PADRAO   8
 #define CHANCE_ESCALAR 80  /* % de vezes que encara a parede em vez de virar */
 #define EMPURRAO_PAREDE 4.0f
 #define VEL_CORRER  5.0f

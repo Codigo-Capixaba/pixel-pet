@@ -6860,6 +6860,45 @@ static void test_hd(const wchar_t *nome) {
     hd_encerrar();
 }
 
+/* as poses que só o Jinbe tem: desenham de lado a lado, com e sem fone; o Shih Tzu segue sem nenhuma */
+static void test_hd_so_do_jinbe(void) {
+    int id = hd_id_por_nome(L"Jinbe"), shih = hd_id_por_nome(L"Shih Tzu"), esc = 4, ml = 32 * esc, mt = 14 * esc;
+    static const int N[] = { [HD_CAMA - HD_CAMA] = 1, [HD_ALMOCO - HD_CAMA] = 4, [HD_CARTA - HD_CAMA] = 3,
+                             [HD_SOCO - HD_CAMA] = 6, [HD_ESPREGUICAR - HD_CAMA] = 4, [HD_COSTAS - HD_CAMA] = 1 };
+    int ww = SPR_W * esc + 2 * ml, wh = SPR_H * esc + mt;
+    unsigned *buf = calloc((size_t)ww * wh, 4);
+    CHECK(buf != NULL);
+    for (int p = HD_CAMA; buf && p < HD_N_TODAS; p++) {
+        CHECK(hd_nquadros(shih, p, 0) == 0);
+        for (int f = 0; f < 2; f++) {
+            CHECK(hd_nquadros(id, p, f) == N[p - HD_CAMA]);
+            for (int q = 0; q < N[p - HD_CAMA]; q++) {
+                memset(buf, 0, (size_t)ww * wh * 4);
+                CHECK(hd_desenhar(id, p, q, f, 0, q & 1, buf, ww, wh, ml, mt, esc) == 1);
+                CHECK(contar_opacos(buf, ww * wh) > 500);
+            }
+        }
+    }
+    CHECK(hd_nquadros(id, HD_N_TODAS, 0) == 0);
+    free(buf);
+    hd_encerrar();
+}
+
+/* ritmo: de cada 10 decisões, quantas são de agir; o resto senta ou fica parado */
+static void test_ritmo(void) {
+    int agiu[2] = { 0 };
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < 4000; i++) {
+            Pet p = novo(900, 300);
+            p.est = E_PARADO;
+            p.ritmo = k ? 5 : 0;
+            pet_decidir(&p, &UMA, rnd_lcg);
+            agiu[k] += p.est != E_PARADO && p.est != E_SENTADO;
+        }
+    CHECK(agiu[0] > 3000 && agiu[0] < 3400);
+    CHECK(agiu[1] > 1800 && agiu[1] < 2200);
+}
+
 static char *ler_fixture(const char *nome) {
     char cam[256];
     snprintf(cam, sizeof cam, "tests/fixtures/%s", nome);
@@ -8557,6 +8596,26 @@ static void test_lmd_devidos(void) {
     CHECK(!strcmp(b, "Lembrete de 08/12: b"));
 }
 
+/* Desligar com balão aberto guarda o aviso, a dica do ícone conta, e ligar mostra de novo */
+static void test_avisos_guardados_sim(void) {
+    sim_montar(4242, 900, 0, 0);
+    sim_rodar(2000);
+    sim_mexeu();
+    sim_menu(sim_id_aviso(5));
+    sim_lembretes("- [ ] 2020-01-02 10:00 x\n");
+    for (int i = 0; i < 100 && !sim_balao(); i++) { sim_mexeu(); sim_rodar(500); }
+    CHECK(sim_balao() == 1 && sim_avisos_guardados() == 0);
+    sim_menu(sim_id_ligar());
+    CHECK(sim_balao() == 0 && sim_avisos_guardados() == 1);
+    sim_rodar(5000);
+    CHECK(sim_balao() == 0 && wcsstr(sim_dica(), L"1 aviso guardado") != NULL);
+    sim_menu(sim_id_ligar());
+    for (int i = 0; i < 100 && !sim_balao(); i++) { sim_mexeu(); sim_rodar(500); }
+    CHECK(sim_balao() == 1 && sim_balao_tipo() == AV_LEMBRETE);
+    CHECK(wcscmp(sim_dica(), L"Pixel Pet") == 0);
+    sim_menu(sim_id_aviso(5));
+}
+
 static void test_lembretes_sim(void) {
     sim_montar(4242, 900, 0, 0);
     sim_rodar(2000);
@@ -9246,6 +9305,8 @@ int main(void) {
     test_rede_vel_bola();
     test_hd(BICHOS[BICHO_SHIH_TZU].nome);
     test_hd(BICHOS[BICHO_JINBE].nome);
+    test_hd_so_do_jinbe();
+    test_ritmo();
     test_posicao_balao();
     test_cam_url();
     test_cam_janela();
@@ -9305,6 +9366,7 @@ int main(void) {
     test_rotina_espera();
     test_casa_sim();
     test_lembretes_sim();
+    test_avisos_guardados_sim();
     test_outlook_sim();
     test_tamanho_mini_sim();
     printf("%d/%d checks ok\n", total - falhas, total);

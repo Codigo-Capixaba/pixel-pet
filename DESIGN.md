@@ -111,7 +111,8 @@ leve possível em RAM e CPU**.
   dormindo, notebook, dancinha) ou sobrepõem fones finos (frente, perfil 3/4, costas) na âncora de
   cada quadro. O `Bicho` também continua com o desenho 20×16 em `tools/bichos/shih-tzu.mjs` como
   fallback seguro. O Jinbe é pixel art de 52×61 células, desenhada por `tools/gerar_jinbe.py` (grava os PNGs
-  e o `manifest.json`), e tem os quadros de fone inteiros, sem sobreposição. Funciona no pet principal, nos extras/remotos e no ícone da bandeja.
+  e o `manifest.json`), e tem os quadros de fone inteiros, sem sobreposição. Ele traz poses que os outros não têm (`HD_CAMA` a
+  `HD_COSTAS`, depois das `N_POSES`); bicho sem elas usa as comuns, com a cama e a tigela de sprite. Funciona no pet principal, nos extras/remotos e no ícone da bandeja.
 - **Dr. Domm:** vilão caricato (paródia genérica de vilão de quadrinho, sem nome, logo ou arte de
   terceiros): máscara de metal com rebites e grade na boca, olhos nas fendas, capuz e capa verdes,
   manoplas de metal e cinto. Letras próprias na paleta (`M H h b B E e Q q`, fora das globais).

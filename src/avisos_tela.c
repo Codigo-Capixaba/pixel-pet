@@ -17,6 +17,7 @@ static const struct { const WCHAR *chave, *rotulo; } AVISOS_OPC[N_AO] = {
 static int g_ao[N_AO]; /* [avisos] no config.ini; tudo desligado de fábrica */
 
 static Fila g_fila;
+static void dica_da_bandeja(void);
 static struct {
     HWND wnd; /* NULL = sem balão */
     HDC dc;
@@ -140,18 +141,53 @@ static void avisos_mostrar(const Aviso *a) {
     avisos_mostrou(a);
 }
 
+/* desligado: o que espera na fila aparece na dica do ícone, e o urgente também como notificação do Windows */
+static void avisos_guardados(void) {
+    static unsigned vistos[FILA_MAX];
+    static int nv, tinha;
+    int novo = -1;
+    for (int i = 0; i < g_fila.n && novo < 0; i++) {
+        const Aviso *a = &g_fila.a[i];
+        if (a->tipo > AV_LEMBRETE) continue;
+        unsigned h = hash_texto(a->texto, lstrlenA(a->texto)) ^ (unsigned)a->ref;
+        int ja = 0;
+        for (int k = 0; k < FILA_MAX; k++) ja |= vistos[k] == h;
+        if (ja) continue;
+        vistos[nv++ % FILA_MAX] = h;
+        novo = i;
+    }
+    if (novo < 0 && tinha == g_fila.n) return;
+    tinha = g_fila.n;
+    dica_da_bandeja();
+    if (novo >= 0) {
+        static WCHAR txt[AVISO_TXT];
+        MultiByteToWideChar(CP_UTF8, 0, g_fila.a[novo].texto, -1, txt, NQ(txt));
+        lstrcpynW(g_nid.szInfo, txt, NQ(g_nid.szInfo));
+        lstrcpyW(g_nid.szInfoTitle, L"Pixel Pet");
+        g_nid.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
+        g_nid.uFlags |= NIF_INFO;
+    }
+    Shell_NotifyIconW(NIM_MODIFY, &g_nid);
+    g_nid.uFlags &= ~(UINT)NIF_INFO; /* senão a próxima troca de ícone repete a notificação */
+}
+
 /* o próximo aviso que pode aparecer; reunião começando tira do balão um menos importante, que volta pra fila */
 static void avisos_despachar(void) {
-    if (!g_ligado || g_extra) return;
+    if (g_extra) return;
     long long agora = relogio();
     fila_expirar(&g_fila, agora);
+    if (!g_ligado) { avisos_guardados(); return; }
     CtxAviso c = avisos_contexto();
     int i = fila_proximo(&g_fila, &c);
     if (i < 0 || (g_balao.wnd && !aviso_preempta(g_fila.a[i].tipo, g_balao.a.tipo))) return;
     Aviso novo;
     fila_tirar(&g_fila, i, &novo);
     avisos_mostrar(&novo);
-    if (pet_avisar(&g_pet, novo.tipo == AV_FIM)) { render(); ligar_rapido(); }
+    if (pet_avisar(&g_pet, novo.tipo == AV_FIM)) {
+        g_troca = 0;
+        if (novo.tipo == AV_PAUSA) trocar_aceno(HD_ESPREGUICAR, 34);
+        else if (novo.tipo != AV_FIM) trocar_aceno(HD_CARTA, 34);
+        render(); ligar_rapido(); }
 }
 
 static LRESULT CALLBACK balao_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -257,7 +293,7 @@ static void avaliar_recados(long long agora) {
 static void avisos_configurar(void) {
     int algum = 0;
     for (int i = 0; i < N_AO; i++) algum |= g_ao[i];
-    if (algum && g_ligado && !g_extra) SetTimer(g_wnd, ID_AVISOS, AVISOS_TICK_MS, NULL);
+    if (algum && !g_extra) SetTimer(g_wnd, ID_AVISOS, AVISOS_TICK_MS, NULL);
     else KillTimer(g_wnd, ID_AVISOS);
 }
 
@@ -265,8 +301,10 @@ static void avisos_ler_config(void) {
     for (int i = 0; i < N_AO; i++) g_ao[i] = GetPrivateProfileIntW(L"avisos", AVISOS_OPC[i].chave, 0, g_ini) != 0;
 }
 
-static void avisos_desligar(void) {
-    KillTimer(g_wnd, ID_AVISOS);
+/* desligar: o que estava no balão e ainda vale espera na fila */
+static void balao_guardar(void) {
+    if (!g_balao.wnd) return;
+    fila_por(&g_fila, &g_balao.a);
     balao_fechar();
 }
 

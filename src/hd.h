@@ -14,6 +14,8 @@
 #define HD_SPR_H 16
 #define HD_N_POSES 20
 #define HD_P_PARADO 0
+/* poses que só bicho HD pode ter, depois das de bichos.h; sem elas, a rotina e os avisos usam as de sempre */
+enum { HD_CAMA = HD_N_POSES, HD_ALMOCO, HD_CARTA, HD_SOCO, HD_ESPREGUICAR, HD_COSTAS, HD_N_TODAS };
 
 /* Índice do bicho HD pelo nome (mesmo Bicho.nome de bichos.h), ou -1 se o bicho é pixel art. */
 int  hd_id_por_nome(const wchar_t *nome);

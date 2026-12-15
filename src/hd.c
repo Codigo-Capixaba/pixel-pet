@@ -242,7 +242,7 @@ typedef struct {
     int nquadros;
     const HdPng *fones;
     int nfones;
-    HdPose pose[HD_N_POSES], fone[HD_N_POSES];
+    HdPose pose[HD_N_TODAS], fone[HD_N_TODAS];
 } HdBicho;
 
 #include "shih_tzu_hd.h"
@@ -343,14 +343,14 @@ int hd_id_por_nome(const wchar_t *nome) {
 }
 
 int hd_nquadros(int id, int pose, int fone) {
-    if (id < 0 || id >= N_HD_BICHOS || pose < 0 || pose >= HD_N_POSES) return 0;
+    if (id < 0 || id >= N_HD_BICHOS || pose < 0 || pose >= HD_N_TODAS) return 0;
     const HdPose *p = fone ? &HD_BICHOS[id].fone[pose] : &HD_BICHOS[id].pose[pose];
     return p->n;
 }
 
 int hd_desenhar(int id, int pose, int idx, int fone, int giro, int espelhar,
                 unsigned *dst, int dw, int dh, int x0, int y0, int esc) {
-    if (id < 0 || id >= N_HD_BICHOS || pose < 0 || pose >= HD_N_POSES || !dst || esc < 1) return 0;
+    if (id < 0 || id >= N_HD_BICHOS || pose < 0 || pose >= HD_N_TODAS || !dst || esc < 1) return 0;
     const HdPose *p = fone ? &HD_BICHOS[id].fone[pose] : &HD_BICHOS[id].pose[pose];
     if (p->n <= 0) return 0;
     int qi = p->idx[(idx >= 0 ? idx : 0) % p->n];
