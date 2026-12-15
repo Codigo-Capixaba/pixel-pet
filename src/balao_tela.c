@@ -13,6 +13,7 @@ DO_PET struct {
     WCHAR arq[MAX_PATH + 72]; /* a fonte da pasta da skin, carregada só pra este processo */
     int troca;                /* sobe a cada troca de skin: o balão aberto se redesenha */
     unsigned *px;             /* o último "pensando", que se repete a cada quadro */
+    UINT px_dpi;
     int w, h, m, esc;
     WCHAR txt[128];
 } g_suave;
@@ -43,7 +44,9 @@ static HFONT suave_fonte(const BalaoEstilo *e, UINT dpi) {
     if (g_suave.fonte && g_suave.dpi == dpi) return g_suave.fonte;
     if (g_suave.fonte) DeleteObject(g_suave.fonte);
     if (e->fonte_arquivo[0] && !g_suave.arq[0]) {
-        swprintf(g_suave.arq, NQ(g_suave.arq), L"%ls\\%hs", skin_pasta(g_skin), e->fonte_arquivo);
+        WCHAR nome[NQ(e->fonte_arquivo)] = L"";
+        MultiByteToWideChar(CP_UTF8, 0, e->fonte_arquivo, -1, nome, NQ(nome));
+        swprintf(g_suave.arq, NQ(g_suave.arq), L"%ls\\%ls", skin_pasta(g_skin), nome);
         if (!AddFontResourceExW(g_suave.arq, FR_PRIVATE, 0)) g_suave.arq[0] = 0;
     }
     const WCHAR *familia = e->fonte[0] ? e->fonte : L"Segoe UI";
@@ -108,7 +111,7 @@ static int desenhar_balao_suave(const WCHAR *txt, int x, int y_base, int centrad
     const BalaoEstilo *e = balao_estilo();
     if (!e) return 0;
     UINT dpi = dpi_do_pet();
-    if (!g_suave.px || g_suave.dpi != dpi || g_suave.esc != g_esc || wcsncmp(g_suave.txt, txt, NQ(g_suave.txt) - 1)) {
+    if (!g_suave.px || g_suave.px_dpi != dpi || g_suave.esc != g_esc || wcsncmp(g_suave.txt, txt, NQ(g_suave.txt) - 1)) {
         float k = (float)dpi / 96;
         RECT t = suave_medir(e, dpi, txt, g_ml - (int)(24 * k), SUAVE_PALAVRA);
         int w, h, tx, ty;
@@ -121,6 +124,7 @@ static int desenhar_balao_suave(const WCHAR *txt, int x, int y_base, int centrad
         g_suave.h = h;
         g_suave.m = (int)g.x0;
         g_suave.esc = g_esc;
+        g_suave.px_dpi = dpi;
         lstrcpynW(g_suave.txt, txt, NQ(g_suave.txt));
     }
     int m = g_suave.m, corpo = g_suave.w - 2 * m;
