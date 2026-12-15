@@ -244,6 +244,10 @@ esquerdo abre o mesmo menu):
     ```powershell
     "Backup", "Terminou sem falhas" | Set-Content -Encoding utf8 "$env:LOCALAPPDATA\pixel-pet\recados\backup.txt"
     ```
+  - **Vai chover** e **O ar piorou:** tempo e qualidade do ar de Vitória, do Google, com a mesma chave do trânsito da
+    ponte (ou outra em `[clima] chave_arquivo=`). Um aviso por chuva e um quando o ar piora de cor; nada de noite. A
+    chave também libera **Câmeras > Tempo e ar no rodapé**. Só as coordenadas fixas da cidade saem daqui, com teto de
+    100 consultas de tempo e 30 de ar por dia
 - **Ações automáticas:** liga/desliga cada coisa que ele faz sozinho: andar, escalar a borda,
   plataformas, bola, dançar com música, dormir sozinho, reagir ao Claude Code, reagir a música e
   **arremessar enquanto digito** (ligado de fábrica; desligado, a digitação não muda nada). Com o

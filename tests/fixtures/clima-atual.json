@@ -1,0 +1,97 @@
+{
+  "timeZone": {
+    "id": "America/Sao_Paulo",
+    "version": ""
+  },
+  "weatherCondition": {
+    "iconBaseUri": "https://maps.gstatic.com/weather/v1/partly_clear",
+    "description": {
+      "text": "Parcialmente nublado",
+      "languageCode": "pt-BR"
+    },
+    "type": "PARTLY_CLOUDY"
+  },
+  "temperature": {
+    "unit": "CELSIUS",
+    "degrees": 27.6
+  },
+  "feelsLikeTemperature": {
+    "unit": "CELSIUS",
+    "degrees": 32.5
+  },
+  "dewPoint": {
+    "unit": "CELSIUS",
+    "degrees": 25.1
+  },
+  "heatIndex": {
+    "unit": "CELSIUS",
+    "degrees": 32.5
+  },
+  "windChill": {
+    "unit": "CELSIUS",
+    "degrees": 27.6
+  },
+  "precipitation": {
+    "probability": {
+      "type": "RAIN",
+      "percent": 15
+    },
+    "snowQpf": {
+      "unit": "MILLIMETERS",
+      "quantity": 0
+    },
+    "qpf": {
+      "unit": "MILLIMETERS",
+      "quantity": 0.01
+    }
+  },
+  "airPressure": {
+    "meanSeaLevelMillibars": 1011.39
+  },
+  "wind": {
+    "direction": {
+      "cardinal": "NORTH_NORTHEAST",
+      "degrees": 34
+    },
+    "speed": {
+      "unit": "KILOMETERS_PER_HOUR",
+      "value": 24
+    },
+    "gust": {
+      "unit": "KILOMETERS_PER_HOUR",
+      "value": 24
+    }
+  },
+  "visibility": {
+    "unit": "KILOMETERS",
+    "distance": 16
+  },
+  "currentConditionsHistory": {
+    "temperatureChange": {
+      "unit": "CELSIUS",
+      "degrees": 0.4
+    },
+    "maxTemperature": {
+      "unit": "CELSIUS",
+      "degrees": 29.1
+    },
+    "minTemperature": {
+      "unit": "CELSIUS",
+      "degrees": 25.7
+    },
+    "snowQpf": {
+      "unit": "MILLIMETERS",
+      "quantity": 0
+    },
+    "qpf": {
+      "unit": "MILLIMETERS",
+      "quantity": 0.58
+    }
+  },
+  "currentTime": "2026-12-14T22:05:43.673379814Z",
+  "isDaytime": false,
+  "relativeHumidity": 86,
+  "uvIndex": 0,
+  "thunderstormProbability": 30,
+  "cloudCover": 53
+}

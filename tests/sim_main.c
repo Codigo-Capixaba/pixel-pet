@@ -314,6 +314,10 @@ static int g_ponte_pedidos;
 int f_ponte_net_pedir(HWND h, UINT a, UINT b, int t) { (void)h; (void)a; (void)b; g_ponte_pedidos |= t; return 1; }
 #define ponte_net_pedir f_ponte_net_pedir
 
+static int g_clima_pedidos;
+int f_clima_net_pedir(HWND h, UINT m, int t) { (void)h; (void)m; g_clima_pedidos |= t; return 1; }
+#define clima_net_pedir f_clima_net_pedir
+
 #define SHQueryUserNotificationState(q) (*(q) = QUNS_ACCEPTS_NOTIFICATIONS, S_OK)
 
 #define WinMain pixel_pet_WinMain_original
@@ -1451,3 +1455,10 @@ int sim_balao_junto(void) {
     return i >= 0 && S.j[i].x == r.l && S.j[i].y == r.t;
 }
 void sim_balao_clique(void) { balao_proc(g_balao.wnd, WM_LBUTTONUP, 0, 0); }
+int sim_clima_pedidos(void) {
+    int p = g_clima_pedidos;
+    g_clima_pedidos = 0;
+    return p;
+}
+void sim_clima_chave(void) { g_cl.tem_chave = 1; }
+int sim_noite(void) { return rotina_agora() == ROT_NOITE; }

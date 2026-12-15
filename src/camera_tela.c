@@ -97,7 +97,7 @@ typedef struct {
     HBITMAP dib;
     HGDIOBJ orig;
     unsigned *px;
-    HFONT fonte;
+    HFONT fonte, fonte_sim; /* fonte_sim: o ícone do tempo */
     CamWidgetGeo g;
     int dpi, x, y, hover;
     int larg;              /* largura lógica da foto (a 96 dpi), [camera] largura= */
@@ -153,6 +153,11 @@ static void widget_cartao(unsigned *px, int w, int h, int r, int s1, unsigned co
         }
 }
 
+/* clima_tela.c */
+static int clima_rodape_ativo(void);
+static unsigned clima_bolinha(void);
+static void cam_rodape_clima(HDC dc, HFONT sim, int x, int lim, Ret l);
+
 static void cam_render(int k) {
     CamW *cw = &g_cams[k];
     const FotoCam *fo = &g_fotos[k];
@@ -179,13 +184,14 @@ static void cam_render(int k) {
     l.r -= MulDiv(2, d, 96);
     SIZE bola;
     GetTextExtentPoint32W(dc, L"\x25CF ", 2, &bola);
-    cam_texto(dc, L"\x25CF", l, 0xD97757, DT_LEFT);
+    cam_texto(dc, L"\x25CF", l, clima_bolinha(), DT_LEFT);
     WCHAR nome[32];
     MultiByteToWideChar(CP_UTF8, 0, CAMERAS[k].curto, -1, nome, NQ(nome));
     cam_texto(dc, nome, (Ret){ l.l + bola.cx, l.t, l.r, l.b }, 0xF0B48F, DT_LEFT);
     const WCHAR *dir = !fo->dib ? L"" : fo->falhou ? L"sem conex\x00e3o"
                        : cam_parada(k, fo->captura, agora) ? L"c\x00e2mera parada" : fo->hora;
     cam_texto(dc, dir, l, 0x8B949E, DT_RIGHT);
+    int lim_cr = 0; /* quanto o crédito ocupa, pro tempo parar antes dele */
     if (CAMERAS[k].credito) { /* "Windy.com" logo antes da hora, mais apagado */
         WCHAR cr[32];
         MultiByteToWideChar(CP_UTF8, 0, CAMERAS[k].credito, -1, cr, NQ(cr));
@@ -193,6 +199,16 @@ static void cam_render(int k) {
         GetTextExtentPoint32W(dc, dir, lstrlenW(dir), &h);
         GetTextExtentPoint32W(dc, L" ", 1, &e);
         cam_texto(dc, cr, (Ret){ l.l, l.t, l.r - h.cx - (dir[0] ? 2 * e.cx : 0), l.b }, 0x6E7681, DT_RIGHT);
+        SIZE c;
+        GetTextExtentPoint32W(dc, cr, lstrlenW(cr), &c);
+        lim_cr = c.cx + (dir[0] ? e.cx : 0);
+    }
+    if (clima_rodape_ativo()) {
+        SIZE n, h, e;
+        GetTextExtentPoint32W(dc, nome, lstrlenW(nome), &n);
+        GetTextExtentPoint32W(dc, dir, lstrlenW(dir), &h);
+        GetTextExtentPoint32W(dc, L" ", 1, &e);
+        cam_rodape_clima(dc, cw->fonte_sim, l.l + bola.cx + n.cx, l.r - h.cx - (dir[0] ? e.cx : 0) - lim_cr, l);
     }
     if (cw->hover) cam_xis(dc, g->xis, d, s1); /* o ✕ só com o mouse em cima */
     SelectObject(dc, fonte0);
@@ -213,6 +229,9 @@ static void cam_medir(int k) {
     if (cw->fonte) DeleteObject(cw->fonte);
     cw->fonte = CreateFontW(-MulDiv(9, cw->dpi, 72), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                             CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
+    if (cw->fonte_sim) DeleteObject(cw->fonte_sim);
+    cw->fonte_sim = CreateFontW(-MulDiv(9, cw->dpi, 72), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
+                                CLEARTYPE_QUALITY, 0, L"Segoe UI Symbol");
 }
 
 /* a seção do config.ini da câmera ([camera], [camera_noroeste], ...) */
@@ -291,6 +310,7 @@ static void cam_fechar(int k) {
     DestroyWindow(cw->wnd);
     dib_soltar(&cw->dc, &cw->dib, cw->orig);
     if (cw->fonte) DeleteObject(cw->fonte);
+    if (cw->fonte_sim) DeleteObject(cw->fonte_sim);
     memset(cw, 0, sizeof *cw);
     for (int i = 0; i < N_CAMERAS; i++)
         if (g_cams[i].wnd) return;

@@ -2,11 +2,13 @@
    camera_tela.c) e não compila sozinho. Só o pet principal avisa. A fila e os textos ficam no avisos.c. */
 
 #define AVISOS_TICK_MS 2000
-enum { AO_FIM, AO_PAUSA, AO_RECADOS, N_AO };
+enum { AO_FIM, AO_PAUSA, AO_RECADOS, AO_CHUVA, AO_AR, N_AO };
 static const struct { const WCHAR *chave, *rotulo; } AVISOS_OPC[N_AO] = {
     { L"fim", L"Sess\x00e3o do Claude terminou" },
     { L"pausa", L"Pausa a cada 1h30 de uso" },
     { L"recados", L"Recados de outros programas" },
+    { L"chuva", L"Vai chover (pede chave do Google)" },
+    { L"ar", L"O ar piorou (pede chave do Google)" },
 };
 static int g_ao[N_AO]; /* [avisos] no config.ini; tudo desligado de fábrica */
 
@@ -250,6 +252,8 @@ static void avisos_desligar(void) {
     balao_fechar();
 }
 
+static void clima_configurar(void);
+
 static void avisos_alternar(int i) {
     g_ao[i] = !g_ao[i];
     WritePrivateProfileStringW(L"avisos", AVISOS_OPC[i].chave, g_ao[i] ? L"1" : L"0", g_ini);
@@ -259,6 +263,7 @@ static void avisos_alternar(int i) {
         CreateDirectoryW(dir, NULL);
     }
     avisos_configurar();
+    if (i == AO_CHUVA || i == AO_AR) clima_configurar();
 }
 
 static void tick_avisos(void) {

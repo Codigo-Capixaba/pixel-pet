@@ -1,0 +1,86 @@
+{
+  "dateTime": "2026-12-14T22:00:00Z",
+  "regionCode": "br",
+  "indexes": [
+    {
+      "code": "uaqi",
+      "displayName": "Universal AQI",
+      "aqi": 68,
+      "aqiDisplay": "68",
+      "color": {
+        "red": 0.5647059,
+        "green": 0.827451,
+        "blue": 0.1764706
+      },
+      "category": "Qualidade do ar boa",
+      "dominantPollutant": "pm25"
+    },
+    {
+      "code": "bra_saopaulo",
+      "displayName": "AQI (BR)",
+      "aqi": 55,
+      "aqiDisplay": "55",
+      "color": {
+        "green": 0.8
+      },
+      "category": "N2 – Moderada",
+      "dominantPollutant": "pm25"
+    }
+  ],
+  "pollutants": [
+    {
+      "code": "co",
+      "displayName": "CO",
+      "fullName": "Monóxido de carbono",
+      "concentration": {
+        "value": 265.68,
+        "units": "PARTS_PER_BILLION"
+      }
+    },
+    {
+      "code": "no2",
+      "displayName": "NO2",
+      "fullName": "Dióxido de nitrogênio",
+      "concentration": {
+        "value": 19,
+        "units": "PARTS_PER_BILLION"
+      }
+    },
+    {
+      "code": "o3",
+      "displayName": "O3",
+      "fullName": "Ozônio",
+      "concentration": {
+        "value": 16.24,
+        "units": "PARTS_PER_BILLION"
+      }
+    },
+    {
+      "code": "pm10",
+      "displayName": "PM10",
+      "fullName": "Partículas em suspensão inaláveis (\u003c10μm)",
+      "concentration": {
+        "value": 21.89,
+        "units": "MICROGRAMS_PER_CUBIC_METER"
+      }
+    },
+    {
+      "code": "pm25",
+      "displayName": "PM2.5",
+      "fullName": "Partículas em suspensão finas (\u003c2,5μm)",
+      "concentration": {
+        "value": 19.54,
+        "units": "MICROGRAMS_PER_CUBIC_METER"
+      }
+    },
+    {
+      "code": "so2",
+      "displayName": "SO2",
+      "fullName": "Dióxido de enxofre",
+      "concentration": {
+        "value": 4.18,
+        "units": "PARTS_PER_BILLION"
+      }
+    }
+  ]
+}

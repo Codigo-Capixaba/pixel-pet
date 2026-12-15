@@ -13,6 +13,7 @@
 #include "../src/camera.h"
 #include "../src/ponte.h"
 #include "../src/avisos.h"
+#include "../src/clima.h"
 #include "sim_main.h"
 
 static int falhas, total;
@@ -8211,6 +8212,284 @@ static void test_avisos_sim(void) {
     CHECK(sim_violacoes() == 0);
 }
 
+static void test_clima_parse(void) {
+    ClimaAtual a;
+    char *f = ler_fixture("clima-atual.json"); /* real, 14/12/2026 19:05 */
+    CHECK(f && clima_parse_atual(f, &a) == CLIMA_P_OK);
+    CHECK(a.tem_temp && fabs(a.temp - 27.6) < 1e-9 && clima_arredondar(a.temp) == 28); /* não pegou feelsLike nem max */
+    CHECK(!strcmp(a.tipo, "PARTLY_CLOUDY") && a.dia == 0 && a.pct == 15);
+    CHECK(a.agora_utc == clima_iso_utc("2026-12-14T22:05:43Z"));
+    free(f);
+    ClimaHoras h;
+    f = ler_fixture("clima-horas.json");
+    CHECK(f && clima_parse_horas(f, &h) == CLIMA_P_OK && h.n == 6);
+    CHECK(h.h[0].inicio_utc == clima_iso_utc("2026-12-14T22:00:00Z") && h.h[0].hora_local == 19);
+    CHECK(h.h[5].hora_local == 0 && h.h[5].inicio_utc == h.h[0].inicio_utc + 5 * 3600);
+    int pcts[6] = { 15, 15, 15, 0, 5, 5 }, ok = 1;
+    for (int i = 0; i < 6; i++) ok &= h.h[i].pct == pcts[i];
+    CHECK(ok && !strcmp(h.h[1].tipo, "MOSTLY_CLEAR"));
+    free(f);
+    f = ler_fixture("clima-horas-chuva.json");
+    CHECK(f && clima_parse_horas(f, &h) == CLIMA_P_OK && h.h[1].pct == 70 && !strcmp(h.h[1].tipo, "RAIN_SHOWERS"));
+    free(f);
+    ClimaAr r;
+    f = ler_fixture("clima-ar.json");
+    CHECK(f && clima_parse_ar(f, &r) == CLIMA_P_OK && r.br && r.aqi == 38 && r.nivel == 1);
+    CHECK(!strcmp(r.categoria, "N1 \xe2\x80\x93 Boa") && !strcmp(r.poluente, "pm25"));
+    CHECK(clima_nivel_ar(r.nivel) == CLIMA_COR_VERDE);
+    free(f);
+    f = ler_fixture("clima-ar-moderado.json");
+    CHECK(f && clima_parse_ar(f, &r) == CLIMA_P_OK && r.aqi == 55 && r.nivel == 2 && clima_nivel_ar(2) == CLIMA_COR_AMARELO);
+    free(f);
+    f = ler_fixture("clima-ar-ruim.json");
+    CHECK(f && clima_parse_ar(f, &r) == CLIMA_P_OK && r.aqi == 95 && r.nivel == 3 && !strcmp(r.poluente, "pm10"));
+    CHECK(clima_nivel_ar(3) == CLIMA_COR_VERMELHO && clima_nivel_ar(5) == CLIMA_COR_VERMELHO && clima_nivel_ar(0) == CLIMA_COR_SEM);
+    free(f);
+    /* sem o índice brasileiro: o uaqi (quanto maior, melhor) */
+    CHECK(clima_parse_ar("{\"indexes\":[{\"code\":\"uaqi\",\"aqi\":68,\"category\":\"Boa\",\"dominantPollutant\":\"o3\"}]}", &r) == CLIMA_P_OK &&
+          !r.br && r.nivel == 1 && !strcmp(r.poluente, "o3"));
+    CHECK(clima_parse_ar("{\"indexes\":[{\"code\":\"uaqi\",\"aqi\":45}]}", &r) == CLIMA_P_OK && r.nivel == 2);
+    CHECK(clima_parse_ar("{\"indexes\":[{\"code\":\"uaqi\",\"aqi\":39}]}", &r) == CLIMA_P_OK && r.nivel == 3);
+    /* sem o "N" na categoria: pelas faixas */
+    CHECK(clima_parse_ar("{\"indexes\":[{\"code\":\"bra_saopaulo\",\"aqi\":41}]}", &r) == CLIMA_P_OK && r.nivel == 2);
+    CHECK(clima_parse_ar("{\"indexes\":[{\"code\":\"bra_saopaulo\",\"aqi\":201}]}", &r) == CLIMA_P_OK && r.nivel == 5);
+    CHECK(clima_parse_ar("{\"indexes\":[]}", &r) == CLIMA_P_INVALIDO);
+    /* erro do Google */
+    f = ler_fixture("clima-erro-429.json");
+    CHECK(f && clima_parse_atual(f, &a) == CLIMA_P_ERRO && a.codigo == 429 && !strcmp(a.status, "RESOURCE_EXHAUSTED"));
+    CHECK(f && clima_parse_horas(f, &h) == CLIMA_P_ERRO && h.codigo == 429);
+    CHECK(f && clima_parse_ar(f, &r) == CLIMA_P_ERRO && !strcmp(r.status, "RESOURCE_EXHAUSTED"));
+    free(f);
+    /* truncado, vazio, sem dado */
+    f = ler_fixture("clima-atual.json");
+    if (f) f[strlen(f) / 2] = 0;
+    CHECK(f && clima_parse_atual(f, &a) == CLIMA_P_INVALIDO);
+    free(f);
+    f = ler_fixture("clima-horas.json");
+    if (f) f[strlen(f) - 40] = 0;
+    CHECK(f && clima_parse_horas(f, &h) == CLIMA_P_INVALIDO);
+    free(f);
+    CHECK(clima_parse_atual("", &a) == CLIMA_P_INVALIDO && clima_parse_atual(NULL, &a) == CLIMA_P_INVALIDO);
+    CHECK(clima_parse_atual("{}", &a) == CLIMA_P_INVALIDO && clima_parse_horas("{}", &h) == CLIMA_P_INVALIDO);
+    CHECK(clima_parse_ar("", &r) == CLIMA_P_INVALIDO);
+    /* proto3 omite zeros: temperatura 0, sem precipitação */
+    CHECK(clima_parse_atual("{\"temperature\":{\"unit\":\"CELSIUS\"},\"isDaytime\":true}", &a) == CLIMA_P_OK &&
+          a.temp == 0 && a.pct == 0 && a.dia == 1);
+    CHECK(clima_parse_atual("{\"feelsLikeTemperature\":{\"degrees\":30}}", &a) == CLIMA_P_INVALIDO);
+    /* datas */
+    CHECK(clima_iso_utc("1970-01-01T00:00:00Z") == 0 && clima_iso_utc("2026-12-14T19:00:00-03:00") == clima_iso_utc("2026-12-14T22:00:00Z"));
+    CHECK(clima_iso_utc("2026-02-30T00:00:00Z") == -1 && clima_iso_utc("2026-12-14 22:00") == -1 && clima_iso_utc("2026-12-14T22:00:00") == -1);
+    CHECK(clima_arredondar(27.4) == 27 && clima_arredondar(27.5) == 28 && clima_arredondar(-0.4) == 0 && clima_arredondar(-2.6) == -3);
+}
+
+static void test_clima_icone(void) {
+    CHECK(clima_icone("THUNDERSTORM", 1) == 0x26C8 && clima_icone("LIGHT_THUNDERSTORM_RAIN", 0) == 0x26C8);
+    CHECK(clima_icone("RAIN_SHOWERS", 1) == 0x2602 && clima_icone("LIGHT_RAIN", 0) == 0x2602 && clima_icone("SCATTERED_SHOWERS", 1) == 0x2602);
+    CHECK(clima_icone("LIGHT_SNOW", 1) == 0x2744);
+    CHECK(clima_icone("PARTLY_CLOUDY", 0) == 0x26C5 && clima_icone("PARTLY_CLOUDY", 1) == 0x26C5);
+    CHECK(clima_icone("CLOUDY", 1) == 0x2601 && clima_icone("MOSTLY_CLOUDY", 0) == 0x2601);
+    CHECK(clima_icone("CLEAR", 1) == 0x2600 && clima_icone("MOSTLY_CLEAR", 0) == 0x263E);
+    CHECK(clima_icone("WINDY", 1) == 0 && clima_icone("", 1) == 0 && clima_icone(NULL, 1) == 0);
+}
+
+static void test_clima_rodape(void) {
+    char p[CLIMA_N_PARTES][48];
+    ClimaRodape r = { .tem_atual = 1, .temp = 28, .pct = 15, .icone = 0x26C5, .ar_nivel = 1 };
+    CHECK(clima_rodape_partes(&r, p) == 7);
+    CHECK(!strcmp(p[CLIMA_PT_TEMP], " 28\xc2\xb0 \xe2\x9b\x85") && !strcmp(p[CLIMA_PT_CHUVA], " \xc2\xb7 chuva 15%") &&
+          !strcmp(p[CLIMA_PT_AR], " \xc2\xb7 ar bom"));
+    r.icone = 0; r.temp = -3; r.ar_nivel = 5;
+    CHECK(clima_rodape_partes(&r, p) == 7 && !strcmp(p[CLIMA_PT_TEMP], " -3\xc2\xb0") && !strcmp(p[CLIMA_PT_AR], " \xc2\xb7 ar p\xc3\xa9ssimo"));
+    r.ar_nivel = 0;
+    CHECK(clima_rodape_partes(&r, p) == 3 && !p[CLIMA_PT_AR][0]);
+    r = (ClimaRodape){ .ar_nivel = 2 };
+    CHECK(clima_rodape_partes(&r, p) == 4 && !strcmp(p[CLIMA_PT_AR], " \xc2\xb7 ar moderado") && !p[CLIMA_PT_TEMP][0]);
+    CHECK(!strcmp(clima_texto_ar(3), "ruim") && !strcmp(clima_texto_ar(4), "muito ruim") && !clima_texto_ar(9)[0]);
+    /* corte: sai o ar, depois a chuva, por último a temperatura */
+    int l[3] = { 40, 70, 50 };
+    CHECK(clima_rodape_caber(l, 3, 200) == 7 && clima_rodape_caber(l, 3, 160) == 7);
+    CHECK(clima_rodape_caber(l, 3, 159) == 3 && clima_rodape_caber(l, 3, 110) == 3);
+    CHECK(clima_rodape_caber(l, 3, 109) == 1 && clima_rodape_caber(l, 3, 40) == 1);
+    CHECK(clima_rodape_caber(l, 3, 39) == 0 && clima_rodape_caber(l, 3, -5) == 0);
+    int s[3] = { 40, 70, 0 }; /* sem o ar */
+    CHECK(clima_rodape_caber(s, 3, 110) == 3 && clima_rodape_caber(s, 3, 109) == 1);
+    int z[3] = { 0, 0, 50 };
+    CHECK(clima_rodape_caber(z, 3, 50) == 4 && clima_rodape_caber(z, 3, 49) == 0);
+}
+
+static ClimaHoras horas_de(long long ini, const int *pct, int n) {
+    ClimaHoras h = { .n = n };
+    for (int i = 0; i < n; i++) {
+        h.h[i].inicio_utc = ini + i * 3600;
+        h.h[i].hora_local = (int)((ini / 3600 + i - 3) % 24 + 24) % 24; /* UTC-3 */
+        h.h[i].pct = pct[i];
+    }
+    return h;
+}
+
+static void test_clima_chuva(void) {
+    long long T = clima_iso_utc("2026-12-14T22:00:00Z"), agora = T + 5 * 60, ate = 0;
+    ClimaChuva c;
+    char t[128];
+    int seco[4] = { 15, 15, 15, 0 };
+    ClimaHoras h = horas_de(T, seco, 4);
+    CHECK(!clima_chuva_decidir(&h, agora, 50, &ate, &c) && ate == 0); /* sem chuva */
+    /* a fixture real com a 2ª hora (20h) em 70% */
+    char *f = ler_fixture("clima-horas-chuva.json");
+    CHECK(f && clima_parse_horas(f, &h) == CLIMA_P_OK);
+    free(f);
+    CHECK(clima_chuva_decidir(&h, agora, 50, &ate, &c) && c.hora_local == 20 && !c.ja_chovendo && c.inicio_utc == T + 3600);
+    CHECK(ate == T + 7200);
+    texto_chuva(&c, t, sizeof t);
+    CHECK(!strcmp(t, "Vai chover \xc3\xa0s 20h, leva guarda-chuva\xc2\xa0\xe2\x98\x82"));
+    /* a mesma chuva na hora seguinte (agora já chovendo, e mais uma hora): calado, só estica */
+    int seg[4] = { 70, 60, 10, 0 };
+    h = horas_de(T + 3600, seg, 4);
+    CHECK(!clima_chuva_decidir(&h, T + 3600 + 300, 50, &ate, &c) && ate == T + 3 * 3600);
+    /* estiagem e chuva nova: avisa */
+    int nova[4] = { 0, 0, 80, 80 };
+    h = horas_de(T + 4 * 3600, nova, 4);
+    CHECK(clima_chuva_decidir(&h, T + 4 * 3600 + 300, 50, &ate, &c) && c.inicio_utc == T + 6 * 3600 && ate == T + 8 * 3600);
+    /* já chovendo agora */
+    ate = 0;
+    f = ler_fixture("clima-horas-chovendo.json");
+    CHECK(f && clima_parse_horas(f, &h) == CLIMA_P_OK);
+    free(f);
+    CHECK(clima_chuva_decidir(&h, agora, 50, &ate, &c) && c.ja_chovendo && c.inicio_utc == T && ate == T + 3600);
+    texto_chuva(&c, t, sizeof t);
+    CHECK(!strcmp(t, "J\xc3\xa1 t\xc3\xa1 chovendo l\xc3\xa1 fora, leva guarda-chuva\xc2\xa0\xe2\x98\x82"));
+    /* a divisa: 49 não, 50 sim */
+    int d49[4] = { 0, 49, 0, 0 }, d50[4] = { 0, 50, 0, 0 };
+    ate = 0;
+    h = horas_de(T, d49, 4);
+    CHECK(!clima_chuva_decidir(&h, agora, 50, &ate, &c));
+    h = horas_de(T, d50, 4);
+    CHECK(clima_chuva_decidir(&h, agora, 50, &ate, &c));
+    ate = 0;
+    CHECK(!clima_chuva_decidir(&h, agora, 60, &ate, &c)); /* o limiar do config */
+    /* fora das 2 h: a hora com início em agora + 2 h 55 min não avisa; em agora + 2 h exato, sim */
+    int longe[4] = { 0, 0, 0, 90 };
+    h = horas_de(T, longe, 4);
+    ate = 0;
+    CHECK(!clima_chuva_decidir(&h, agora, 50, &ate, &c));
+    CHECK(clima_chuva_decidir(&h, T + 3600, 50, &ate, &c) && !c.ja_chovendo);
+    /* a hora que começou há mais de 1 h não conta */
+    int velha[4] = { 90, 0, 0, 0 };
+    h = horas_de(T, velha, 4);
+    ate = 0;
+    CHECK(!clima_chuva_decidir(&h, T + 3600, 50, &ate, &c) && clima_chuva_decidir(&h, T + 3599, 50, &ate, &c));
+}
+
+static void test_clima_ar(void) {
+    ClimaArEstado e = { 0 };
+    int D = 20261214;
+    CHECK(clima_ar_decidir(&e, 1, D) == 0 && e.avisado == CLIMA_COR_VERDE);
+    CHECK(clima_ar_decidir(&e, 2, D) == CLIMA_COR_AMARELO); /* N1 -> N2 */
+    CHECK(clima_ar_decidir(&e, 2, D) == 0);                 /* N2 -> N2 */
+    CHECK(clima_ar_decidir(&e, 1, D) == 0 && clima_ar_decidir(&e, 2, D) == 0); /* N2 -> N1 -> N2 logo depois */
+    CHECK(clima_ar_decidir(&e, 1, D) == 0 && clima_ar_decidir(&e, 1, D) == 0 && e.avisado == CLIMA_COR_VERDE);
+    CHECK(clima_ar_decidir(&e, 2, D) == CLIMA_COR_AMARELO); /* 2 leituras melhores e piora: avisa */
+    CHECK(clima_ar_decidir(&e, 3, D) == CLIMA_COR_VERMELHO && clima_ar_decidir(&e, 4, D) == 0); /* N4 = mesmo vermelho */
+    CHECK(clima_ar_decidir(&e, 0, D) == 0 && e.avisado == CLIMA_COR_VERMELHO); /* sem dado não mexe */
+    e = (ClimaArEstado){ 0 };
+    CHECK(clima_ar_decidir(&e, 3, D) == CLIMA_COR_VERMELHO); /* N1 -> N3 direto */
+    CHECK(clima_ar_decidir(&e, 3, D + 1) == CLIMA_COR_VERMELHO); /* dia novo: base verde */
+    CHECK(clima_ar_decidir(&e, 2, D + 2) == CLIMA_COR_AMARELO && e.dia == D + 2); /* começa amarelo: avisa uma vez */
+    CHECK(clima_ar_decidir(&e, 2, D + 2) == 0);
+    char t[160];
+    texto_ar(2, "pm25", t, sizeof t);
+    CHECK(!strcmp(t, "O ar piorou em Vit\xc3\xb3ria (moderado). Se for sair, vai com calma."));
+    texto_ar(3, "pm10", t, sizeof t);
+    CHECK(!strcmp(t, "Ar ruim em Vit\xc3\xb3ria agora (poeira\xc2\xa0PM10). Melhor janela fechada."));
+    texto_ar(4, "no2", t, sizeof t);
+    CHECK(!strcmp(t, "Ar muito ruim em Vit\xc3\xb3ria agora (NO\xe2\x82\x82). Melhor janela fechada."));
+    texto_ar(5, "xyz", t, sizeof t);
+    CHECK(!strcmp(t, "Ar p\xc3\xa9ssimo em Vit\xc3\xb3ria agora. Melhor janela fechada."));
+    CHECK(!strcmp(clima_poluente("pm25"), "part\xc3\xad" "culas finas") && !strcmp(clima_poluente("o3"), "oz\xc3\xb4nio") &&
+          !clima_poluente(NULL));
+}
+
+static void test_clima_cota(void) {
+    PonteCota c = { 0, 0 };
+    CHECK(clima_cota_pode(&c, 20261214, 1, CLIMA_COTA_MAX) && !clima_cota_pode(&c, 20261214, 0, CLIMA_COTA_MAX));
+    for (int i = 0; i < 100; i++) clima_cota_usar(&c, 20261214, 1);
+    CHECK(c.n == 100 && !clima_cota_pode(&c, 20261214, 1, CLIMA_COTA_MAX));
+    CHECK(clima_cota_pode(&c, 20261215, 1, CLIMA_COTA_MAX)); /* dia novo */
+    PonteCota ar = { 20261214, 29 }; /* tetos separados */
+    CHECK(clima_cota_pode(&ar, 20261214, 1, AR_COTA_MAX));
+    clima_cota_usar(&ar, 20261214, 1);
+    CHECK(!clima_cota_pode(&ar, 20261214, 1, AR_COTA_MAX) && clima_cota_pode(&ar, 20261214, 1, CLIMA_COTA_MAX));
+    c = (PonteCota){ 20261215, 100 }; /* relógio voltando: não zera */
+    CHECK(!clima_cota_pode(&c, 20261214, 1, CLIMA_COTA_MAX));
+    c = (PonteCota){ 20261214, 3 };
+    clima_cota_esgotar(&c, 20261214, AR_COTA_MAX); /* 429: até amanhã */
+    CHECK(c.n == AR_COTA_MAX && !clima_cota_pode(&c, 20261214, 1, AR_COTA_MAX) && clima_cota_pode(&c, 20261215, 1, AR_COTA_MAX));
+    c = (PonteCota){ 20261213, 3 };
+    clima_cota_esgotar(&c, 20261214, CLIMA_COTA_MAX);
+    CHECK(c.dia == 20261214 && !clima_cota_pode(&c, 20261214, 1, CLIMA_COTA_MAX));
+    CHECK(CLIMA_COTA_MAX == 100 && AR_COTA_MAX == 30 && PONTE_COTA_MAX == 150);
+}
+
+static void test_clima_agenda(void) {
+    unsigned long long T = 100000000;
+    ClimaAgenda a = { .ligado = 1, .agora = T };
+    CHECK(clima_agenda(&a) == 0); /* widget fechado e avisos desligados: não pede */
+    a.avisar_chuva = 1;
+    CHECK(clima_agenda(&a) == CLIMA_J_HORAS);
+    a.avisar_ar = 1;
+    CHECK(clima_agenda(&a) == (CLIMA_J_HORAS | CLIMA_J_AR));
+    a.widget = 1;
+    CHECK(clima_agenda(&a) == (CLIMA_J_ATUAL | CLIMA_J_HORAS | CLIMA_J_AR));
+    a.avisar_chuva = a.avisar_ar = 0;
+    CHECK(clima_agenda(&a) == (CLIMA_J_ATUAL | CLIMA_J_HORAS | CLIMA_J_AR)); /* o widget mostra os três */
+    a.noite = 1;
+    CHECK(clima_agenda(&a) == 0);
+    a.noite = 0; a.pausa = 1;
+    CHECK(clima_agenda(&a) == 0);
+    a.pausa = 0; a.ligado = 0;
+    CHECK(clima_agenda(&a) == 0);
+    a.ligado = 1;
+    a.pedindo[CLIMA_ATUAL] = 1;
+    CHECK(clima_agenda(&a) == (CLIMA_J_HORAS | CLIMA_J_AR));
+    a.pedindo[CLIMA_ATUAL] = 0;
+    /* 30 min a atual, 60 min previsão e ar */
+    a.t[0] = T - 30 * 60000 + 1; a.t[1] = T - 60 * 60000 + 1; a.t[2] = T - 60 * 60000 + 1;
+    CHECK(clima_agenda(&a) == 0);
+    a.t[0] = T - 30 * 60000;
+    CHECK(clima_agenda(&a) == CLIMA_J_ATUAL);
+    a.t[0] = T; a.t[1] = T - 60 * 60000;
+    CHECK(clima_agenda(&a) == CLIMA_J_HORAS);
+    a.t[1] = T; a.t[2] = T - 60 * 60000;
+    CHECK(clima_agenda(&a) == CLIMA_J_AR);
+    /* recuo das falhas (o da ponte): 7 falhas = 1 h mesmo no ciclo de 30 min */
+    a.t[2] = T; a.t[0] = T - 30 * 60000; a.falhas[0] = 7;
+    CHECK(clima_agenda(&a) == 0);
+    a.t[0] = T - 60 * 60000;
+    CHECK(clima_agenda(&a) == CLIMA_J_ATUAL);
+    a.falhas[0] = 0;
+    /* [debug] clima_min=1: tudo a cada minuto */
+    a.ciclo_min = 1; a.t[0] = a.t[1] = a.t[2] = T - 60000;
+    CHECK(clima_agenda(&a) == (CLIMA_J_ATUAL | CLIMA_J_HORAS | CLIMA_J_AR));
+    a.t[0] = a.t[1] = a.t[2] = T - 59999;
+    CHECK(clima_agenda(&a) == 0);
+    a.t[0] = T + 5000; /* relógio no futuro: espera */
+    CHECK(!(clima_agenda(&a) & CLIMA_J_ATUAL));
+}
+
+static void test_clima_sim(void) {
+    sim_montar(4242, 900, 0, 0);
+    sim_rodar(2000);
+    sim_mexeu();
+    sim_menu(sim_id_aviso(3));
+    CHECK(sim_clima_pedidos() == 0); /* sem chave: nada sai daqui */
+    sim_clima_chave();
+    sim_menu(sim_id_aviso(4));
+    CHECK(sim_clima_pedidos() == (CLIMA_J_HORAS | CLIMA_J_AR) || sim_noite());
+    sim_menu(sim_id_ligar());
+    sim_rodar(60000);
+    CHECK(sim_clima_pedidos() == 0);
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -8441,6 +8720,14 @@ int main(void) {
     test_avisos_fila();
     test_pet_avisar();
     test_avisos_sim();
+    test_clima_parse();
+    test_clima_icone();
+    test_clima_rodape();
+    test_clima_chuva();
+    test_clima_ar();
+    test_clima_cota();
+    test_clima_agenda();
+    test_clima_sim();
     test_rotina_horario();
     test_rotina_estados();
     test_rotina_dormir_do_menu();

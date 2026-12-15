@@ -260,6 +260,7 @@ static void acordar_tudo(void) {
     if (g_usar_bola && !g_wbola) mostrar_bola(1);
     rotina_configurar();
     avisos_configurar();
+    clima_configurar();
     agendar_lento();
     ligar_rapido();
 }
@@ -287,6 +288,7 @@ static void desligar(void) {
     KillTimer(g_wnd, ID_CASA);
     KillTimer(g_wnd, ID_ROTINA);
     avisos_desligar();
+    KillTimer(g_wnd, ID_CLIMA);
     g_rapido = 0;
     g_cacos = (Cacos){ 0 };
     render_cacos();
@@ -463,6 +465,7 @@ static void abrir_menu(void) {
         }
         AppendMenuW(cams, MF_STRING | (g_ponte.wnd ? MF_CHECKED : 0), IDM_PONTE, L"Terceira Ponte");
         AppendMenuW(cams, MF_SEPARATOR, 0, NULL);
+        if (g_cl.tem_chave) AppendMenuW(cams, MF_STRING | (g_cl.rodape ? MF_CHECKED : 0), IDM_CLIMA, L"Tempo e ar no rodap\x00e9");
         AppendMenuW(cams, MF_STRING | (casa_pode_manual() ? 0 : MF_GRAYED), IDM_OLHAR_JANELA, L"Olhar a janela");
         AppendMenuW(cams, MF_STRING | (g_usar_janela ? MF_CHECKED : 0), IDM_JANELA, L"Olhar a janela de vez em quando");
         AppendMenuW(m, MF_POPUP, (UINT_PTR)cams, L"C\x00e2meras");
@@ -585,6 +588,7 @@ fim:
         if (g_ponte.wnd) ponte_fechar();
         else ponte_abrir();
         break;
+    case IDM_CLIMA: clima_alternar_rodape(); break;
     case IDM_OLHAR_JANELA: casa_manual(); break;
     case IDM_JANELA:
         g_usar_janela = !g_usar_janela;

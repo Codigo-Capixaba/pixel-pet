@@ -141,6 +141,8 @@ int  sim_id_olhar(void), sim_id_janela(void); /* itens da janela de casa */
 int  sim_casa(void);          /* 1 = a janela de casa está na tela */
 int  sim_casa_abertura(void); /* das cortinas, 0..1000 */
 int  sim_casa_camera(void);
+int  sim_clima_pedidos(void), sim_noite(void);
+void sim_clima_chave(void);
 int  sim_id_aviso(int i);
 void sim_aviso(int tipo, const char *txt);
 int  sim_balao(void), sim_balao_tipo(void), sim_balao_junto(void); /* aberto; AV_*; colado no pet */
