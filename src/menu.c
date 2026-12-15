@@ -258,6 +258,7 @@ static void acordar_tudo(void) {
     configurar_sensores();
     if (g_casa.estado == CASA_NADA) casa_agendar();
     if (g_usar_bola && !g_wbola) mostrar_bola(1);
+    rotina_configurar();
     agendar_lento();
     ligar_rapido();
 }
@@ -283,6 +284,7 @@ static void desligar(void) {
     KillTimer(g_wnd, ID_RAPIDO);
     KillTimer(g_wnd, ID_LENTO);
     KillTimer(g_wnd, ID_CASA);
+    KillTimer(g_wnd, ID_ROTINA);
     g_rapido = 0;
     g_cacos = (Cacos){ 0 };
     render_cacos();
@@ -401,6 +403,7 @@ static void extra_sincronizar(void) {
 }
 
 static void abrir_menu(void) {
+    g_ult_mexida = GetTickCount();
     if (!g_extra) extra_sincronizar();
     HMENU m = CreatePopupMenu(), tam = CreatePopupMenu(), acoes = CreatePopupMenu(), bichos = CreatePopupMenu();
     int dormindo = g_pet.est == E_DORMINDO;
@@ -431,6 +434,7 @@ static void abrir_menu(void) {
     AppendMenuW(acoes, MF_STRING | (g_usar_bola && g_usar_volei ? MF_CHECKED : 0), IDM_VOLEI, L"Bola de v\x00f4lei");
     AppendMenuW(acoes, MF_STRING | (g_usar_dancar ? MF_CHECKED : 0), IDM_DANCAR, L"Dan\x00e7" L"ar com m\x00fasica");
     AppendMenuW(acoes, MF_STRING | (g_dormir_sozinho ? MF_CHECKED : 0), IDM_DORMIR_SOZINHO, L"Dormir sozinho (5 min sem uso)");
+    AppendMenuW(acoes, MF_STRING | (g_usar_rotina ? MF_CHECKED : 0), IDM_ROTINA, L"Cama de noite e almo\x00e7" L"o ao meio-dia");
     AppendMenuW(acoes, MF_SEPARATOR, 0, NULL);
     AppendMenuW(acoes, MF_STRING | (g_reagir_claude ? MF_CHECKED : 0), IDM_CLAUDE, L"Reagir ao Claude Code");
     AppendMenuW(acoes, MF_STRING | (g_reagir_musica ? MF_CHECKED : 0), IDM_MUSICA, L"Reagir a m\x00fasica");
@@ -565,6 +569,12 @@ fim:
     case IDM_ANDAR: g_usar_andar = !g_usar_andar; aplicar_acoes(); break;
     case IDM_ESCALAR: g_usar_escalar = !g_usar_escalar; aplicar_acoes(); break;
     case IDM_DANCAR: g_usar_dancar = !g_usar_dancar; aplicar_acoes(); break;
+    case IDM_ROTINA:
+        g_usar_rotina = !g_usar_rotina;
+        salvar_config();
+        rotina_configurar();
+        if (!g_usar_rotina) rotina_aplicar(ROT_LIVRE);
+        break;
     case IDM_DORMIR_SOZINHO: g_dormir_sozinho = !g_dormir_sozinho; aplicar_acoes(); break;
     case IDM_PONTE:
         if (g_ponte.wnd) ponte_fechar();

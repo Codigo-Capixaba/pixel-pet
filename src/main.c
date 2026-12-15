@@ -31,14 +31,14 @@ _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H &
 #endif
 
 /* ID_SENSORES: 1x por segundo, música e digitação (era o timer só do áudio) */
-enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7, ID_CASA = 8, ID_PONTE = 9 };
+enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7, ID_CASA = 8, ID_PONTE = 9, ID_ROTINA = 10 };
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
        IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_JOGO, IDM_SOLO, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR,
        IDM_ARREMESSAR, IDM_LIGAR,
        IDM_LUTAR = 124, /* Lutar agora: também por WM_COMMAND de fora, na janela principal (classe pixel-pet) */
        IDM_WAKANDA = 125, /* Chegada em Wakanda: idem */
        IDM_MARTELO = 126, /* Cena do martelo: idem */
-       IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA,
+       IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA,
        IDM_CAM0 = 300, /* + índice em CAMERAS */
        IDM_PONTE = 320,
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
@@ -82,6 +82,8 @@ static int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel d
 static int g_reagir_musica = 1, g_musica_ativa, g_audio_leituras;
 static DetectorMusica g_det;
 static int g_usar_arremesso = 1, g_digitando;
+static int g_usar_rotina; /* [pet] rotina=: cama de noite, almoço ao meio-dia */
+static DWORD g_ult_mexida; /* último clique no pet ou menu aberto, pra rotina esperar */
 static int g_usar_janela; /* [pet] janela=: a janela de casa aparece sozinha */
 static DetectorDigitacao g_digit;
 static struct { DWORD entrada; POINT cursor; int valida; } g_leitura; /* a leitura anterior */
@@ -271,6 +273,7 @@ static void ler_config(void) {
     g_dormir_sozinho = GetPrivateProfileIntW(L"pet", L"dormir_sozinho", 1, g_ini) != 0;
     g_usar_arremesso = GetPrivateProfileIntW(L"pet", L"arremessar", 1, g_ini) != 0;
     g_usar_janela = GetPrivateProfileIntW(L"pet", L"janela", 0, g_ini) != 0;
+    g_usar_rotina = GetPrivateProfileIntW(L"pet", L"rotina", 0, g_ini) != 0;
     g_ligado = GetPrivateProfileIntW(L"pet", L"ligado", 1, g_ini) != 0;
     WCHAR relay[256];
     GetPrivateProfileStringW(L"rede", L"relay", L"ws://127.0.0.1:8080", relay, 256, g_ini);
@@ -294,6 +297,7 @@ static void salvar_config(void) {
     WritePrivateProfileStringW(L"pet", L"dormir_sozinho", g_dormir_sozinho ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"arremessar", g_usar_arremesso ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"janela", g_usar_janela ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"rotina", g_usar_rotina ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"ligado", g_ligado ? L"1" : L"0", g_ini);
     wsprintfW(v, L"%d", g_bicho);
     WritePrivateProfileStringW(L"pet", L"bicho", v, g_ini);
@@ -703,6 +707,11 @@ static void sincronizar_plataformas(void) {
 
 static void casa_passo(void), casa_pediu(void), casa_fim(int falha); /* casa_tela.c, mais abaixo */
 static int casa_ativa(void);
+static int precisa_timer(void);
+static void ligar_rapido(void);
+static void parar_rapido_se_pode(void);
+static void render(void);
+#include "rotina_tela.c" /* cama e almoço */
 
 static void render(void) {
     casa_passo(); /* a janela de casa acompanha o pet: chegou, saiu */
@@ -724,6 +733,7 @@ static void render(void) {
     case E_ANDANDO:     pose = P_ANDAR; qi = t / 2; break;
     case E_SENTADO:     pose = P_SENTADO; break;
     case E_DORMINDO:    pose = P_DORMINDO; qi = g_fase_z & 1; break;
+    case E_ALMOCO:      pose = P_SENTADO; break;
     case E_PEGO:        pose = P_PEGO; qi = p->ticks / 3; break;
     case E_CAINDO:      pose = P_CAINDO; break;
     case E_SALTO:       pose = p->vy < 0 ? P_PULO : P_CAINDO; qi = p->vy < 0 ? 2 : 0; break;
@@ -787,6 +797,8 @@ static void render(void) {
     default:            pose = P_PARADO; break;
     }
 
+    if (p->cama) oy = -CAMA_SOBE * g_esc;
+    rotina_atras(p);
     int hd = hd_id_por_nome(b->nome);
     if (hd < 0 || !hd_desenhar(hd, pose, qi, usar_fone, giro, esp, g_px, g_ww, g_wh, g_ml + ox, g_mt + oy, g_esc)) {
         const Pose *ps = usar_fone ? b->fone : b->pose;
@@ -794,6 +806,8 @@ static void render(void) {
         if (giro) desenhar_girado(q, giro, g_ml + ox, g_mt + oy, g_esc, esp);
         else desenhar_sprite(q, SPR_W, SPR_H, g_ml + ox, g_mt + oy, g_esc, esp, cor_pet);
     }
+
+    rotina_na_frente(p);
 
     if (fone) {
         /* duas notinhas subindo, defasadas, uma de cada lado da cabeça */
@@ -811,7 +825,7 @@ static void render(void) {
         for (int k = 0; k < 2; k++) {
             int fase = (g_fase_z + k * 10) % 20;
             int zx = g_ml + g_pet.w * 3 / 4 + fase * s / 2;
-            int zy = g_mt + 2 * g_esc - fase * g_esc * 3 / 4;
+            int zy = g_mt + oy + 2 * g_esc - fase * g_esc * 3 / 4;
             desenhar_sprite(SPR_LETRA_Z, Z_T, Z_T, zx, zy, s, 0, cor);
         }
     }
@@ -971,7 +985,7 @@ static void criar_superficie(void) {
 static void agendar_lento(void) {
     if (!g_ligado) return;
     /* dormindo, 5 fps só pros Z subirem; o resto do sono roda 1x por segundo */
-    SetTimer(g_wnd, ID_LENTO, g_pet.est == E_DORMINDO ? 200 : 3000 + rnd() % 5000, NULL);
+    SetTimer(g_wnd, ID_LENTO, g_pet.est == E_DORMINDO || g_pet.est == E_ALMOCO ? 200 : 3000 + rnd() % 5000, NULL);
 }
 
 /* 30 fps só com o bicho (ou a bola) na mão ou no ar, ou sacando; o resto se vira com 10 fps. */
@@ -1195,7 +1209,7 @@ static void tick_lento(void) {
     int ocioso = GetTickCount() - li.dwTime > OCIOSO_MS;
 
     /* rede de segurança do vigia: cobre a pasta de sessões que só passou a existir depois do pet */
-    if (g_pet.est != E_DORMINDO) aplicar_sinal_claude();
+    if (g_pet.est != E_DORMINDO && g_pet.est != E_ALMOCO) aplicar_sinal_claude();
 
     /* a troca em si fica no menu; aqui só avisa, uma vez, quando ele está à toa */
     if (atualizacao_pronta() && !g_aviso_dado && !g_mouse.ativo && pet_pensar(&g_pet, AVISO_TICKS)) {
@@ -1212,9 +1226,9 @@ static void tick_lento(void) {
         g_aviso_pend = NULL;
     }
 
-    if (g_pet.est == E_DORMINDO) {
+    if (g_pet.est == E_DORMINDO || g_pet.est == E_ALMOCO) {
         if (++g_fase_z % 5 == 0) {
-            if (!ocioso && !g_dormiu_manual) pet_acordar(&g_pet);
+            if (!ocioso && !g_dormiu_manual && !g_pet.cama) pet_acordar(&g_pet);
             if (!g_rapido) checar_chao();
         }
     } else if (ocioso && g_dormir_sozinho && !g_claude_ativo && !g_musica_ativa && !pet_lutando_a_mao(&g_pet)) {
@@ -1252,6 +1266,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (w == ID_CAMERA) tick_cameras();
         else if (w == ID_CASA) tick_casa();
         else if (w == ID_PONTE) ponte_agendar();
+        else if (w == ID_ROTINA) tick_rotina();
         return 0;
     case WM_REDE: {
         RedeEvento ev;
@@ -1270,6 +1285,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_LBUTTONDOWN:
+        g_ult_mexida = GetTickCount();
         if (indice_plataforma(h) >= 0) {
             quebrar_tabua(&g_pet.escada.r[indice_plataforma(h)]);
             pet_plataforma_clicada(&g_pet, indice_plataforma(h));

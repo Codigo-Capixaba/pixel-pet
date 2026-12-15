@@ -7905,6 +7905,70 @@ static void test_casa_sim(void) {
     }
 }
 
+/* ---------- rotina: cama de noite, almoço ao meio-dia ---------- */
+
+static void test_rotina_horario(void) {
+    static const struct { int h, m; Rotina r; } c[] = {
+        { 21, 59, ROT_LIVRE }, { 22, 0, ROT_NOITE }, { 23, 59, ROT_NOITE }, { 0, 0, ROT_NOITE }, { 5, 59, ROT_NOITE },
+        { 6, 0, ROT_LIVRE }, { 11, 29, ROT_LIVRE }, { 11, 30, ROT_ALMOCO }, { 12, 29, ROT_ALMOCO }, { 12, 30, ROT_LIVRE },
+        { -1, 0, ROT_LIVRE }, { 24, 0, ROT_LIVRE }, { 22, 60, ROT_LIVRE }, { 23, -1, ROT_LIVRE },
+    };
+    for (int i = 0; i < NQ(c); i++) CHECK(rotina_do_horario(c[i].h, c[i].m) == c[i].r);
+}
+
+static void test_rotina_estados(void) {
+    Pet p = novo(500, 976);
+    float x0 = p.x;
+    CHECK(!pet_rotina(&p, ROT_NOITE, 59, 0) && p.est == E_PARADO);
+    CHECK(pet_rotina(&p, ROT_NOITE, 60, 0) && p.est == E_DORMINDO && p.cama && !pet_precisa_timer(&p));
+    CHECK(!pet_rotina(&p, ROT_NOITE, 200, 0));
+    for (int i = 0; i < 50; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.cama && p.x == x0);
+    pet_set_trabalhando(&p, 1); /* o Claude não tira da cama; de manhã ele vai pro notebook */
+    CHECK(p.cama);
+    CHECK(pet_rotina(&p, ROT_LIVRE, 0, 0) && p.est == E_TRABALHANDO && !p.cama);
+    CHECK(pet_rotina(&p, ROT_NOITE, 60, 0) && p.cama);
+    pet_set_trabalhando(&p, 0);
+    pet_set_musica(&p, 1); /* a música acorda e vence o sono */
+    CHECK(!p.cama && p.est == E_OUVINDO && !pet_rotina(&p, ROT_NOITE, 600, 0));
+    pet_set_musica(&p, 0);
+    CHECK(pet_rotina(&p, ROT_ALMOCO, 60, 0) && p.est == E_ALMOCO && !pet_precisa_timer(&p));
+    CHECK(!pet_rotina(&p, ROT_ALMOCO, 600, 0));
+    CHECK(pet_rotina(&p, ROT_NOITE, 60, 0) && p.cama); /* relógio mudou */
+    pet_clique(&p, rnd_seq);
+    CHECK(!p.cama && p.est != E_DORMINDO);
+    p = novo(500, 976);
+    CHECK(pet_rotina(&p, ROT_ALMOCO, 60, 0) && pet_rotina(&p, ROT_LIVRE, 0, 0) && p.est == E_PARADO);
+    CHECK(!pet_rotina(&p, ROT_LIVRE, 1000, 0));
+}
+
+static void test_rotina_dormir_do_menu(void) {
+    Pet p = novo(500, 976);
+    pet_dormir(&p);
+    CHECK(!pet_rotina(&p, ROT_ALMOCO, 60, 1) && p.est == E_DORMINDO);
+    CHECK(pet_rotina(&p, ROT_NOITE, 60, 1) && p.cama);
+    CHECK(pet_rotina(&p, ROT_LIVRE, 60, 1) && p.est == E_DORMINDO && !p.cama); /* só acorda quando mandarem */
+    CHECK(pet_rotina(&p, ROT_ALMOCO, 60, 0) && p.est == E_ALMOCO); /* cochilo sozinho: almoça */
+}
+
+static void test_rotina_espera(void) {
+    static const Estado anim[] = { E_PULO, E_ACENO, E_PENSANDO, E_PEGO, E_CAINDO, E_ESCALANDO, E_VOANDO, E_JANELA, E_SAQUE, E_ARREMESSO };
+    for (int i = 0; i < NQ(anim); i++) {
+        Pet p = novo(500, 976);
+        p.est = anim[i];
+        CHECK(!pet_rotina(&p, ROT_NOITE, 60, 0) && !pet_rotina(&p, ROT_ALMOCO, 60, 0) && p.est == anim[i]);
+    }
+    Pet p = novo(500, 500 - 64); /* a janela embaixo da cama some: cai e depois deita no lugar novo */
+    pet_tick(&p, 500, &UMA, rnd_seq);
+    pet_rotina(&p, ROT_NOITE, 60, 0);
+    pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_CAINDO && !p.cama);
+    for (int i = 0; i < 300 && p.est != E_PARADO; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(pet_rotina(&p, ROT_NOITE, 60, 0) && p.cama);
+    pet_desligar(&p);
+    CHECK(!pet_rotina(&p, ROT_NOITE, 60, 0) && !p.cama);
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -8125,6 +8189,10 @@ int main(void) {
     test_ponte_sim();
     test_pet_janela();
     test_pet_janela_trabalhando();
+    test_rotina_horario();
+    test_rotina_estados();
+    test_rotina_dormir_do_menu();
+    test_rotina_espera();
     test_casa_sim();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;

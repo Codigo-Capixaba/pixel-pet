@@ -70,6 +70,7 @@ void mudar(Pet *p, Estado e, int duracao) {
     p->duracao = duracao;
     p->seguindo = 0;
     p->indo_janela = 0;
+    p->cama = 0;
 }
 
 /* "arremessar" é a ação de digitação ligada no menu, seja a cesta ou o raio */
@@ -118,6 +119,7 @@ void voltar_ao_normal(Pet *p) {
 }
 
 static int ocioso(const Pet *p) {
+    if (p->cama) return 0; /* na cama da rotina só a música acorda */
     if (p->indo_janela) return 0; /* a caminho da janela de casa: música, trabalho e digitação esperam */
     return p->est == E_PARADO || p->est == E_ANDANDO || p->est == E_SENTADO || p->est == E_DORMINDO
         || p->est == E_CORRENDO || p->est == E_CHUTANDO
@@ -1449,6 +1451,38 @@ void pet_parar(Pet *p) {
     voltar_ao_normal(p);
 }
 
+Rotina rotina_do_horario(int h, int m) {
+    if (h < 0 || h > 23 || m < 0 || m > 59) return ROT_LIVRE;
+    int t = h * 60 + m;
+    if (t >= 22 * 60 || t < 6 * 60) return ROT_NOITE;
+    return t >= 11 * 60 + 30 && t < 12 * 60 + 30 ? ROT_ALMOCO : ROT_LIVRE;
+}
+
+int pet_rotina(Pet *p, Rotina r, int seg_sem_mexer, int dormiu_manual) {
+    if (p->desligado) return 0;
+    if (r == ROT_LIVRE) {
+        if (p->cama && dormiu_manual) { p->cama = 0; return 1; } /* o Dormir do menu segue, sem a cama */
+        if (!p->cama && p->est != E_ALMOCO) return 0;
+        voltar_ao_normal(p);
+        return 1;
+    }
+    if (seg_sem_mexer < ROTINA_OCIOSO_S || p->indo_janela || p->escada.ativa) return 0;
+    if (r == ROT_NOITE ? p->cama || p->musica : p->est == E_ALMOCO) return 0;
+    switch (p->est) {
+    case E_PARADO: case E_ANDANDO: case E_SENTADO: case E_TRABALHANDO: case E_OUVINDO: case E_ALMOCO:
+    case E_CORRENDO: case E_CHUTANDO:
+        break;
+    case E_DORMINDO:
+        if (r == ROT_ALMOCO && dormiu_manual) return 0;
+        break;
+    default: return 0; /* no ar, com a bola na mão ou em animação: tenta na próxima */
+    }
+    p->chutes = 0;
+    mudar(p, r == ROT_NOITE ? E_DORMINDO : E_ALMOCO, 0);
+    p->cama = r == ROT_NOITE;
+    return 1;
+}
+
 int pet_pensar(Pet *p, int ticks) {
     if (p->escada.ativa || p->indo_janela || (p->est != E_PARADO && p->est != E_SENTADO && p->est != E_ANDANDO)) return 0;
     mudar(p, E_PENSANDO, ticks);
@@ -1526,6 +1560,7 @@ void pet_set_musica(Pet *p, int ativo) {
     if (p->desligado) { p->musica = 0; return; }
     p->musica = ativo != 0;
     if (ativo) {
+        if (p->cama) voltar_ao_normal(p);
         if (p->dancar && !p->trabalhando && !p->escada.ativa && ocioso(p)) mudar(p, E_OUVINDO, DANCA_MIN + DANCA_VAR / 2); /* comemora o começo */
     } else if (p->est == E_OUVINDO) {
         mudar(p, E_PARADO, 0);
@@ -1546,7 +1581,7 @@ int detector_musica(DetectorMusica *d, float pico) {
 int pet_precisa_timer(const Pet *p) {
     if (p->desligado) return 0;
     if (p->musica || p->escada.ativa) return 1; /* de fone as notinhas estão sempre subindo */
-    return !(p->est == E_PARADO || p->est == E_SENTADO || p->est == E_DORMINDO || p->est == E_JANELA);
+    return !(p->est == E_PARADO || p->est == E_SENTADO || p->est == E_DORMINDO || p->est == E_JANELA || p->est == E_ALMOCO);
 }
 
 int pet_com_fone(const Pet *p) {

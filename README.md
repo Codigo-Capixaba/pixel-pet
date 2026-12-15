@@ -239,6 +239,8 @@ esquerdo abre o mesmo menu):
   Dr. Domm o item se chama **Disparar raio enquanto digito**; é a mesma opção, e liga e desliga só o
   raio da digitação (a luta é só pelo **Lutar agora**).
   O sorteio só escolhe entre as ligadas; desligando tudo, ele fica parado ou sentado.
+  - **Cama de noite e almoço ao meio-dia:** das 22h às 6h ele dorme na cama e das 11h30 às 12h30 almoça, depois de
+    1 min sem ninguém clicar nele. Um clique o tira de lá; música tocando adia a cama. Vem desligado
 - **Fechar:** encerra o processo de verdade (ligado ou desligado)
 
 As escolhas ficam em `%LOCALAPPDATA%\pixel-pet\config.ini` (`arremessar`, `janela` e `ligado` entre elas).

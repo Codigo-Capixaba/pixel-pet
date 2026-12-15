@@ -18,7 +18,8 @@ typedef enum {
     /* vôlei: pega a bola, levanta, joga pro alto, corre e salta pro saque viagem */
     E_SEGURANDO, E_LANCANDO, E_APROXIMANDO, E_SAQUE,
     E_IMPULSO, /* agacha pra saltar: entre a corrida e o E_SAQUE */
-    E_JANELA   /* de costas na janela de casa, olhando a foto; fica até pet_sair_janela ou um clique */
+    E_JANELA,  /* de costas na janela de casa, olhando a foto; fica até pet_sair_janela ou um clique */
+    E_ALMOCO   /* sentado comendo, até pet_rotina ou um clique */
 } Estado;
 
 /* o que cada bicho faz enquanto você digita (Bicho.acao no bichos.h); 0 = cesta, o padrão */
@@ -464,6 +465,7 @@ typedef struct {
     int janela_pode, pediu_janela, indo_janela;
     float janela_x;
     int sono_pendente; /* mandaram dormir lá no alto: dorme ao pousar */
+    int cama;          /* E_DORMINDO na cama da rotina; qualquer mudar() zera */
     int na_tabua; Ret tabua; /* em cima de plataforma do usuário: não sai dela andando nem escala */
     Escada escada;
     int digitando, arremessar; /* você digitando; arremessar ligado no menu (pet_init liga) */
@@ -582,6 +584,12 @@ void pet_pegar(Pet *p);
 /* anda até alvo_cx por no máximo JANELA_TICKS e fica de costas (E_JANELA); parede ou tempo, desiste.
    0 = ocupado, na escada ou na tábua */
 #define JANELA_TICKS 100
+/* rotina do dia: de noite vai pra cama (E_DORMINDO com Pet.cama) e ao meio-dia almoça (E_ALMOCO), depois de
+   ROTINA_OCIOSO_S sem ninguém mexer nele */
+typedef enum { ROT_LIVRE, ROT_NOITE, ROT_ALMOCO } Rotina;
+#define ROTINA_OCIOSO_S 60
+Rotina rotina_do_horario(int h, int m); /* hora inválida = livre */
+int  pet_rotina(Pet *p, Rotina r, int seg_sem_mexer, int dormiu_manual); /* 1 = mudou de estado */
 int  pet_ir_janela(Pet *p, float alvo_cx);
 void pet_sair_janela(Pet *p);
 void pet_parar(Pet *p); /* andando ou atrás da bola: para onde está */
