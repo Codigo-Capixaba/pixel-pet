@@ -438,6 +438,11 @@ static unsigned apagar_reto(unsigned c) {
     return na << 24 | l << 16 | l << 8 | l;
 }
 
+int hd_sobra(int id, int esc) {
+    int ep = id >= 0 && id < N_HD_BICHOS ? HD_BICHOS[id].escala_pct : 0;
+    return ep > 100 ? (HD_UH * esc * (ep - 100) + 50) / 100 : 0;
+}
+
 int hd_desenhar_icone(int id, unsigned *dst, int s, int ligado) {
     if (id < 0 || id >= N_HD_BICHOS || !dst || s < 1) return 0;
     const HdBicho *b = &HD_BICHOS[id];

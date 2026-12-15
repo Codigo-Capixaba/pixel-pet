@@ -108,7 +108,7 @@ DO_PET Ret g_janelas[MAX_JANELAS];
 DO_PET int g_njanelas;
 DO_PET int g_tamanho = 4, g_esc, g_ml, g_mt, g_mb, g_ww, g_wh; /* esc = px por pixel do sprite */
 DO_PET int g_skin_pct = 100; /* o - e o + da janela: [skin_tamanho] no config.ini, um por skin */
-DO_PET int g_alto;           /* px que a skin passa da altura dos bichos HD: o que fica na cabeça sobe isso */
+DO_PET int g_alto;           /* px que a skin ou o Bender passa da altura dos bichos HD: o que fica na cabeça sobe isso */
 DO_PET int g_reagir_musica = 1, g_musica_ativa, g_audio_leituras;
 DO_PET DetectorMusica g_det;
 DO_PET int g_usar_arremesso = 1, g_digitando;
@@ -981,7 +981,7 @@ static void render(void) {
         for (int k = 0; k < 2; k++) {
             int fase = (g_fase_z + k * 10) % 20;
             int zx = g_ml + g_pet.w * 3 / 4 + fase * s / 2;
-            int zy = (p->cama ? g_mt : topo) + oy + 2 * g_esc - fase * g_esc * 3 / 4;
+            int zy = (p->cama || !g_skin ? g_mt : topo) + oy + 2 * g_esc - fase * g_esc * 3 / 4;
             const char *const *glifo = bin ? (((g_fase_z / 10 + k) & 1) ? SPR_UM : SPR_ZERO) : SPR_LETRA_Z;
             desenhar_sprite(glifo, Z_T, Z_T, zx, zy, s, 0, cor);
         }
@@ -991,7 +991,7 @@ static void render(void) {
         && p->est != E_CAINDO && p->est != E_JANELA && p->est != E_ALMOCO && !pet_arroto_chama(p)) {
         /* duas nuvenzinhas suaves de fumaça subindo do charuto enquanto acordado */
         int base_x = esp ? (g_ml + 2 * g_esc) : (g_ml + g_pet.w - 2 * g_esc);
-        int base_y = topo + oy + (p->est == E_SENTADO ? 3 * g_esc : 1 * g_esc);
+        int base_y = g_mt + oy + (p->est == E_SENTADO ? 3 * g_esc : 1 * g_esc);
         for (int k = 0; k < 2; k++) {
             int fase = (p->ticks + k * 12) % 24;
             int fx = base_x + (esp ? -1 : 1) * (fase * g_esc / 7) + ((fase / 4) & 1 ? g_esc / 2 : -g_esc / 2);
@@ -1045,7 +1045,7 @@ static void render(void) {
 
     /* bordão do raio: do disparo até o fim da pausa, em cima da cabeça */
     int bordao = pet_bordao(p);
-    if (bordao >= 0 && b->nbordoes > 0) desenhar_balao(b->bordoes[bordao % b->nbordoes], 0, topo, 1);
+    if (bordao >= 0 && b->nbordoes > 0) desenhar_balao(b->bordoes[bordao % b->nbordoes], 0, topo - (p->acao == ACAO_ARROTO ? 4 * g_esc : 0), 1); /* o fogo sai da boca */
 
     POINT pos = { (LONG)p->x - g_ml, (LONG)p->y - g_mt }, zero = { 0, 0 };
     SIZE tam = { g_ww, g_wh };
@@ -1137,7 +1137,8 @@ static void criar_superficie_pet(void) {
     g_ml = 32 * g_esc;
     g_mt = 14 * g_esc;
     g_mb = 8 * g_esc; /* folga abaixo dos pés para pernas penduradas na beirada (ex.: Bender sentado) */
-    g_alto = 0;
+    g_alto = g_skin ? 0 : hd_sobra(hd_id_por_nome(BICHOS[g_bicho].nome), g_esc);
+    g_mt += g_alto + (g_alto ? 4 * g_esc : 0);
     if (g_skin) {
         int lado, cima, alt = skin_alt_px();
         skin_alcance(skin_info(g_skin), alt, &lado, &cima);

@@ -6888,6 +6888,7 @@ static void test_hd_todos(void) {
         test_hd(BICHOS[bi].nome);
     }
     CHECK(n_hd == 11);
+    CHECK(hd_sobra(hd_id_por_nome(L"Bender"), 5) == 26 && !hd_sobra(hd_id_por_nome(L"Gato"), 5) && !hd_sobra(-1, 5));
 }
 
 static void test_bender_arroto(void) {
