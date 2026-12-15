@@ -1472,7 +1472,8 @@ int sim_balao(void) {
 int sim_balao_tipo(void) { return g_balao.wnd ? (int)g_balao.a.tipo : -1; }
 int sim_balao_junto(void) {
     int i = idx_de(g_balao.wnd);
-    Ret r = balao_lugar();
+    int esq;
+    Ret r = balao_lugar(&esq);
     return i >= 0 && S.j[i].x == r.l && S.j[i].y == r.t;
 }
 void sim_balao_clique(void) { balao_proc(g_balao.wnd, WM_LBUTTONUP, 0, 0); }

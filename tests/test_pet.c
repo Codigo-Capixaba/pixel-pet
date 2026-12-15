@@ -6951,6 +6951,85 @@ static void test_skin_ler(void) {
     }
 }
 
+static void test_skin_balao(void) {
+    static Skin k;
+    CHECK(skin_ler(SK_BASE SK_PAR, &k) && !k.balao.suave && k.balao.raio == 10 && k.fala[0] == -1);
+    CHECK(skin_ler(SK_BASE "balao=suave\nbalao_fundo=#FFF0E0\nbalao_borda=#123456\nbalao_texto=#abcdef\nbalao_destaque=#FF8000\n"
+                   "balao_raio=12\nbalao_borda_px=2.5\nbalao_fonte=Fonte \xC3\xA9\nbalao_fonte_arquivo=fonte.otf\nbalao_fonte_pt=8.5\n"
+                   "balao_destaque_px=6\nbalao_nova=1\nfala=40,30\n" SK_PAR, &k));
+    const BalaoEstilo *b = &k.balao;
+    CHECK(b->suave && b->fundo == 0xFFF0E0 && b->borda == 0x123456 && b->texto == 0xABCDEF && b->destaque == 0xFF8000 && b->tem_destaque);
+    CHECK(b->raio == 12 && b->borda_px == 2.5f && b->fonte_pt == 8.5f && b->destaque_px == 6);
+    CHECK(!wcscmp(b->fonte, L"Fonte \x00e9") && !strcmp(b->fonte_arquivo, "fonte.otf") && k.fala[0] == 40 && k.fala[1] == 30);
+    /* valor ruim fica no padrão e a skin continua valendo */
+    CHECK(skin_ler(SK_BASE "balao=pixel\nbalao_fundo=branco\nbalao_texto=#12345G\nbalao_destaque=#12345\nbalao_raio=100\nbalao_borda_px=nan\n"
+                   "balao_fonte_pt=2\nbalao_fonte=\xFF\nbalao_fonte_arquivo=..\\fora.otf\nbalao_destaque_px=-1\nfala=40\n" SK_PAR, &k));
+    BalaoEstilo pad = balao_padrao();
+    CHECK(!memcmp(b, &pad, sizeof pad) && k.fala[0] == -1 && k.fala[1] == -1);
+    static const char *const ARQ[] = { "sub/f.otf", "c:f.ttf", "f.exe", ".ttf", "f.ttf.dll", "..\\f.ttf", "\\\\x\\f.ttf" };
+    for (int i = 0; i < NQ(ARQ); i++) {
+        balao_chave(&pad, "_fonte_arquivo", ARQ[i]);
+        CHECK(!pad.fonte_arquivo[0]);
+    }
+    static const char *const FALA[] = { "-1,3", "3,-1", "a,b", "", "5000,1", "1,5000", "," };
+    for (int i = 0; i < NQ(FALA); i++) {
+        char txt[600];
+        snprintf(txt, sizeof txt, "%sfala=%s\n%s", SK_BASE, FALA[i], SK_PAR);
+        CHECK(skin_ler(txt, &k) && k.fala[0] == -1 && k.fala[1] == -1);
+    }
+}
+
+static void test_balao_suave(void) {
+    BalaoEstilo e = balao_padrao();
+    e.tem_destaque = 1;
+    e.destaque = 0xF08020;
+    int w, h, tx, ty;
+    BalaoGeo g = suave_geo(&e, 200, 40, 4, 1, 1, &w, &h, &tx, &ty);
+    CHECK(w == 2 * 8 + 4 + 2 * 12 + 200 && h == 8 + 2 * 12 + 40 + 24 && tx == 8 + 4 + 12 && ty == 20);
+    CHECK(g.ponta_x == 6.5f && g.ponta_y == (float)h && g.rabo_x1 <= g.x1);
+    unsigned *px = calloc((size_t)w * h, 4);
+    CHECK(px != NULL);
+    if (!px) return;
+    suave_pintar(px, w, h, &g, &e);
+    CHECK(px[40 * w + w / 2] == 0xFFFFFFFF);          /* fundo */
+    CHECK(px[40 * w + 10] == 0xFFF08020);             /* faixa */
+    CHECK((px[8 * w + 8] >> 24) < 90);                /* canto arredondado: só sombra */
+    CHECK(px[0] >> 24 < 8);
+    CHECK(px[(h - 6) * w + 10] >> 24 > 200 && px[(h - 6) * w + w - 11] >> 24 == 0); /* a ponta */
+    int ok = 1;
+    for (int i = 0; i < w * h; i++) { /* pré-multiplicado: nenhuma cor passa do alfa */
+        unsigned p = px[i], a = p >> 24;
+        ok &= (p & 255) <= a && (p >> 8 & 255) <= a && (p >> 16 & 255) <= a;
+    }
+    CHECK(ok);
+    g.espelha = 1;
+    suave_pintar(px, w, h, &g, &e);
+    CHECK(px[(h - 6) * w + w - 11] >> 24 > 200 && px[(h - 6) * w + 10] >> 24 == 0);
+    CHECK(px[40 * w + 10] == 0xFFF08020); /* a faixa não vira */
+    unsigned char cob[4] = { 255, 0, 128, 255 };
+    suave_texto(px, w, h, cob, 2, 2, w / 2, 40, 0x0A0B0C);
+    CHECK(px[40 * w + w / 2] == 0xFF0A0B0C && px[40 * w + w / 2 + 1] == 0xFFFFFFFF && px[41 * w + w / 2] >> 24 == 255);
+    suave_texto(px, w, h, cob, 2, 2, w - 1, h - 1, 0); /* cortado na borda */
+    suave_texto(px, w, h, cob, 2, 2, -1, -1, 0);
+    free(px);
+    e.raio = 64; /* raio e rabicho sempre dentro do corpo */
+    for (int t = 1; t < 60; t += 7) {
+        g = suave_geo(&e, t, 12, 2, 1.5f, 1, &w, &h, &tx, &ty);
+        CHECK(g.raio * 2 <= g.y1 - g.y0 && g.raio * 2 <= g.x1 - g.x0 && g.rabo_x0 >= g.x0 && g.rabo_x1 <= g.x1);
+    }
+    suave_geo(&e, 100, 20, 4, 1, 0, &w, &h, &tx, &ty);
+    CHECK(h == 8 + 24 + 20 + 8); /* sem rabicho, só a margem */
+
+    Ret tela = { 0, 0, 1920, 1040 };
+    int esq;
+    Ret r = balao_na_boca((Ret){ 400, 900, 480, 1000 }, 20, -50, 200, 80, 4, tela, &esq);
+    CHECK(!esq && r.l == 440 + 20 - 6 && r.b == 950);
+    r = balao_na_boca((Ret){ 1800, 900, 1880, 1000 }, 20, -50, 200, 80, 4, tela, &esq);
+    CHECK(esq && r.r == 1840 - 20 + 6 && r.b == 950);
+    r = balao_na_boca((Ret){ -50, 0, 30, 60 }, 20, -50, 200, 80, 4, tela, &esq);
+    CHECK(r.l >= 0 && r.t == 0 && r.r - r.l == 200);
+}
+
 /* os quadros do Jinbe servidos como skin de verdade, lidos do disco */
 static void test_skin_desenhar(void) {
     const wchar_t *ini = L"tools\\hd\\skin.ini";
@@ -9471,6 +9550,8 @@ int main(void) {
     test_hd(BICHOS[BICHO_JINBE].nome);
     test_hd_so_do_jinbe();
     test_skin_ler();
+    test_skin_balao();
+    test_balao_suave();
     test_skin_desenhar();
     test_ritmo();
     test_posicao_balao();

@@ -492,9 +492,14 @@ static void papel_generico(int papel, int *pose, int *qi, int *giro) {
     }
 }
 
+#define SKIN_ALT 19 /* altura em pé da skin, em pixels do sprite: a do Jinbe e do Shih Tzu */
+
+#include "balao_tela.c" /* balão arredondado das skins */
+
 /* centrado: em cima da cabeça (bordão do raio); senão começa em x e, sem espaço à direita na tela, vai
    pro lado esquerdo da cabeça (pensando) */
 static void desenhar_balao(const WCHAR *txt, int x, int y_base, int centrado) {
+    if (desenhar_balao_suave(txt, x, y_base, centrado)) return;
     HGDIOBJ fonte_antiga = SelectObject(g_memdc, g_fonte);
     int pad = g_esc * 2, maxw = g_ml - pad * 2;
     WCHAR linhas[6][80];
@@ -765,8 +770,6 @@ static SkPapel papel_da_pose(const Pet *p, int pose) {
     if (p->est == E_PENSANDO) return SK_PENSANDO;
     return p->est == E_CORRENDO ? SK_CORRENDO : PAPEL[pose];
 }
-
-#define SKIN_ALT 19 /* altura em pé da skin, em pixels do sprite: a do Jinbe e do Shih Tzu */
 
 static int desenhar_skin(const Pet *p, int pose, int fone, int esp, int oy) {
     static int est_ant = -1, t_ant;
@@ -1858,7 +1861,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
                 for (int i = 0; i < n; i++) FindCloseChangeNotification(vigias[i]);
                 if (g_mutex) ReleaseMutex(g_mutex);
                 if (!g_extra) for (int e = 1; e <= MAX_EXTRA; e++) extra_parar(e);
-                skin_fechar(g_skin);
+                fechar_skin();
                 hd_encerrar();
                 return 0;
             }

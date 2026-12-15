@@ -2,6 +2,7 @@
    camera_tela.c) e não compila sozinho. Só o pet principal avisa. A fila e os textos ficam no avisos.c. */
 
 #define AVISOS_TICK_MS 2000
+#define BALAO_LARG 260
 enum { AO_FIM, AO_PAUSA, AO_RECADOS, AO_CHUVA, AO_AR, AO_LEMBRETES, AO_VERSICULOS, AO_REUNIOES, AO_EMAILS, N_AO };
 static const struct { const WCHAR *chave, *rotulo; } AVISOS_OPC[N_AO] = {
     { L"fim", L"Sess\x00e3o do Claude terminou" },
@@ -27,6 +28,7 @@ static struct {
     HBITMAP dib;
     HGDIOBJ orig;
     int w, h, x, y;
+    int suave, esc, esq, troca; /* o balão da skin: escala, lado do rabicho e a skin de quando foi desenhado */
     long long fecha;
     Aviso a;
 } g_balao;
@@ -60,33 +62,47 @@ static CtxAviso avisos_contexto(void) {
 
 /* ---------- o balão ---------- */
 
-static Ret balao_lugar(void) {
+static Ret balao_lugar(int *esquerda) {
     Ret corpo = { (int)g_pet.x, (int)g_pet.y, (int)g_pet.x + g_pet.w, (int)g_pet.y + g_pet.h };
     POINT c = { (corpo.l + corpo.r) / 2, (corpo.t + corpo.b) / 2 };
-    return posicao_balao(corpo, g_balao.w, g_balao.h, 2 * g_esc, tela_do_ponto(c));
+    Ret tela = tela_do_ponto(c);
+    *esquerda = 0;
+    if (!g_balao.suave || !g_skin) return posicao_balao(corpo, g_balao.w, g_balao.h, 2 * g_esc, tela);
+    const Skin *k = skin_info(g_skin);
+    const SkinPapel *p = &k->p[SK_PARADO];
+    if (k->fala[0] >= 0) {
+        int alt = SKIN_ALT * g_esc;
+        return balao_na_boca(corpo, MulDiv(2 * k->fala[0] - p->largura, alt, 2 * k->altura_px),
+                             MulDiv(k->fala[1] - p->chao - 1, alt, k->altura_px), g_balao.w, g_balao.h, g_esc, tela, esquerda);
+    }
+    Ret r = posicao_balao(corpo, g_balao.w, g_balao.h, -2 * g_esc, tela);
+    *esquerda = r.l < corpo.l;
+    return r;
 }
+
+static int balao_pintar_aviso(void);
 
 /* no fim de cada render: o balão anda junto com o pet */
 static void balao_seguir(void) {
     if (!g_balao.wnd) return;
-    Ret r = balao_lugar();
+    int esq;
+    Ret r = balao_lugar(&esq);
+    if (g_balao.troca != g_suave.troca || (g_balao.suave && (g_balao.esc != g_esc || g_balao.esq != esq))) {
+        balao_pintar_aviso();
+        return;
+    }
     if (r.l == g_balao.x && r.t == g_balao.y) return;
     g_balao.x = r.l;
     g_balao.y = r.t;
     SetWindowPos(g_balao.wnd, NULL, r.l, r.t, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-static void balao_abrir(const Aviso *a) {
-    static WCHAR txt[AVISO_TXT];
-    if (MultiByteToWideChar(CP_UTF8, 0, a->texto, -1, txt, NQ(txt)) <= 0) return;
-    int dpi = (int)GetDpiForWindow(g_wnd), pad, s1;
-    if (!dpi) dpi = 96;
-    pad = MulDiv(10, dpi, 96);
-    s1 = MulDiv(2, dpi, 96);
+static unsigned *balao_cartao(WCHAR *txt, int dpi) {
+    int pad = MulDiv(10, dpi, 96);
     HFONT fonte = CreateFontW(-MulDiv(10, dpi, 72), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0,
                               L"Segoe UI");
     UINT f = DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX;
-    RECT r = { 0, 0, MulDiv(260, dpi, 96), 0 };
+    RECT r = { 0, 0, MulDiv(BALAO_LARG, dpi, 96), 0 };
     HDC mede = CreateCompatibleDC(NULL);
     HGDIOBJ f0 = SelectObject(mede, fonte);
     DrawTextW(mede, txt, -1, &r, f | DT_CALCRECT);
@@ -94,7 +110,7 @@ static void balao_abrir(const Aviso *a) {
     DeleteDC(mede);
     int w = r.right + 2 * pad, h = r.bottom + 2 * pad;
     unsigned *px = dib_nova(&g_balao.dc, &g_balao.dib, &g_balao.orig, w, h);
-    if (!px) { DeleteObject(fonte); return; }
+    if (!px) { DeleteObject(fonte); return NULL; }
     f0 = SelectObject(g_balao.dc, fonte);
     cam_ret(g_balao.dc, (Ret){ 0, 0, w, h }, 0xFFFFFF);
     SetBkMode(g_balao.dc, TRANSPARENT);
@@ -103,23 +119,61 @@ static void balao_abrir(const Aviso *a) {
     DrawTextW(g_balao.dc, txt, -1, &r, f);
     SelectObject(g_balao.dc, f0);
     DeleteObject(fonte);
-    widget_cartao(px, w, h, MulDiv(8, dpi, 96), s1, cor('D'));
+    widget_cartao(px, w, h, MulDiv(8, dpi, 96), MulDiv(2, dpi, 96), cor('D'));
     g_balao.w = w;
     g_balao.h = h;
+    return px;
+}
+
+/* o balão da skin; o lado do rabicho depende de onde ele cabe, então o lugar sai antes do desenho */
+static unsigned *balao_da_skin(const BalaoEstilo *e, const WCHAR *txt, int dpi) {
+    float k = (float)dpi / 96;
+    RECT t = suave_medir(e, (UINT)dpi, txt, MulDiv(BALAO_LARG, dpi, 96), SUAVE_LARGURA);
+    if (t.right < (int)(40 * k)) t.right = (int)(40 * k); /* o rabicho cabe embaixo */
+    if (t.bottom < 1) return NULL;
+    int w, h, tx, ty;
+    BalaoGeo g = suave_geo(e, t.right, t.bottom, g_esc, k, 1, &w, &h, &tx, &ty);
+    unsigned *px = dib_nova(&g_balao.dc, &g_balao.dib, &g_balao.orig, w, h);
+    if (!px) return NULL;
+    g_balao.w = w;
+    g_balao.h = h;
+    g_balao.suave = 1;
+    balao_lugar(&g_balao.esq);
+    g.espelha = g_balao.esq;
+    suave_pintar(px, w, h, &g, e);
+    suave_escrever(e, (UINT)dpi, px, w, h, tx, ty, t.right, t.bottom, txt, SUAVE_LARGURA);
+    return px;
+}
+
+/* desenha o aviso de g_balao.a e põe na tela; 0 = não deu */
+static int balao_pintar_aviso(void) {
+    WCHAR txt[AVISO_TXT];
+    if (MultiByteToWideChar(CP_UTF8, 0, g_balao.a.texto, -1, txt, NQ(txt)) <= 0) return 0;
+    const BalaoEstilo *e = balao_estilo();
+    int dpi = (int)dpi_do_pet(), esq;
+    g_balao.suave = 0;
+    g_balao.esc = g_esc;
+    g_balao.troca = g_suave.troca;
+    if (!(e && balao_da_skin(e, txt, dpi)) && !balao_cartao(txt, dpi)) return 0;
     if (!g_balao.wnd)
         g_balao.wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"pixel-pet-aviso",
                                       L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
-    if (!g_balao.wnd) return;
-    Ret l = balao_lugar();
+    if (!g_balao.wnd) return 0;
+    Ret l = balao_lugar(&esq);
     g_balao.x = l.l;
     g_balao.y = l.t;
-    g_balao.a = *a;
-    g_balao.fecha = aviso_fecha(a, relogio());
     POINT pos = { l.l, l.t }, zero = { 0, 0 };
-    SIZE tam = { w, h };
+    SIZE tam = { g_balao.w, g_balao.h };
     BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
     UpdateLayeredWindow(g_balao.wnd, NULL, &pos, &tam, g_balao.dc, &zero, 0, &bf, ULW_ALPHA);
     ShowWindow(g_balao.wnd, SW_SHOWNOACTIVATE);
+    return 1;
+}
+
+static void balao_abrir(const Aviso *a) {
+    g_balao.a = *a;
+    g_balao.fecha = aviso_fecha(a, relogio());
+    balao_pintar_aviso();
 }
 
 static void balao_fechar(void) {

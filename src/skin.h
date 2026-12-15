@@ -4,6 +4,7 @@
 #define SKIN_H
 
 #include <wchar.h>
+#include "balao.h"
 
 typedef enum {
     SK_PARADO, SK_PISCAR, SK_ANDAR, SK_SENTADO, SK_ESPREGUICAR, SK_PENSANDO, SK_TRABALHANDO, SK_PEGO, SK_CAINDO,
@@ -26,6 +27,8 @@ typedef struct {
     int altura_px; /* altura do personagem em pé no PNG */
     int fps;       /* 10 ou 20 */
     int ritmo;     /* de cada 10 decisões, quantas são de agir; 0 = o padrão */
+    BalaoEstilo balao;
+    int fala[2];   /* a boca no PNG do parado, onde encosta a ponta do balão arredondado; -1 = do lado do pet */
     SkinPapel p[N_SK];
 } Skin;
 
@@ -47,6 +50,7 @@ typedef struct SkinAberta SkinAberta;
 SkinAberta *skin_abrir(const wchar_t *dir);
 void skin_fechar(SkinAberta *s);
 const Skin *skin_info(const SkinAberta *s);
+const wchar_t *skin_pasta(const SkinAberta *s);
 int skin_tem(const SkinAberta *s, SkPapel p); /* o papel mesmo, sem reserva */
 /* desenha com os pés em (cx, pes) e alt px de altura em pé; novo = o pet acabou de entrar no estado (o papel sem loop
    recomeça); 0 = não deu (quem chama desenha o bicho de sempre) */

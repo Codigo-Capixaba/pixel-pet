@@ -82,8 +82,7 @@ static void vestir(int i) {
 }
 
 static void trocar_bicho(int i) {
-    skin_fechar(g_skin);
-    g_skin = NULL;
+    fechar_skin();
     g_skin_pasta[0] = 0;
     vestir(i);
 }
@@ -123,7 +122,7 @@ static void skins_menu(HMENU m) {
 static void trocar_skin(const WCHAR *pasta) {
     SkinAberta *s = skin_da_pasta(pasta);
     if (!s) return;
-    skin_fechar(g_skin);
+    fechar_skin();
     g_skin = s;
     lstrcpynW(g_skin_pasta, pasta, NQ(g_skin_pasta));
     vestir(0); /* a skin só muda o desenho; as brincadeiras são as do original */

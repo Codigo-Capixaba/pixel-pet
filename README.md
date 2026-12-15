@@ -250,6 +250,26 @@ esquerdo abre o mesmo menu):
   `caindo`, `pouso`, `pulo`, `dormindo`, `cama`, `almoco`, `escalando`, `chutando`, `aceno`, `carta`, `soco`, `ouvindo` e
   `costas`; o que faltar usa outro parecido. `espelha=1` vira com a direção, `inicio=` é o número do primeiro arquivo e
   `fone_pasta=`/`fone_arquivo=` são a mesma pose de fone. PNG de até 2048 px e 8 MB, nomes sem acento nem espaço
+  - **Balão arredondado**, opcional, também no `[skin]`: com `balao=suave`, os avisos, as respostas e o "pensando" saem num
+    balão com as cores e a fonte da skin. Cada chave é opcional, e valor errado fica no padrão:
+
+    ```ini
+    balao=suave
+    balao_fundo=#FFFFFF
+    balao_borda=#333333
+    balao_texto=#222222
+    balao_destaque=#FF8000
+    balao_destaque_px=4
+    balao_raio=10
+    balao_borda_px=1.5
+    balao_fonte=Segoe UI
+    balao_fonte_pt=9
+    balao_fonte_arquivo=minha.ttf
+    fala=250,70
+    ```
+
+    `balao_destaque=` põe uma faixa à esquerda, `balao_fonte_arquivo=` é um `.ttf` ou `.otf` na pasta da skin (o nome da
+    família vai em `balao_fonte=`) e `fala=` é o ponto da boca no PNG do parado, onde encosta a ponta do balão
 - **Agente de IA:** perguntas respondidas pelo [Claude Code](https://claude.com/claude-code) que você já tem instalado e
   logado; o pet não traz IA nenhuma nem guarda chave. Vem desligado. Cada pergunta gasta do seu plano do Claude
   - **Dois cliques pergunta ao Claude:** dois cliques no pet (ou Ctrl+Alt+J) abrem uma caixinha; Enter envia e a resposta
@@ -447,6 +467,7 @@ Wakanda e da luta.
 | `src/agente.c`, `src/cli_proc.c` | Agente de IA: linha de comando, prompts e leitura da resposta (lógica pura), e o processo escondido do `claude.exe`. A caixinha e o balão ficam no `src/agente_tela.c` |
 | `src/outlook_net.c` | Leitura do Outlook por COM, numa thread; `tests/outlook_falso.c` é um Outlook de mentira pros testes |
 | `src/camera.c`, `src/camera_net.c` | Câmeras: a lógica pura (URL da foto, validade, geometria do widget e da janela de casa, fases e sorteio dela) e o download numa thread (WinHTTP, JPEG pelo WIC) |
+| `src/skin.c`, `src/balao.c` | Skins em PNG do usuário: o `skin.ini`, os quadros e o balão arredondado (a parte com janela fica no `src/balao_tela.c`) |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
 | `src/versao.c`, `src/atualizar.c` | Versão gravada no build e atualização automática (WinHTTP, SHA-256, troca do exe) |
 | `tools/gerar_bichos.mjs` | Gera `src/bichos.h` (commitado; o build não roda Node) com as regras comuns: as poses derivadas de cada bicho, fone, notebook, vôlei, ação de digitação, balão do clique e bordões |

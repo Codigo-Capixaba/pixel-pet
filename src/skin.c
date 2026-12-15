@@ -71,6 +71,14 @@ static int chave_skin(Skin *k, const char *c, const char *v) {
         if (fim == v || (*fim && *fim != ',') || n < 1 || n > 10) return 0;
         k->ritmo = (int)n;
     }
+    if (!strncmp(c, "balao", 5)) balao_chave(&k->balao, c + 5, v); /* balão errado não derruba a skin */
+    if (!strcmp(c, "fala")) {
+        char *meio;
+        long x = strtol(v, &meio, 10), y = *meio == ',' ? strtol(meio + 1, NULL, 10) : -1;
+        int ok = meio != v && x >= 0 && x < HD_PNG_MAX && y >= 0 && y < HD_PNG_MAX;
+        k->fala[0] = ok ? (int)x : -1;
+        k->fala[1] = ok ? (int)y : -1;
+    }
     return 1;
 }
 
@@ -84,6 +92,8 @@ static char *aparar(char *s) {
 int skin_ler(const char *txt, Skin *k) {
     memset(k, 0, sizeof *k);
     k->fps = 10;
+    k->balao = balao_padrao();
+    k->fala[0] = k->fala[1] = -1;
     for (int i = 0; i < N_SK; i++) k->p[i].chao = -1;
     int sec = -1, ruim[N_SK] = { 0 }, valida = 1; /* sec: -1 = outra, N_SK = [skin], senão o papel */
     char linha[256];
@@ -274,6 +284,7 @@ void skin_fechar(SkinAberta *s) {
 }
 
 const Skin *skin_info(const SkinAberta *s) { return &s->k; }
+const wchar_t *skin_pasta(const SkinAberta *s) { return s->dir; }
 int skin_tem(const SkinAberta *s, SkPapel p) { return s->k.p[p].tem; }
 
 int skin_desenhar(SkinAberta *s, SkPapel pedido, int fone, int espelhar, int novo, unsigned long long agora, int alt,
