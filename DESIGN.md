@@ -118,6 +118,7 @@ leve possível em RAM e CPU**.
   é lido na primeira vez que aparece, recortado e guardado na escala; passou de 48 MB, o cache recomeça. Nome de
   pasta e de arquivo só aceita letra, número, `_`, `-` e `.`, então o manifesto não sai da pasta da skin. Com `assento=`,
   o desenho desce até essa linha encostar na superfície, metade do que falta por quadro, e a janela ganha a sobra embaixo.
+  No chão da tela, o pet fica logo acima da barra de tarefas enquanto a perna passa por cima dela.
 - **Agente de IA** (`agente.c`, `cli_proc.c`, `agente_tela.c`): `claude -p` com `--safe-mode --restricted`, `dontAsk` e
   `--tools ""`, com o texto pelo stdin. O `--setting-sources` sozinho não bastava: a sessão ainda lia o `CLAUDE.md`
   global da pessoa. Só com `pastas=` entram Read, Grep e Glob, presos a elas. O e-mail é texto de estranho: vai entre
