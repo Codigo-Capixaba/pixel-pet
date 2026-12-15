@@ -246,9 +246,11 @@ typedef struct {
 } HdBicho;
 
 #include "shih_tzu_hd.h"
+#include "jinbe_hd.h"
 
 static const HdBicho HD_BICHOS[] = {
     HD_BICHO_SHIH_TZU,
+    HD_BICHO_JINBE,
 };
 #define N_HD_BICHOS ((int)(sizeof(HD_BICHOS) / sizeof(HD_BICHOS[0])))
 

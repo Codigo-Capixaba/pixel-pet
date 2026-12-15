@@ -1594,7 +1594,7 @@ static int tem_cor(const Bicho *b, char c) {
 #define BASQUETE BICHO_BASQUETE
 #define DOMM BICHO_DOMM
 static void test_bichos(void) {
-    CHECK(N_BICHOS == 14);
+    CHECK(N_BICHOS == 15);
     CHECK(BICHOS[BASQUETE].pose[P_ARREMESSO].n == N_ARQ && BICHOS[BASQUETE].fone[P_ARREMESSO].n == N_ARQ);
     CHECK(BICHOS[0].pose[P_ARREMESSO].q == NULL && BICHOS[0].pose[P_ARREMESSO].n == 0);
     CHECK(BICHOS[DOMM].pose[P_RAIO].n == N_RQ && BICHOS[DOMM].fone[P_RAIO].n == N_RQ);
@@ -6808,10 +6808,10 @@ static int contar_opacos(const unsigned *px, int n) {
     return k;
 }
 
-static void test_hd_shih_tzu(void) {
+static void test_hd(const wchar_t *nome) {
     CHECK(hd_id_por_nome(L"Original") == -1);
     CHECK(hd_id_por_nome(L"Gato") == -1);
-    int id = hd_id_por_nome(L"Shih Tzu");
+    int id = hd_id_por_nome(nome);
     CHECK(id >= 0);
 
     int esc = 4, ml = 32 * esc, mt = 14 * esc, ww = SPR_W * esc + 2 * ml, wh = SPR_H * esc + mt;
@@ -9203,7 +9203,8 @@ int main(void) {
     test_rede_hmac();
     test_rede_selo();
     test_rede_vel_bola();
-    test_hd_shih_tzu();
+    test_hd(BICHOS[BICHO_SHIH_TZU].nome);
+    test_hd(BICHOS[BICHO_JINBE].nome);
     test_posicao_balao();
     test_cam_url();
     test_cam_janela();

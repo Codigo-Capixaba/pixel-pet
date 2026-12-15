@@ -13,7 +13,7 @@ As folhas saem de `python tools/gerar_variantes.py` (precisa de Pillow), lendo `
 Além do original, dá pra trocar o bicho pelo menu **Bichinho**: gato, sapo, fantasminha, pinguim,
 robozinho, gotinha, o Chico (cachorro salsicha), o Gemini (estrelinha), o gatinho laranja (malhado),
 a bola de basquete (de gorro de Natal), a capivara, o **Shih Tzu** (em alta definição, com ilustração
-2D pintada) e o
+2D pintada), o **Jinbe** (também em alta definição, homem-peixe de quimono) e o
 **Dr. Domm**, um vilão caricato de máscara de metal, capuz e capa verde, que fala de si mesmo na
 terceira pessoa. Todos fazem as mesmas coisas (o Dr. Domm voa parede acima em vez de escalar, voa
 em vez de subir a escada de tábuas, enquanto você digita dispara o Raio Domm no lugar da cesta e,
@@ -23,11 +23,12 @@ cada um:
 [fantasminha](docs/variantes-fantasminha.png), [pinguim](docs/variantes-pinguim.png),
 [robozinho](docs/variantes-robozinho.png), [gotinha](docs/variantes-gotinha.png),
 [Chico](docs/variantes-chico.png), [Gemini](docs/variantes-gemini.png),
-[gatinho laranja](docs/variantes-gato-laranja.png), [basquete](docs/variantes-basquete.png), [Dr. Domm](docs/variantes-domm.png), [capivara](docs/variantes-capivara.png), [Shih Tzu](docs/variantes-shih-tzu.png).
+[gatinho laranja](docs/variantes-gato-laranja.png), [basquete](docs/variantes-basquete.png), [Dr. Domm](docs/variantes-domm.png), [capivara](docs/variantes-capivara.png), [Shih Tzu](docs/variantes-shih-tzu.png), [Jinbe](docs/variantes-jinbe.png).
 
 > **Projeto de fã, não oficial.** Inspirado no mascote do Claude Code, mas com personagem e sprites
 > desenhados do zero. Não é afiliado, patrocinado nem endossado pela Anthropic. "Claude" e
-> "Claude Code" são marcas da Anthropic.
+> "Claude Code" são marcas da Anthropic. O bichinho Jinbe é homenagem de fã ao personagem de One Piece,
+> que pertence aos seus donos; o desenho foi feito do zero.
 
 ## O que ele faz
 
