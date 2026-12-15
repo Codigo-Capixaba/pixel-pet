@@ -92,6 +92,7 @@ static void agente_trocar_motor(AgMotor m) {
         int sim = MessageBoxW(g_wnd, t, L"Pixel Pet", MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST) == IDYES;
         perguntando = 0;
         if (!sim) return;
+        if (cli_ocupado(CLI_PERGUNTA)) { g_aviso_pend = L"Ainda estou pensando na outra\x2026"; return; } /* pelo atalho, com a caixa aberta */
     }
     WCHAR w[16];
     wsprintfW(w, L"%S", AG_ID[m]);

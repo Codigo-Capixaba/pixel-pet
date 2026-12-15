@@ -9249,6 +9249,7 @@ static void test_agente_motores(void) {
     CHECK(ag_cmd_pergunta(&c, cmd, sizeof cmd) && tem(cmd, " \"-m\" \"x/y\" \"-s\" \"ses_abcDEF123456\"") && !tem(cmd, "notas") && !tem(cmd, "--auto"));
     /* o OpenCode recebe tudo negado pelo ambiente, e a configuração da pessoa fica de fora */
     CHECK(ag_ambiente(AG_OPENCODE, c.nome, "C:\\vazia", env, sizeof env));
+    CHECK(var_env(env, "OPENCODE_TEST_HOME=C:\\vazia"));
     const char *cfg = var_env(env, "OPENCODE_CONFIG_CONTENT="), *xdg = var_env(env, "XDG_CONFIG_HOME=");
     CHECK(cfg && xdg && !strcmp(xdg, "C:\\vazia") && var_env(env, "OPENCODE_DISABLE_CLAUDE_CODE=1") && var_env(env, "OPENCODE_PERMISSION="));
     CHECK(cfg && tem(cfg, "\"permission\":{\"*\":\"deny\"},\"agent\"") && tem(cfg, "\"mode\":\"primary\",\"permission\":{\"*\":\"deny\"}") && !tem(cfg, "allow"));
@@ -9284,6 +9285,7 @@ static void test_agente_motores(void) {
     CHECK(ag_ler_pergunta(AG_OPENCODE, OC("```json\\n{\\\"resposta\\\":\\\"oi\\\"}\\n```"), &r) && !strcmp(r.texto, "oi") && !r.lembrete[0]);
     CHECK(ag_ler_pergunta(AG_OPENCODE, OC("S\xc3\xa3o quatro."), &r) && !strcmp(r.texto, "S\xc3\xa3o quatro.")); /* respondeu sem o JSON */
     CHECK(!ag_ler_pergunta(AG_OPENCODE, OC("{\\\"outra\\\":1}"), &r));
+    CHECK(ag_ler_pergunta(AG_OPENCODE, OC("Use int f(){} no C"), &r) && !strcmp(r.texto, "Use int f(){} no C") && !r.lembrete[0]);
     CHECK(!ag_ler_pergunta(AG_OPENCODE, OC("oi") "{\"type\":\"error\",\"error\":{\"name\":\"x\"}}\n", &r) && !ag_ler_pergunta(AG_OPENCODE, "", &r));
 
 #define OC_LOG "timestamp=1 level=ERROR run=a message=\"stream error\" agent=pet error.error=\"AI_APICallError: Free \\\"usage\\\" limit\"\n"

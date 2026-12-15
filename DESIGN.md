@@ -129,7 +129,8 @@ leve possível em RAM e CPU**.
   sua linha. Pra fechar um extra o principal pede e espera, nunca mata a thread. Com 4 pets, a memória privada caiu de
   13,4 MB (um processo cada) pra 4,8 MB; em troca, um erro fatal num pet derruba todos.
 - **OpenCode e Codex** (só nas perguntas): as travas foram conferidas olhando o que cada um manda pro modelo, com um servidor
-  local no lugar do provedor. OpenCode: agente próprio com `"*": "deny"` e `XDG_CONFIG_HOME` numa pasta vazia; sai sem
+  local no lugar do provedor. OpenCode: agente próprio com `"*": "deny"` e `XDG_CONFIG_HOME` e `OPENCODE_TEST_HOME` numa pasta vazia (sem a
+  segunda ele lia o `~/.opencode` e subia os MCPs de lá); sai sem
   ferramenta nenhuma. Codex: sandbox só leitura, aprovação `never`, web desligada e onze recursos desligados; sobra o
   `exec` de JavaScript, que falha sem o `code_mode_host`. Nome de recurso desconhecido derruba o Codex, por isso versão antiga
   não serve. O OpenCode fica tentando de novo quando o provedor recusa e só conta no stderr: o `cli_proc.c` junta as duas

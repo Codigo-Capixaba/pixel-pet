@@ -109,7 +109,9 @@ int ag_ambiente(AgMotor m, const char *nome, const char *config, char *out, int 
     if (m != AG_OPENCODE) return 1;
     sistema_pergunta(nome, 1, sis);
     for (int i = 0; i < (int)(sizeof FIXOS / sizeof FIXOS[0]); i++) ok = ok && somar(out, &n, max - 1, FIXOS[i]) && por(out, &n, max - 1, '\0');
+    /* a casa também: ele lê o ~\.opencode, com os MCPs de lá. O login fica em XDG_DATA_HOME e segue valendo */
     ok = ok && somar(out, &n, max - 1, "XDG_CONFIG_HOME=") && somar(out, &n, max - 1, config) && por(out, &n, max - 1, '\0');
+    ok = ok && somar(out, &n, max - 1, "OPENCODE_TEST_HOME=") && somar(out, &n, max - 1, config) && por(out, &n, max - 1, '\0');
     ok = ok && somar(out, &n, max - 1, "OPENCODE_CONFIG_CONTENT={\"autoupdate\":false,\"share\":\"disabled\",\"snapshot\":false,"
                                        "\"permission\":{\"*\":\"deny\"},\"agent\":{\"pet\":{\"description\":\"Pixel Pet\",\"mode\":\"primary\","
                                        "\"permission\":{\"*\":\"deny\"},\"prompt\":\"")
@@ -298,8 +300,10 @@ int ag_ler_pergunta(AgMotor m, const char *saida, AgResposta *r) {
     }
     if (!ag_sessao_valida(m, r->sessao)) r->sessao[0] = 0;
     if (!obj || json_texto(obj, "resposta", r->texto, sizeof r->texto) <= 0) {
-        if (m != AG_OPENCODE || obj) return 0;
-        snprintf(r->texto, sizeof r->texto, "%s", res); /* modelo sem esquema às vezes responde direto: serve */
+        /* modelo sem esquema às vezes responde direto, até com { no meio: serve, se não for um JSON de outra coisa */
+        if (m != AG_OPENCODE || res[0] == '{' || !strncmp(res, "```json", 7)) return 0;
+        obj = NULL;
+        snprintf(r->texto, sizeof r->texto, "%s", res);
     }
     if (!r->texto[0] || !utf8_valido(r->texto, (int)strlen(r->texto))) return 0;
     sem_controle(r->texto, 1);
