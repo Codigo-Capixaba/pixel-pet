@@ -69,6 +69,7 @@ void mudar(Pet *p, Estado e, int duracao) {
     p->tempo_estado = 0;
     p->duracao = duracao;
     p->seguindo = 0;
+    p->indo_janela = 0;
 }
 
 /* "arremessar" é a ação de digitação ligada no menu, seja a cesta ou o raio */
@@ -117,6 +118,7 @@ void voltar_ao_normal(Pet *p) {
 }
 
 static int ocioso(const Pet *p) {
+    if (p->indo_janela) return 0; /* a caminho da janela de casa: música, trabalho e digitação esperam */
     return p->est == E_PARADO || p->est == E_ANDANDO || p->est == E_SENTADO || p->est == E_DORMINDO
         || p->est == E_CORRENDO || p->est == E_CHUTANDO
         || p->est == E_SEGURANDO || p->est == E_LANCANDO || p->est == E_APROXIMANDO || p->est == E_IMPULSO;
@@ -1268,6 +1270,19 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
 
     switch (p->est) {
     case E_ANDANDO:
+        if (p->indo_janela) {
+            float dx = p->janela_x - (p->x + p->w / 2.0f), v = VEL_ANDAR;
+            if ((dx < 0 ? -dx : dx) <= v) {
+                float nx = p->janela_x - p->w / 2.0f;
+                if (cabe(t, nx, p->w, (int)p->y + p->h - 1)) p->x = nx;
+                mudar(p, E_JANELA, 0);
+                break;
+            }
+            p->dir = dx > 0 ? 1 : -1;
+            if (p->tempo_estado >= p->duracao || sai_da_tabua(p, p->dir * v) || !cabe(t, p->x + p->dir * v, p->w, (int)p->y + p->h - 1)) voltar_ao_normal(p);
+            else p->x += p->dir * v;
+            break;
+        }
         if (p->seguindo) {
             float dx = p->amigo_x - (p->x + p->w / 2.0f), dist = dx < 0 ? -dx : dx;
             if (!p->amigo || p->tempo_estado >= p->duracao) { voltar_ao_normal(p); break; }
@@ -1332,7 +1347,7 @@ void pet_chamar_pra_bola(Pet *p, unsigned (*rnd)(void)) {
 
 /* no chão e sem nada importante em andamento (andando de visita ou de fuga conta) */
 static int livre_pra_brincar(const Pet *p) {
-    if (p->desligado || p->escada.ativa || p->trabalhando || !p->amigo || !p->andar) return 0;
+    if (p->desligado || p->escada.ativa || p->trabalhando || !p->amigo || !p->andar || p->indo_janela) return 0;
     return p->est == E_PARADO || p->est == E_SENTADO || p->est == E_ACENO || p->est == E_PULO || p->est == E_ANDANDO;
 }
 
@@ -1354,6 +1369,7 @@ int pet_cacando(const Pet *p) { return p->est == E_ANDANDO && p->seguindo == 3; 
 
 void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
     if (p->desligado || (p->est != E_PARADO && p->est != E_SENTADO) || p->escada.ativa) return;
+    if (p->janela_pode) { p->janela_pode = 0; p->pediu_janela = 1; return; }
     if (quer_arremessar(p)) {
         if (!p->arr.sem_lugar) { comecar_arremesso(p); return; }
         p->arr.sem_lugar = 0; /* não coube: segue a vida (andando acha lugar) e tenta na próxima */
@@ -1404,6 +1420,7 @@ void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
 void pet_clique(Pet *p, unsigned (*rnd)(void)) {
     if (p->est == E_PEGO || pet_no_ar(p) || raio_voando(p) || p->escada.ativa) return;
     if (p->est == E_ESCALANDO) { soltar_da_parede(p); return; }
+    if (p->est == E_JANELA) { voltar_ao_normal(p); return; }
     p->raio.manual = 0; /* corta a luta (ou o raio) pedida no menu, como a da digitação */
     switch (rnd() % 3) {
     case 0:  mudar(p, E_PENSANDO, 30); break;
@@ -1412,8 +1429,28 @@ void pet_clique(Pet *p, unsigned (*rnd)(void)) {
     }
 }
 
+int pet_ir_janela(Pet *p, float alvo_cx) {
+    if (p->escada.ativa || p->na_tabua || (p->est != E_PARADO && p->est != E_SENTADO && p->est != E_ANDANDO
+                                           && p->est != E_OUVINDO && p->est != E_TRABALHANDO)) return 0;
+    mudar(p, E_ANDANDO, JANELA_TICKS);
+    p->indo_janela = 1;
+    p->janela_x = alvo_cx;
+    p->dir = alvo_cx > p->x + p->w / 2.0f ? 1 : -1;
+    return 1;
+}
+
+void pet_sair_janela(Pet *p) {
+    if (p->est == E_JANELA || p->indo_janela) voltar_ao_normal(p);
+}
+
+void pet_parar(Pet *p) {
+    if (p->est != E_ANDANDO && p->est != E_CORRENDO && p->est != E_CHUTANDO) return;
+    p->chutes = 0;
+    voltar_ao_normal(p);
+}
+
 int pet_pensar(Pet *p, int ticks) {
-    if (p->escada.ativa || (p->est != E_PARADO && p->est != E_SENTADO && p->est != E_ANDANDO)) return 0;
+    if (p->escada.ativa || p->indo_janela || (p->est != E_PARADO && p->est != E_SENTADO && p->est != E_ANDANDO)) return 0;
     mudar(p, E_PENSANDO, ticks);
     return 1;
 }
@@ -1509,7 +1546,7 @@ int detector_musica(DetectorMusica *d, float pico) {
 int pet_precisa_timer(const Pet *p) {
     if (p->desligado) return 0;
     if (p->musica || p->escada.ativa) return 1; /* de fone as notinhas estão sempre subindo */
-    return !(p->est == E_PARADO || p->est == E_SENTADO || p->est == E_DORMINDO);
+    return !(p->est == E_PARADO || p->est == E_SENTADO || p->est == E_DORMINDO || p->est == E_JANELA);
 }
 
 int pet_com_fone(const Pet *p) {

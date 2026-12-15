@@ -29,14 +29,14 @@ _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H &
 #endif
 
 /* ID_SENSORES: 1x por segundo, música e digitação (era o timer só do áudio) */
-enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7 };
+enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7, ID_CASA = 8 };
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
        IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_JOGO, IDM_SOLO, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR,
        IDM_ARREMESSAR, IDM_LIGAR,
        IDM_LUTAR = 124, /* Lutar agora: também por WM_COMMAND de fora, na janela principal (classe pixel-pet) */
        IDM_WAKANDA = 125, /* Chegada em Wakanda: idem */
        IDM_MARTELO = 126, /* Cena do martelo: idem */
-       IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO,
+       IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA,
        IDM_CAM0 = 300, /* + índice em CAMERAS */
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_BICHO0 = 200 };
@@ -77,6 +77,7 @@ static int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel d
 static int g_reagir_musica = 1, g_musica_ativa, g_audio_leituras;
 static DetectorMusica g_det;
 static int g_usar_arremesso = 1, g_digitando;
+static int g_usar_janela; /* [pet] janela=: a janela de casa aparece sozinha */
 static DetectorDigitacao g_digit;
 static struct { DWORD entrada; POINT cursor; int valida; } g_leitura; /* a leitura anterior */
 static int g_ligado = 1, g_apareceu; /* Ligar/Desligar na bandeja; apareceu: já entrou na tela uma vez */
@@ -264,6 +265,7 @@ static void ler_config(void) {
     g_usar_dancar = GetPrivateProfileIntW(L"pet", L"dancar", 1, g_ini) != 0;
     g_dormir_sozinho = GetPrivateProfileIntW(L"pet", L"dormir_sozinho", 1, g_ini) != 0;
     g_usar_arremesso = GetPrivateProfileIntW(L"pet", L"arremessar", 1, g_ini) != 0;
+    g_usar_janela = GetPrivateProfileIntW(L"pet", L"janela", 0, g_ini) != 0;
     g_ligado = GetPrivateProfileIntW(L"pet", L"ligado", 1, g_ini) != 0;
     WCHAR relay[256];
     GetPrivateProfileStringW(L"rede", L"relay", L"ws://127.0.0.1:8080", relay, 256, g_ini);
@@ -286,6 +288,7 @@ static void salvar_config(void) {
     WritePrivateProfileStringW(L"pet", L"dancar", g_usar_dancar ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"dormir_sozinho", g_dormir_sozinho ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"arremessar", g_usar_arremesso ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"janela", g_usar_janela ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"ligado", g_ligado ? L"1" : L"0", g_ini);
     wsprintfW(v, L"%d", g_bicho);
     WritePrivateProfileStringW(L"pet", L"bicho", v, g_ini);
@@ -693,7 +696,11 @@ static void sincronizar_plataformas(void) {
         sincronizar_tabua(&g_wuplat[i], g_uplat.viva[i], &g_uplat.r[i]);
 }
 
+static void casa_passo(void), casa_pediu(void), casa_fim(int falha); /* casa_tela.c, mais abaixo */
+static int casa_ativa(void);
+
 static void render(void) {
+    casa_passo(); /* a janela de casa acompanha o pet: chegou, saiu */
     sincronizar_plataformas();
     sincronizar_cesta();
     sincronizar_raio();
@@ -728,6 +735,7 @@ static void render(void) {
         } else qi = 2;
         break;
     case E_ESCALANDO:   pose = P_ESCALANDO; qi = t / 3; esp = 0; break;
+    case E_JANELA:      pose = P_ESCALANDO; esp = 0; break; /* de costas, olhando a janela de casa */
     case E_VOANDO:      pose = P_ESCALANDO; qi = t / 3; esp = 0; break; /* a pose do voo parede acima */
     case E_CORRENDO:    pose = P_ANDAR; qi = t; break;
     case E_CHUTANDO:    pose = P_CHUTANDO; break;
@@ -1210,7 +1218,8 @@ static void tick_lento(void) {
         if (!g_rapido) checar_chao();
         pet_ver_tabua(&g_pet, &g_uplat);
         vizinhos_tick();
-        pet_decidir(&g_pet, &g_telas, rnd);
+        if (!casa_ativa()) pet_decidir(&g_pet, &g_telas, rnd);
+        if (g_pet.pediu_janela) { g_pet.pediu_janela = 0; casa_pediu(); }
     }
     render();
     agendar_lento();
@@ -1218,6 +1227,7 @@ static void tick_lento(void) {
 }
 
 #include "camera_tela.c" /* widgets das câmeras */
+#include "casa_tela.c" /* janela de casa */
 
 #include "menu.c" /* bandeja e menu */
 
@@ -1234,6 +1244,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (w == ID_JOGO) tick_jogo();
         else if (w == ID_SOLO) solo_tick();
         else if (w == ID_CAMERA) tick_cameras();
+        else if (w == ID_CASA) tick_casa();
         return 0;
     case WM_REDE: {
         RedeEvento ev;
@@ -1380,6 +1391,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_DPICHANGED:
         if (h != g_wnd) return 0; /* bola e plataformas seguem a escala do pet */
+        casa_fim(0);
         criar_superficie();
         render();
         ligar_rapido(); /* a tábua embaixo dele pode ter sumido */
@@ -1389,6 +1401,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (h == g_wnd && m == WM_SETTINGCHANGE && l && lstrcmpW((LPCWSTR)l, L"ImmersiveColorSet") == 0) tema_mudou();
         if (h == g_wnd && (m == WM_DISPLAYCHANGE || w == SPI_SETWORKAREA)) {
             atualizar_telas();
+            casa_fim(0);
             cam_telas_mudaram();
             if (!g_ligado) return 0; /* o Ligar solta ele nas telas de então */
             pet_soltar(&g_pet, &g_telas, 0, 0);
@@ -1588,6 +1601,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     wc.lpszClassName = L"pixel-pet-feixe";
     RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet-martelo";
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-casa";
     RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet-camera";
     wc.lpfnWndProc = cam_proc;

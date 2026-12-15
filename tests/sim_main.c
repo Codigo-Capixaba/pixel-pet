@@ -64,7 +64,7 @@ static struct {
 static struct { int n; RECT work[MAXMON], mon[MAXMON]; int dpi[MAXMON]; } CFG;
 
 typedef struct { int ativo; UINT iv; double due; } TimerF;
-static TimerF T[8];
+static TimerF T[16];
 
 static HWND hw_de(int i) { return (HWND)(uintptr_t)(0x7000 + i * 16); }
 static int idx_de(HWND h) {
@@ -206,10 +206,10 @@ static UINT_PTR WINAPI f_SetTimer(HWND h, UINT_PTR id, UINT ms, TIMERPROC fn) {
     (void)h; (void)fn;
     double due = S.now + ms;
     if (S.quant) due = ceil(due / 15.625) * 15.625;
-    T[id & 7] = (TimerF){ 1, ms, due };
+    T[id & 15] = (TimerF){ 1, ms, due };
     return id;
 }
-static BOOL WINAPI f_KillTimer(HWND h, UINT_PTR id) { (void)h; T[id & 7].ativo = 0; return TRUE; }
+static BOOL WINAPI f_KillTimer(HWND h, UINT_PTR id) { (void)h; T[id & 15].ativo = 0; return TRUE; }
 static BOOL WINAPI f_GetLastInputInfo(PLASTINPUTINFO li) { li->dwTime = S.last_input; return TRUE; }
 static BOOL WINAPI f_GetCursorPos(LPPOINT p) { *p = S.cursor; return TRUE; }
 static DWORD WINAPI f_GetTickCount(void) { return (DWORD)S.now; }
@@ -658,7 +658,7 @@ static void rodar_ate(double t_fim) {
     for (;;) {
         int id = -1;
         double due = 1e300;
-        for (int k = 1; k < 8; k++)
+        for (int k = 1; k < 16; k++)
             if (T[k].ativo && T[k].due < due) { due = T[k].due; id = k; }
         double te = iev < nev ? EV[iev].t : 1e300, tt = S.acordou + 1000;
         if (due > t_fim && te > t_fim && tt > t_fim) { S.now = t_fim; return; }
@@ -702,6 +702,8 @@ static void zerar(void) {
     nev = iev = 0;
     for (int k = 0; k < N_CAMERAS; k++) g_cams[k].wnd = NULL;
     g_cam_pedidos = 0;
+    memset(g_fotos, 0, sizeof g_fotos);
+    memset(&g_casa, 0, sizeof g_casa);
     g_wtrovao = NULL; /* as janelas falsas já sumiram: só a DIB, o DC e as grades */
     soltar_trovao();
     g_trovao_falhou = 0;
@@ -1390,3 +1392,12 @@ unsigned sim_camera_meio(int k) {
     int i = idx_de(g_cams[k].wnd);
     return i < 0 || !S.j[i].px ? 0 : S.j[i].px[S.j[i].ph / 2 * S.j[i].pw + S.j[i].pw / 2];
 }
+int sim_id_olhar(void) { return IDM_OLHAR_JANELA; }
+int sim_id_janela(void) { return IDM_JANELA; }
+int sim_casa(void) {
+    int i = g_casa.wnd ? idx_de(g_casa.wnd) : -1;
+    return i >= 0 && S.j[i].visivel;
+}
+int sim_casa_abertura(void) { return g_casa.ev.abertura; }
+int sim_casa_camera(void) { return g_casa.cam; }
+void sim_mexeu(void) { S.last_input = (DWORD)S.now; }

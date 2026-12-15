@@ -132,5 +132,10 @@ int      sim_cameras_pedidos(void);
 int      sim_cameras_abertas(void);
 void     sim_camera_foto(int k, int ok, unsigned px);
 unsigned sim_camera_meio(int k);
+int  sim_id_olhar(void), sim_id_janela(void); /* itens da janela de casa */
+int  sim_casa(void);          /* 1 = a janela de casa está na tela */
+int  sim_casa_abertura(void); /* das cortinas, 0..1000 */
+int  sim_casa_camera(void);
+void sim_mexeu(void);         /* alguém usou o PC agora */
 
 #endif

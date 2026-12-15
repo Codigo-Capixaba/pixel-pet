@@ -224,6 +224,10 @@ esquerdo abre o mesmo menu):
   borda pra redimensionar e feche no ✕; posição e tamanho ficam salvos. Sem internet, fica a última
   foto com "sem conexão"; sem uso do PC por 5 min, não baixa nada. Só o pet principal tem esse menu, e
   **Desligar** fecha os cartões
+  - **Olhar a janela:** aparece uma janela com cortinas no chão do pet, ele anda até ela e fica de costas
+    olhando a foto de uma das câmeras por 20 s (ocupado ou no ar, ela espera até 20 s). Um clique ou
+    arrastar o pet encerra. Precisa de espaço ao lado dele; sem foto ou sem espaço, nada aparece
+  - **Olhar a janela de vez em quando:** o mesmo, sozinho, a cada 5 a 40 min de uso do PC; vem desligado
 - **Ações automáticas:** liga/desliga cada coisa que ele faz sozinho: andar, escalar a borda,
   plataformas, bola, dançar com música, dormir sozinho, reagir ao Claude Code, reagir a música e
   **arremessar enquanto digito** (ligado de fábrica; desligado, a digitação não muda nada). Com o
@@ -232,7 +236,7 @@ esquerdo abre o mesmo menu):
   O sorteio só escolhe entre as ligadas; desligando tudo, ele fica parado ou sentado.
 - **Fechar:** encerra o processo de verdade (ligado ou desligado)
 
-As escolhas ficam em `%LOCALAPPDATA%\pixel-pet\config.ini` (`arremessar` e `ligado` entre elas).
+As escolhas ficam em `%LOCALAPPDATA%\pixel-pet\config.ini` (`arremessar`, `janela` e `ligado` entre elas).
 Se a luta do Dr. Domm com o Tór travar, o pet a encerra sozinho em até ~26 s (a Chegada em Wakanda
 em até ~24 s e a Cena do martelo em até ~33 s) e anota o estado, com o nome da cena, em
 `%LOCALAPPDATA%\pixel-pet\luta-trava.log` (só aparece se isso acontecer).
@@ -336,8 +340,8 @@ Wakanda e da luta.
 | `src/cenas.c` | Lógica pura das cenas do Dr. Domm: luta com o Tór, raios do céu, Chegada em Wakanda, Cena do martelo e o Lutar agora (fases, caminhos da travessia e da investida, desenho dos raios e do feixe em grades de letras). `src/pet_interno.h` é o que ele divide com o `pet.c` |
 | `src/main.c` | Janela layered, render, timers, mouse, leitura do pico de áudio e da digitação, janelas da cesta e do raio, balões |
 | `src/cenas_tela.c` | Janelas das cenas do Dr. Domm (luta, raios do céu, feixe, atores da Wakanda e do martelo). É incluído pelo `main.c` (usa os `static` dele), não compila sozinho |
-| `src/claude_sinal.c`, `src/rede_tela.c`, `src/menu.c`, `src/camera_tela.c` | Pedaços do `main.c`, incluídos por ele do mesmo jeito: hook e sinal do Claude Code; pets em dupla, vizinhos e bombinha; bandeja e menu; widgets das câmeras |
-| `src/camera.c`, `src/camera_net.c` | Câmeras: a lógica pura (URL da foto, validade, geometria do widget) e o download numa thread (WinHTTP, JPEG pelo WIC) |
+| `src/claude_sinal.c`, `src/rede_tela.c`, `src/menu.c`, `src/camera_tela.c`, `src/casa_tela.c` | Pedaços do `main.c`, incluídos por ele do mesmo jeito: hook e sinal do Claude Code; pets em dupla, vizinhos e bombinha; bandeja e menu; widgets das câmeras |
+| `src/camera.c`, `src/camera_net.c` | Câmeras: a lógica pura (URL da foto, validade, geometria do widget e da janela de casa, fases e sorteio dela) e o download numa thread (WinHTTP, JPEG pelo WIC) |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
 | `src/versao.c`, `src/atualizar.c` | Versão gravada no build e atualização automática (WinHTTP, SHA-256, troca do exe) |
 | `tools/gerar_bichos.mjs` | Gera `src/bichos.h` (commitado; o build não roda Node) com as regras comuns: as poses derivadas de cada bicho, fone, notebook, vôlei, ação de digitação, balão do clique e bordões |

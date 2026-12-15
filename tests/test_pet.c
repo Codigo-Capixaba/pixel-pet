@@ -7241,6 +7241,154 @@ static void test_cam_widget(void) {
     CHECK(x == 1920 && y == -150);
 }
 
+static void test_pet_janela(void) {
+    /* o sorteio dela não gasta rnd: vira pedido e nada mais */
+    Pet p = novo(500, 976);
+    rnd_fixo(0);
+    p.janela_pode = 1;
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(seq_i == 0 && p.pediu_janela && !p.janela_pode && p.est == E_PARADO);
+    /* sem ele, a mesma sequência de sempre */
+    Pet a = novo(500, 976), b = novo(500, 976);
+    b.janela_pode = 0;
+    rnd_vals(0, 2, 0);
+    pet_decidir(&a, &UMA, rnd_seq);
+    unsigned ia = seq_i;
+    rnd_vals(0, 2, 0);
+    pet_decidir(&b, &UMA, rnd_seq);
+    CHECK(seq_i == ia && a.est == b.est && a.dir == b.dir && a.duracao == b.duracao && !b.pediu_janela);
+
+    /* anda até lá, encaixa e fica de costas (sem timer) */
+    for (int alvo = 400; alvo <= 680; alvo += 280) {
+        p = novo(500, 976);
+        CHECK(pet_ir_janela(&p, (float)alvo) && p.est == E_ANDANDO && p.indo_janela);
+        CHECK(p.dir == (alvo > 540 ? 1 : -1));
+        int n = 0;
+        while (p.est == E_ANDANDO && n++ < 200) pet_tick(&p, 1040, &UMA, rnd_seq);
+        CHECK(p.est == E_JANELA && !p.indo_janela);
+        CHECK(p.x + p.w / 2.0f == (float)alvo);
+        CHECK(!pet_precisa_timer(&p));
+        for (int i = 0; i < 300; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+        CHECK(p.est == E_JANELA); /* fica até a janela fechar */
+    }
+    /* parede no caminho: desiste */
+    p = novo(1800, 976);
+    CHECK(pet_ir_janela(&p, 1950));
+    for (int i = 0; i < 200 && p.est == E_ANDANDO; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO && !p.indo_janela);
+    /* longe demais pra JANELA_TICKS: desiste */
+    p = novo(100, 976);
+    CHECK(pet_ir_janela(&p, 1800));
+    int n = 0;
+    while (p.est == E_ANDANDO && n++ < 500) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_PARADO && n <= JANELA_TICKS + 1);
+    /* só parado, sentado, andando ou ouvindo, fora da escada e da tábua */
+    p = novo(500, 976);
+    p.est = E_DORMINDO;
+    CHECK(!pet_ir_janela(&p, 700) && p.est == E_DORMINDO);
+    p.est = E_SENTADO;
+    CHECK(pet_ir_janela(&p, 700));
+    p = novo(500, 976);
+    p.escada.ativa = 1;
+    CHECK(!pet_ir_janela(&p, 700));
+    p = novo(500, 976);
+    p.na_tabua = 1;
+    CHECK(!pet_ir_janela(&p, 700));
+    /* outra mudança de estado no caminho esquece a janela */
+    p = novo(500, 976);
+    pet_ir_janela(&p, 700);
+    rnd_fixo(0);
+    pet_clique(&p, rnd_seq);
+    CHECK(!p.indo_janela);
+
+    /* clique tira da janela; a janela sumindo também tira */
+    p = novo(500, 976);
+    p.est = E_JANELA;
+    pet_clique(&p, rnd_seq);
+    CHECK(p.est == E_PARADO);
+    p.est = E_JANELA;
+    pet_sair_janela(&p);
+    CHECK(p.est == E_PARADO);
+    pet_ir_janela(&p, 700);
+    pet_sair_janela(&p);
+    CHECK(p.est == E_PARADO && !p.indo_janela);
+    p.est = E_SENTADO;
+    pet_sair_janela(&p);
+    CHECK(p.est == E_SENTADO); /* não estava na janela: nada */
+}
+
+/* janela de casa com o Claude trabalhando: larga o notebook, olha e volta a digitar */
+static void test_pet_janela_trabalhando(void) {
+    Pet p = novo(500, 976);
+    rnd_fixo(0);
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_TRABALHANDO);
+    CHECK(pet_ir_janela(&p, 680) && p.est == E_ANDANDO && p.indo_janela);
+    int n = 0;
+    while (p.est == E_ANDANDO && n++ < 200) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_JANELA);
+    for (int i = 0; i < 300; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_JANELA); /* olhando, não volta sozinho pro notebook */
+    pet_sair_janela(&p);
+    CHECK(p.est == E_TRABALHANDO && !p.indo_janela); /* a janela fechou e o Claude segue: digita */
+    /* o Claude parou enquanto ele olhava: no fim, parado */
+    CHECK(pet_ir_janela(&p, 560));
+    while (p.est == E_ANDANDO && n++ < 400) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_JANELA);
+    pet_set_trabalhando(&p, 0);
+    CHECK(p.est == E_JANELA);
+    pet_sair_janela(&p);
+    CHECK(p.est == E_PARADO);
+
+    /* o Claude começar (ou parar) no meio não cancela: nem andando até lá, nem olhando */
+    p = novo(500, 976);
+    CHECK(pet_ir_janela(&p, 680));
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_ANDANDO && p.indo_janela && p.trabalhando);
+    pet_set_trabalhando(&p, 0);
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_ANDANDO && p.indo_janela);
+    n = 0;
+    while (p.est == E_ANDANDO && n++ < 200) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_JANELA);
+    pet_set_trabalhando(&p, 0);
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_JANELA);
+    pet_sair_janela(&p);
+    CHECK(p.est == E_TRABALHANDO);
+    /* desistiu no caminho (parede) com o Claude ativo: volta a digitar */
+    p = novo(1800, 976);
+    pet_set_trabalhando(&p, 1);
+    CHECK(pet_ir_janela(&p, 1950));
+    for (int i = 0; i < 200 && p.est == E_ANDANDO; i++) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_TRABALHANDO && !p.indo_janela);
+    /* as outras interrupções continuam valendo: o clique tira da janela (e ele volta a digitar) */
+    p = novo(500, 976);
+    pet_set_trabalhando(&p, 1);
+    pet_ir_janela(&p, 680);
+    while (p.est == E_ANDANDO && n++ < 600) pet_tick(&p, 1040, &UMA, rnd_seq);
+    pet_clique(&p, rnd_seq);
+    CHECK(p.est == E_TRABALHANDO);
+    /* música, digitação e pega-pega também esperam a janela */
+    p = novo(500, 976);
+    p.amigo = 1;
+    pet_ir_janela(&p, 680);
+    pet_set_musica(&p, 1);
+    pet_set_digitando(&p, 1);
+    CHECK(!pet_cacar(&p) && !pet_fugir(&p) && !pet_pensar(&p, 10));
+    CHECK(p.est == E_ANDANDO && p.indo_janela);
+    n = 0;
+    while (p.est == E_ANDANDO && n++ < 200) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_JANELA);
+    pet_sair_janela(&p);
+    CHECK(p.est == E_ARREMESSO);
+    /* sem o evento, o trabalho começando tira do ocioso como sempre */
+    p = novo(500, 976);
+    p.est = E_ANDANDO;
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_TRABALHANDO);
+}
+
 /* "Olhar a janela" do menu: só o que impede de fato */
 static void test_cam_manual(void) {
     CamCtx base = { 0 }; /* desligada, rotina de noite, ausente: a manual ignora */
@@ -7256,6 +7404,25 @@ static void test_cam_manual(void) {
         *impede[i] = 1;
         CHECK(!cam_pode_manual(&base));
         *impede[i] = 0;
+    }
+    /* andando ou com a bola, para; o resto não muda */
+    Pet p = novo(500, 976);
+    Estado para[] = { E_ANDANDO, E_CORRENDO, E_CHUTANDO };
+    for (int i = 0; i < NQ(para); i++) {
+        p.est = para[i];
+        p.chutes = 2;
+        pet_parar(&p);
+        CHECK(p.est == E_PARADO && p.chutes == 0);
+    }
+    p.est = E_ANDANDO;
+    p.trabalhando = 1;
+    pet_parar(&p);
+    CHECK(p.est == E_TRABALHANDO);
+    Estado fica[] = { E_SENTADO, E_DORMINDO, E_PEGO, E_CAINDO, E_JANELA, E_TRABALHANDO };
+    for (int i = 0; i < NQ(fica); i++) {
+        p.est = fica[i];
+        pet_parar(&p);
+        CHECK(p.est == fica[i]);
     }
 }
 
@@ -7312,6 +7479,64 @@ static void test_cam_sim(void) {
     CHECK(sim_cameras_abertas() == 0);
     sim_menu(sim_id_ligar());
     CHECK(sim_violacoes() == 0);
+}
+
+/* a janela de casa no main.c de verdade: pelo menu, sem foto, com Desligar no meio e pelo sorteio */
+static void test_casa_sim(void) {
+    sim_montar(4242, 900, 0, 0);
+    sim_rodar(8000);
+    CHECK(sim_casa() == 0);
+    sim_menu(sim_id_olhar());
+    int pedidos = sim_cameras_pedidos();
+    CHECK(pedidos == 1 && sim_casa() == 0); /* só aparece com a foto */
+    sim_menu(sim_id_olhar());
+    CHECK(sim_cameras_pedidos() == pedidos); /* uma por vez */
+    CHECK(sim_estado() == E_VOANDO);
+    sim_camera_foto(CAM_VITORIA, 1, 0xFF3366CCu);
+    CHECK(sim_casa() == 0); /* no ar: espera ele pousar */
+    for (int i = 0; i < 200 && !sim_casa(); i++) sim_rodar(100);
+    CHECK(sim_casa() == 1);
+    sim_rodar(14000);
+    CHECK(sim_estado() == E_JANELA && sim_casa_abertura() == 1000);
+    sim_rodar(25000);
+    CHECK(sim_casa() == 0 && sim_estado() != E_JANELA);
+
+    /* todas as câmeras falham: nada aparece, e o menu volta a valer */
+    sim_montar(4242, 900, 0, 0);
+    sim_rodar(8000);
+    sim_menu(sim_id_olhar());
+    for (int k = 0; k < N_CAMERAS; k++) sim_camera_foto(k, 0, 0);
+    CHECK(sim_casa() == 0 && sim_cameras_pedidos() == N_CAMERAS);
+    sim_menu(sim_id_olhar());
+    CHECK(sim_cameras_pedidos() == N_CAMERAS + 1);
+
+    /* Desligar com ele na janela */
+    sim_camera_foto(CAM_VITORIA, 1, 0xFF3366CCu);
+    for (int i = 0; i < 200 && !sim_casa(); i++) sim_rodar(100);
+    CHECK(sim_casa() == 1);
+    sim_menu(sim_id_ligar());
+    CHECK(sim_casa() == 0);
+    sim_menu(sim_id_ligar());
+    sim_rodar(5000);
+    CHECK(sim_estado() != E_JANELA && sim_casa() == 0);
+
+    /* sozinha: só com a opção ligada, e nunca com o PC parado */
+    for (int caso = 0; caso < 3; caso++) {
+        sim_montar(77, 900, 0, 0);
+        if (caso) sim_menu(sim_id_janela());
+        int viu = 0, olhou = 0;
+        for (int s = 0; s < 3 * 3600; s += 2) {
+            if (caso < 2) sim_mexeu();
+            int antes = sim_cameras_pedidos();
+            sim_rodar(2000);
+            if (sim_cameras_pedidos() > antes) sim_camera_foto(sim_casa_camera(), 1, 0xFF3366CCu);
+            viu |= sim_casa();
+            olhou |= sim_estado() == E_JANELA;
+        }
+        CHECK(viu == (caso == 1) && olhou == (caso == 1));
+        if (caso) sim_menu(sim_id_janela()); /* volta o config de teste pro desligado */
+        CHECK(sim_violacoes() == 0);
+    }
 }
 
 int main(void) {
@@ -7524,6 +7749,9 @@ int main(void) {
     test_cam_widget();
     test_cam_manual();
     test_cam_sim();
+    test_pet_janela();
+    test_pet_janela_trabalhando();
+    test_casa_sim();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

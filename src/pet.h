@@ -17,7 +17,8 @@ typedef enum {
     E_CORRENDO, E_CHUTANDO, E_SALTO, E_ARREMESSO, E_VOANDO,
     /* vôlei: pega a bola, levanta, joga pro alto, corre e salta pro saque viagem */
     E_SEGURANDO, E_LANCANDO, E_APROXIMANDO, E_SAQUE,
-    E_IMPULSO /* agacha pra saltar: entre a corrida e o E_SAQUE */
+    E_IMPULSO, /* agacha pra saltar: entre a corrida e o E_SAQUE */
+    E_JANELA   /* de costas na janela de casa, olhando a foto; fica até pet_sair_janela ou um clique */
 } Estado;
 
 /* o que cada bicho faz enquanto você digita (Bicho.acao no bichos.h); 0 = cesta, o padrão */
@@ -458,6 +459,10 @@ typedef struct {
     int seguindo; /* só no E_ANDANDO que começou assim: 1 visita o colega e acena, 3 caça (pega-pega), 4 foge de quem caça */
     int pega_pega; /* há outro pet nesta tela (processo vizinho): visitar pode virar pega-pega (o main liga) */
     int pegou;     /* alcançou quem caçava: o main avisa o vizinho e zera */
+    /* janela de casa: o main liga janela_pode no sorteio e a próxima decisão vira o pedido (pediu_janela);
+       indo_janela = andando até janela_x (centro do pet na chegada) */
+    int janela_pode, pediu_janela, indo_janela;
+    float janela_x;
     int sono_pendente; /* mandaram dormir lá no alto: dorme ao pousar */
     int na_tabua; Ret tabua; /* em cima de plataforma do usuário: não sai dela andando nem escala */
     Escada escada;
@@ -574,6 +579,12 @@ void escada_encerrar(Pet *p);               /* acaba o evento de subir: as tábu
 void pet_plataforma_clicada(Pet *p, int i); /* some a i; se é a dele ou a próxima, acaba o evento */
 void pet_clique(Pet *p, unsigned (*rnd)(void));
 void pet_pegar(Pet *p);
+/* anda até alvo_cx por no máximo JANELA_TICKS e fica de costas (E_JANELA); parede ou tempo, desiste.
+   0 = ocupado, na escada ou na tábua */
+#define JANELA_TICKS 100
+int  pet_ir_janela(Pet *p, float alvo_cx);
+void pet_sair_janela(Pet *p);
+void pet_parar(Pet *p); /* andando ou atrás da bola: para onde está */
 int  pet_pensar(Pet *p, int ticks); /* pensa à toa por ticks; 0 se está ocupado (não interrompe) */
 void pet_soltar(Pet *p, const Telas *t, float vx, float vy); /* velocidade do arremesso, px/tick */
 /* o usuário soltou o arrasto: quem voa (SUBIDA_VOO) desliza com o impulso, paira 3 a 10 s e desce flutuando

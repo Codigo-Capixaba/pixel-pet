@@ -342,7 +342,7 @@ leve possível em RAM e CPU**.
   `cenas_tela.c`, que o `main.c` inclui no meio dele. Por isso o simulador dos testes, que inclui o
   `main.c` sobre um Windows falso, cobre as janelas das cenas sem mudança. O sinal do Claude, a
   rede, o menu e as câmeras seguem o mesmo padrão (`claude_sinal.c`, `rede_tela.c`, `menu.c`,
-  `camera_tela.c`): recurso novo ganha o arquivo dele e só encosta no `main.c` pra se ligar.
+  `camera_tela.c`, `casa_tela.c`): recurso novo ganha o arquivo dele e só encosta no `main.c` pra se ligar.
 - Sprites desenhados em código (matriz de pixels por quadro, paleta pequena), escalados ×3–4 em
   bitmap 32-bit com alpha e exibidos via `UpdateLayeredWindow` (per-pixel alpha → clique passa
   fora do bicho).

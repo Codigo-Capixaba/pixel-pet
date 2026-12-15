@@ -300,6 +300,8 @@ static void cam_fechar_todas(void) {
     for (int k = 0; k < N_CAMERAS; k++) cam_fechar(k);
 }
 
+static void casa_foto(int k); /* casa_tela.c */
+
 /* WM_CAMERA: a foto chegou da thread (o widget pode já ter fechado) */
 static void cam_chegou(int ok, CamFoto *f) {
     int k = f->camera;
@@ -309,6 +311,7 @@ static void cam_chegou(int ok, CamFoto *f) {
     cam_foto_liberar(f);
     free(f);
     cam_render(k);
+    casa_foto(k);
 }
 
 static void tick_cameras(void) {

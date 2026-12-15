@@ -72,6 +72,7 @@ static void trocar_bicho(int i) {
 }
 
 static void mudar_tamanho(int t) {
+    casa_fim(0);
     g_tamanho = t;
     salvar_config();
     criar_superficie();
@@ -255,6 +256,7 @@ static void acordar_tudo(void) {
     g_claude_ativo = -1;
     aplicar_sinal_claude();
     configurar_sensores();
+    if (g_casa.estado == CASA_NADA) casa_agendar();
     if (g_usar_bola && !g_wbola) mostrar_bola(1);
     agendar_lento();
     ligar_rapido();
@@ -270,6 +272,7 @@ static void desligar(void) {
     }
     mostrar_bola(0);
     cam_fechar_todas();
+    casa_fim(0);
     rede_desligar(); /* sai da dupla: desligado, os timers da rede e do jogo não rodam */
     g_ligado = 0;
     salvar_config();
@@ -278,6 +281,7 @@ static void desligar(void) {
     configurar_sensores();
     KillTimer(g_wnd, ID_RAPIDO);
     KillTimer(g_wnd, ID_LENTO);
+    KillTimer(g_wnd, ID_CASA);
     g_rapido = 0;
     g_cacos = (Cacos){ 0 };
     render_cacos();
@@ -450,6 +454,9 @@ static void abrir_menu(void) {
             MultiByteToWideChar(CP_UTF8, 0, CAMERAS[k].nome, -1, nome, NQ(nome));
             AppendMenuW(cams, MF_STRING | (g_cams[k].wnd ? MF_CHECKED : 0), IDM_CAM0 + k, nome);
         }
+        AppendMenuW(cams, MF_SEPARATOR, 0, NULL);
+        AppendMenuW(cams, MF_STRING | (casa_pode_manual() ? 0 : MF_GRAYED), IDM_OLHAR_JANELA, L"Olhar a janela");
+        AppendMenuW(cams, MF_STRING | (g_usar_janela ? MF_CHECKED : 0), IDM_JANELA, L"Olhar a janela de vez em quando");
         AppendMenuW(m, MF_POPUP, (UINT_PTR)cams, L"C\x00e2meras");
         HMENU extras = CreatePopupMenu();
         for (int s = 1; s <= 2; s++) {
@@ -557,6 +564,14 @@ fim:
     case IDM_ESCALAR: g_usar_escalar = !g_usar_escalar; aplicar_acoes(); break;
     case IDM_DANCAR: g_usar_dancar = !g_usar_dancar; aplicar_acoes(); break;
     case IDM_DORMIR_SOZINHO: g_dormir_sozinho = !g_dormir_sozinho; aplicar_acoes(); break;
+    case IDM_OLHAR_JANELA: casa_manual(); break;
+    case IDM_JANELA:
+        g_usar_janela = !g_usar_janela;
+        salvar_config();
+        g_casa.falhas = 0;
+        if (!g_usar_janela) casa_fim(0);
+        if (g_casa.estado == CASA_NADA) casa_agendar();
+        break;
     case IDM_ATUALIZAR: aplicar_atualizacao(); break;
     case IDM_BUSCAR_ATUALIZACAO:
         if (atualizacao_buscar() < 0) g_aviso_pend = L"Build local n\x00e3o se atualiza";
