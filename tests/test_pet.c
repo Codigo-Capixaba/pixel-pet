@@ -1599,16 +1599,16 @@ static int tem_cor(const Bicho *b, char c) {
 #define BASQUETE BICHO_BASQUETE
 #define DOMM BICHO_DOMM
 static void conferir_roteiro(const PassoOrig *r, int n, int volta) {
-    int ini = 0, total = 0;
+    int ini = 0, soma = 0;
     CHECK(volta >= 0 && volta < n);
     for (int i = 0; i < n; i++) {
         CHECK(r[i].quadro < NQ(SPR_ORIG) && r[i].decimos > 0);
-        CHECK(roteiro_quadro(r, n, volta, (unsigned)total) == r[i].quadro);
+        CHECK(roteiro_quadro(r, n, volta, (unsigned)soma) == r[i].quadro);
         if (i < volta) ini += r[i].decimos;
-        total += r[i].decimos;
+        soma += r[i].decimos;
     }
-    for (int k = 0; k < total - ini; k++) /* dá a volta sem repetir o começo */
-        CHECK(roteiro_quadro(r, n, volta, (unsigned)(ini + k)) == roteiro_quadro(r, n, volta, (unsigned)(ini + k + 7 * (total - ini))));
+    for (int k = 0; k < soma - ini; k++) /* dá a volta sem repetir o começo */
+        CHECK(roteiro_quadro(r, n, volta, (unsigned)(ini + k)) == roteiro_quadro(r, n, volta, (unsigned)(ini + k + 7 * (soma - ini))));
 }
 
 static void test_original_anim(void) {
