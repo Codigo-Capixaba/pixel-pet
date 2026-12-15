@@ -314,6 +314,8 @@ static int g_ponte_pedidos;
 int f_ponte_net_pedir(HWND h, UINT a, UINT b, int t) { (void)h; (void)a; (void)b; g_ponte_pedidos |= t; return 1; }
 #define ponte_net_pedir f_ponte_net_pedir
 
+#define SHQueryUserNotificationState(q) (*(q) = QUNS_ACCEPTS_NOTIFICATIONS, S_OK)
+
 #define WinMain pixel_pet_WinMain_original
 #include "../src/main.c"
 #undef WinMain
@@ -1431,3 +1433,21 @@ void sim_ponte_rotas(int ok) {
     }
     wndproc(g_wnd, WM_PONTE_ROTA, 0, (LPARAM)r);
 }
+
+int sim_id_aviso(int i) { return IDM_AVISO0 + i; }
+void sim_aviso(int tipo, const char *txt) {
+    Aviso a = { .tipo = (TipoAviso)tipo, .ref = relogio() };
+    lstrcpynA(a.texto, txt, AVISO_TXT);
+    fila_por(&g_fila, &a);
+}
+int sim_balao(void) {
+    int i = g_balao.wnd ? idx_de(g_balao.wnd) : -1;
+    return i >= 0 && S.j[i].visivel && S.j[i].px;
+}
+int sim_balao_tipo(void) { return g_balao.wnd ? (int)g_balao.a.tipo : -1; }
+int sim_balao_junto(void) {
+    int i = idx_de(g_balao.wnd);
+    Ret r = balao_lugar();
+    return i >= 0 && S.j[i].x == r.l && S.j[i].y == r.t;
+}
+void sim_balao_clique(void) { balao_proc(g_balao.wnd, WM_LBUTTONUP, 0, 0); }

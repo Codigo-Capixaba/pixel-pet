@@ -233,6 +233,17 @@ esquerdo abre o mesmo menu):
     olhando a foto de uma das câmeras por 20 s (ocupado ou no ar, ela espera até 20 s). Um clique ou
     arrastar o pet encerra. Precisa de espaço ao lado dele; sem foto ou sem espaço, nada aparece
   - **Olhar a janela de vez em quando:** o mesmo, sozinho, a cada 5 a 40 min de uso do PC; vem desligado
+- **Avisos:** balões ao lado do pet, cada tipo com a sua chave e todos desligados de fábrica. Clique fecha; com jogo,
+  vídeo em tela cheia ou apresentação eles esperam, e de noite só aparecem os que têm hora ou são seus
+  - **Sessão do Claude terminou:** quando um turno de 20 s ou mais acaba ("A, B e C terminaram!")
+  - **Pausa a cada 1h30 de uso:** água e alongamento; 5 min longe do PC zeram a conta
+  - **Recados de outros programas:** qualquer script avisa pelo pet gravando um `.txt` em UTF-8 na pasta
+    `%LOCALAPPDATA%\pixel-pet\recados`: a primeira linha é o título, até 12 linhas depois. O pet lê, mostra e apaga
+    o arquivo. Ex. no PowerShell:
+
+    ```powershell
+    "Backup", "Terminou sem falhas" | Set-Content -Encoding utf8 "$env:LOCALAPPDATA\pixel-pet\recados\backup.txt"
+    ```
 - **Ações automáticas:** liga/desliga cada coisa que ele faz sozinho: andar, escalar a borda,
   plataformas, bola, dançar com música, dormir sozinho, reagir ao Claude Code, reagir a música e
   **arremessar enquanto digito** (ligado de fábrica; desligado, a digitação não muda nada). Com o

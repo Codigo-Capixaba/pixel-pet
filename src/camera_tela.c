@@ -136,9 +136,10 @@ static void cam_xis(HDC dc, Ret xis, int d, int s1) {
     DeleteObject(caneta);
 }
 
+#define WIDGET_BORDA 0xFF30363Du
 /* o GDI deixa o alpha em 0: tudo dentro do retângulo arredondado fica opaco, a borda de s1 px por cima, os cantos
    de fora transparentes */
-static void widget_cartao(unsigned *px, int w, int h, int r, int s1) {
+static void widget_cartao(unsigned *px, int w, int h, int r, int s1, unsigned cor_borda) {
     GdiFlush();
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
@@ -148,7 +149,7 @@ static void widget_cartao(unsigned *px, int w, int h, int r, int s1) {
             float q = dx * dx + dy * dy;
             if (q > (float)(r * r)) { *p = 0; continue; }
             int borda = x < s1 || y < s1 || x >= w - s1 || y >= h - s1 || (dx > 0 && dy > 0 && q > (r - 1.0f) * (r - 1.0f));
-            *p = borda ? 0xFF30363Du : (*p | 0xFF000000u);
+            *p = borda ? cor_borda : (*p | 0xFF000000u);
         }
 }
 
@@ -195,7 +196,7 @@ static void cam_render(int k) {
     }
     if (cw->hover) cam_xis(dc, g->xis, d, s1); /* o ✕ só com o mouse em cima */
     SelectObject(dc, fonte0);
-    widget_cartao(cw->px, g->w, g->h, g->raio, s1);
+    widget_cartao(cw->px, g->w, g->h, g->raio, s1, WIDGET_BORDA);
     POINT pos = { cw->x, cw->y }, zero = { 0, 0 };
     SIZE tam = { g->w, g->h };
     BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };

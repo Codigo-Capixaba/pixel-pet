@@ -593,6 +593,7 @@ int  pet_rotina(Pet *p, Rotina r, int seg_sem_mexer, int dormiu_manual); /* 1 = 
 int  pet_ir_janela(Pet *p, float alvo_cx);
 void pet_sair_janela(Pet *p);
 void pet_parar(Pet *p); /* andando ou atrás da bola: para onde está */
+int  pet_avisar(Pet *p, int pulo); /* aceno (ou pulo) de um aviso; 0 = ocupado, só o balão */
 int  pet_pensar(Pet *p, int ticks); /* pensa à toa por ticks; 0 se está ocupado (não interrompe) */
 void pet_soltar(Pet *p, const Telas *t, float vx, float vy); /* velocidade do arremesso, px/tick */
 /* o usuário soltou o arrasto: quem voa (SUBIDA_VOO) desliza com o impulso, paira 3 a 10 s e desce flutuando

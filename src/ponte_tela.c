@@ -166,7 +166,7 @@ static void ponte_render(void) {
     }
     if (g_ponte.hover) cam_xis(dc, g->xis, d, s1);
     SelectObject(dc, fonte0);
-    widget_cartao(g_ponte.px, g->w, g->h, g->raio, s1);
+    widget_cartao(g_ponte.px, g->w, g->h, g->raio, s1, WIDGET_BORDA);
     POINT pos = { g_ponte.x, g_ponte.y }, zero = { 0, 0 };
     SIZE tam = { g->w, g->h };
     BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };

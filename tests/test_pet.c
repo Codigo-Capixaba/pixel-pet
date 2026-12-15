@@ -12,6 +12,7 @@
 #include "../src/versao.h"
 #include "../src/camera.h"
 #include "../src/ponte.h"
+#include "../src/avisos.h"
 #include "sim_main.h"
 
 static int falhas, total;
@@ -7969,6 +7970,247 @@ static void test_rotina_espera(void) {
     CHECK(!pet_rotina(&p, ROT_NOITE, 60, 0) && !p.cama);
 }
 
+static void test_json_texto(void) {
+    char o[64];
+    const char *j = "{\"pid\":27852,\"sessionId\":\"8e18-54c9\",\"cwd\":\"C:\\\\Users\\\\X\",\"kind\":\"name\","
+                    "\"nameSource\":\"auto\",\"name\":\"Projeto \\\"2\\\"\",\"x\":null}";
+    CHECK(json_texto(j, "name", o, 64) == 11 && !strcmp(o, "Projeto \"2\"")); /* não confunde com nameSource nem com o valor "name" */
+    CHECK(json_texto(j, "nameSource", o, 64) == 4 && !strcmp(o, "auto"));
+    CHECK(json_texto(j, "cwd", o, 64) > 0 && !strcmp(o, "C:\\Users\\X"));
+    CHECK(json_texto(j, "pid", o, 64) == 5 && !strcmp(o, "27852"));
+    CHECK(json_texto(j, "x", o, 64) == 4 && !strcmp(o, "null"));
+    CHECK(json_texto(j, "sessionId", o, 64) > 0 && !strcmp(o, "8e18-54c9"));
+    CHECK(json_texto(j, "falta", o, 64) == -1 && o[0] == 0);
+    CHECK(json_texto("{\"a\": \"x\", \"k\" : \"v\\n\\t\\/\"}", "k", o, 64) == 4 && !strcmp(o, "v\n\t/"));
+    CHECK(json_texto("{\"n\":\"Sess\\u00e3o \\u00e7\"}", "n", o, 64) >= 0 && !strcmp(o, "Sess\xc3\xa3o \xc3\xa7"));
+    CHECK(json_texto("{\"n\":\"\\ud83d\\udce7 ok\"}", "n", o, 64) >= 0 && !strcmp(o, "\xf0\x9f\x93\xa7 ok")); /* 📧 */
+    CHECK(json_texto("{\"n\":\"\\ud83d!\"}", "n", o, 64) >= 0 && !strcmp(o, "\xef\xbf\xbd!")); /* substituto sozinho */
+    CHECK(json_texto("{\"n\":\"Jos\xc3\xa9\"}", "n", o, 64) == 5 && !strcmp(o, "Jos\xc3\xa9"));
+    /* corte: max - 1 bytes, sem partir o "é" (2 bytes) */
+    CHECK(json_texto("{\"n\":\"abcd\"}", "n", o, 3) == 2 && !strcmp(o, "ab"));
+    CHECK(json_texto("{\"n\":\"Jos\xc3\xa9\"}", "n", o, 5) == 3 && !strcmp(o, "Jos"));
+    /* hook do Claude Code */
+    CHECK(json_texto("{\"session_id\":\"abc\",\"hook_event_name\":\"Stop\"}", "hook_event_name", o, 64) == 4 &&
+          !strcmp(o, "Stop"));
+}
+
+static void test_dias_civis(void) {
+    CHECK(dias_civis(1970, 1, 1) == 0);
+    CHECK(dias_civis(2000, 3, 1) == 11017);
+    CHECK(dias_civis(2026, 12, 4) - dias_civis(2026, 12, 3) == 1);
+    CHECK(dias_civis(2025, 1, 1) - dias_civis(2024, 1, 1) == 366); /* bissexto */
+    int a, m, d;
+    for (long long z = dias_civis(2023, 1, 1); z < dias_civis(2029, 1, 1); z++) {
+        civil_de_dias(z, &a, &m, &d);
+        if (dias_civis(a, m, d) != z) { CHECK(0); break; }
+    }
+    civil_de_dias(dias_civis(2028, 2, 29), &a, &m, &d);
+    CHECK(a == 2028 && m == 2 && d == 29);
+}
+
+static void test_truncar_cp(void) {
+    char o[64];
+    CHECK(truncar_cp("abc", 5, o, 64) == 3 && !strcmp(o, "abc"));
+    CHECK(truncar_cp("abcde", 5, o, 64) == 5 && !strcmp(o, "abcde"));          /* exatamente n: não corta */
+    CHECK(truncar_cp("abcdef", 5, o, 64) == 7 && !strcmp(o, "abcd\xe2\x80\xa6")); /* n caracteres com o "…" */
+    CHECK(contar_codepoints(o) == 5);
+    CHECK(truncar_cp("Sess\xc3\xa3o longa", 5, o, 64) && !strcmp(o, "Sess\xe2\x80\xa6"));
+    CHECK(truncar_cp("\xc3\xa3\xc3\xa3\xc3\xa3", 2, o, 64) && !strcmp(o, "\xc3\xa3\xe2\x80\xa6"));
+    /* pouco espaço em bytes: corta no começo de caractere e ainda põe o "…" */
+    CHECK(truncar_cp("abcdefgh", 50, o, 6) == 5 && !strcmp(o, "ab\xe2\x80\xa6"));
+    CHECK(truncar_cp("", 5, o, 64) == 0 && o[0] == 0);
+}
+
+static void test_texto_terminou(void) {
+    char o[AVISO_TXT];
+    char n[AVISO_NOMES][AVISO_NOME] = { "Projeto A", "Site", "Relatório" };
+    texto_terminou((const char (*)[AVISO_NOME])n, 1, o, AVISO_TXT);
+    CHECK(!strcmp(o, "Projeto A terminou!"));
+    texto_terminou((const char (*)[AVISO_NOME])n, 2, o, AVISO_TXT);
+    CHECK(!strcmp(o, "Projeto A e Site terminaram!"));
+    texto_terminou((const char (*)[AVISO_NOME])n, 3, o, AVISO_TXT);
+    CHECK(!strcmp(o, "Projeto A, Site e Relatório terminaram!"));
+    texto_terminou((const char (*)[AVISO_NOME])n, 5, o, AVISO_TXT);
+    CHECK(!strcmp(o, "Projeto A, Site e mais 3 terminaram!"));
+    char s[AVISO_NOMES][AVISO_NOME] = { "", "Um nome bem comprido que passa do limite", "" };
+    texto_terminou((const char (*)[AVISO_NOME])s, 2, o, AVISO_TXT);
+    CHECK(!strcmp(o, "Uma sess\xc3\xa3o e Um nome bem comprido qu\xe2\x80\xa6 terminaram!"));
+    /* juntar: mesma sessão não repete; a 4ª e a 5ª só contam */
+    Aviso a = { .tipo = AV_FIM }, b = { .tipo = AV_FIM, .n = 1 };
+    const char *ns[] = { "A", "B", "A", "C", "D", "E" };
+    for (int i = 0; i < 6; i++) { strcpy(b.nomes[0], ns[i]); aviso_juntar_fim(&a, &b); }
+    CHECK(a.n == 5 && !strcmp(a.texto, "A, B e mais 3 terminaram!"));
+    /* na fila: o segundo FIM entra no primeiro */
+    Fila f = { .n = 0 };
+    Aviso x = { .tipo = AV_FIM, .n = 1, .nomes = { "Projeto A" } }, y = { .tipo = AV_FIM, .n = 2, .nomes = { "Site", "Relatório" } };
+    fila_por(&f, &x);
+    fila_por(&f, &y);
+    CHECK(f.n == 1 && f.a[0].n == 3 && !strcmp(f.a[0].texto, "Projeto A, Site e Relatório terminaram!"));
+}
+
+static void test_pausa(void) {
+    Pausa p = { 0 };
+    CHECK(pausa_tick(&p, 1000, 0, ROT_LIVRE) == 0); /* começa a contar */
+    CHECK(pausa_tick(&p, 1000 + 5399, 0, ROT_LIVRE) == 0);
+    CHECK(pausa_tick(&p, 1000 + 5400, 0, ROT_LIVRE) == 1);
+    CHECK(pausa_tick(&p, 1000 + 5401, 0, ROT_LIVRE) == 0); /* recomeçou */
+    CHECK(pausa_tick(&p, 1000 + 10800, 0, ROT_LIVRE) == 1); /* repete */
+    /* PC parado 299 s não zera; 300 zera */
+    p = (Pausa){ 0 };
+    pausa_tick(&p, 0, 0, ROT_LIVRE);
+    pausa_tick(&p, 3000, 299, ROT_LIVRE);
+    CHECK(pausa_tick(&p, 5400, 0, ROT_LIVRE) == 1);
+    p = (Pausa){ 0 };
+    pausa_tick(&p, 0, 0, ROT_LIVRE);
+    pausa_tick(&p, 3000, 300, ROT_LIVRE);
+    CHECK(pausa_tick(&p, 5400, 0, ROT_LIVRE) == 0);
+    CHECK(pausa_tick(&p, 8400, 0, ROT_LIVRE) == 1);
+    /* almoço e noite zeram */
+    static const Rotina rot[] = { ROT_ALMOCO, ROT_NOITE };
+    for (int i = 0; i < 2; i++) {
+        p = (Pausa){ 0 };
+        pausa_tick(&p, 0, 0, ROT_LIVRE);
+        CHECK(pausa_tick(&p, 6000, 0, rot[i]) == 0);
+        CHECK(pausa_tick(&p, 6001, 0, ROT_LIVRE) == 0);
+        CHECK(pausa_tick(&p, 6000 + 5400, 0, ROT_LIVRE) == 1);
+    }
+    /* suspensão: o ocioso volta enorme */
+    p = (Pausa){ 0 };
+    pausa_tick(&p, 0, 0, ROT_LIVRE);
+    CHECK(pausa_tick(&p, 9000, 3600, ROT_LIVRE) == 0);
+    /* debug: ciclo e ocioso menores */
+    p = (Pausa){ .ciclo_s = 60, .ocioso_s = 20 };
+    pausa_tick(&p, 0, 0, ROT_LIVRE);
+    CHECK(pausa_tick(&p, 59, 19, ROT_LIVRE) == 0);
+    CHECK(pausa_tick(&p, 60, 0, ROT_LIVRE) == 1);
+    pausa_tick(&p, 100, 20, ROT_LIVRE);
+    CHECK(pausa_tick(&p, 159, 0, ROT_LIVRE) == 0 && pausa_tick(&p, 160, 0, ROT_LIVRE) == 1);
+    CHECK(contar_codepoints(PAUSA_TEXTO) == 39);
+}
+
+static void test_ler_recado(void) {
+    char o[AVISO_TXT];
+    /* título, corpo com recuo, CRLF e BOM; brancos da direita e linhas em branco do fim saem */
+    CHECK(ler_recado("\xef\xbb\xbf  T\xc3\xadtulo X  \r\nLinha um: 1\r\n  recuada \xc2\xb7 2   \r\n\r\nDepois do branco\r\n\r\n\r\n", o,
+                     AVISO_TXT) == 4);
+    CHECK(!strcmp(o, "T\xc3\xadtulo X\nLinha um: 1\n  recuada \xc2\xb7 2\n\nDepois do branco"));
+    /* linhas em branco antes do título são puladas; só o título: corpo vazio */
+    CHECK(ler_recado("\n\n  S\xc3\xb3 t\xc3\xadtulo\n\n", o, AVISO_TXT) == 0 && !strcmp(o, "S\xc3\xb3 t\xc3\xadtulo"));
+    /* sem título, vazio ou UTF-8 inválido: -1 */
+    CHECK(ler_recado("", o, AVISO_TXT) == -1);
+    CHECK(ler_recado("  \r\n\t\n", o, AVISO_TXT) == -1);
+    CHECK(ler_recado("T\nlinha \xe9 ruim\n", o, AVISO_TXT) == -1);
+    /* linha longa: RECADO_COLUNAS caracteres com o "…" (conta caracteres, não bytes) */
+    char arq[4096], esp[256];
+    int k = sprintf(arq, "T\n  ");
+    for (int i = 0; i < RECADO_COLUNAS + 5; i++) k += sprintf(arq + k, "\xc3\xa1");
+    CHECK(ler_recado(arq, o, AVISO_TXT) == 1);
+    CHECK(contar_codepoints(strchr(o, '\n') + 1) == RECADO_COLUNAS && !strcmp(o + strlen(o) - 3, "\xe2\x80\xa6") &&
+          !strncmp(strchr(o, '\n') + 1, "  \xc3\xa1", 4));
+    /* exatamente RECADO_COLUNAS: fica inteira */
+    memset(esp, 'x', RECADO_COLUNAS);
+    esp[RECADO_COLUNAS] = 0;
+    sprintf(arq, "T\n%s", esp);
+    CHECK(ler_recado(arq, o, AVISO_TXT) == 1 && !strcmp(strchr(o, '\n') + 1, esp));
+    /* título longo: RECADO_TITULO */
+    memset(esp, 'y', 60);
+    esp[60] = 0;
+    sprintf(arq, "%s\nc", esp);
+    CHECK(ler_recado(arq, o, AVISO_TXT) == 1 && contar_codepoints(strtok(strcpy(esp, o), "\n")) == RECADO_TITULO);
+    /* RECADO_LINHAS cabem; com mais, a última que cabe vira "…" */
+    k = sprintf(arq, "T\n");
+    for (int i = 1; i <= RECADO_LINHAS; i++) k += sprintf(arq + k, "l%d\n", i);
+    CHECK(ler_recado(arq, o, AVISO_TXT) == RECADO_LINHAS && strstr(o, "\nl12") && !strstr(o, "\xe2\x80\xa6"));
+    sprintf(arq + k, "l13\n");
+    CHECK(ler_recado(arq, o, AVISO_TXT) == RECADO_LINHAS && !strstr(o, "l12") && !strcmp(o + strlen(o) - 4, "\n\xe2\x80\xa6"));
+    /* linhas em branco no meio contam */
+    k = sprintf(arq, "T\n");
+    for (int i = 1; i <= RECADO_LINHAS - 1; i++) k += sprintf(arq + k, "l%d\n", i);
+    sprintf(arq + k, "\nfim\n");
+    CHECK(ler_recado(arq, o, AVISO_TXT) == RECADO_LINHAS && strstr(o, "l11\n\xe2\x80\xa6"));
+    /* saída pequena: corta nas linhas e marca */
+    CHECK(ler_recado("T\naaaa\nbbbb\ncccc\n", o, 12) >= 1 && strlen(o) < 12);
+}
+
+static void test_avisos_regras(void) {
+    CtxAviso ok = { .rot = ROT_LIVRE, .presente = 1 }, longe = ok, noite = ok, reu = ok, cheia = ok, ar = ok;
+    longe.presente = 0; noite.rot = ROT_NOITE; reu.reuniao = 1; cheia.tela_cheia = 1; ar.ocupado = 1;
+    for (int t = 0; t < N_AVISOS; t++) {
+        int hora = t == AV_REUNIAO_0 || t == AV_REUNIAO_3 || t == AV_REUNIAO_60 || t == AV_LEMBRETE;
+        int normal = t == AV_EMAIL || t == AV_RECADO || t == AV_FIM;
+        CHECK(aviso_pode(t, &ok) && !aviso_pode(t, &cheia) && !aviso_pode(t, &ar));
+        CHECK(aviso_pode(t, &longe) == hora);
+        CHECK(aviso_pode(t, &noite) == (hora || normal) && aviso_pode(t, &reu) == (hora || normal));
+        Aviso a = { .tipo = t, .ref = 900 };
+        long long f = aviso_fecha(&a, 1000);
+        CHECK(t == AV_LEMBRETE || t == AV_RECADO ? f == 0 : f > 1000);
+    }
+    CHECK(aviso_preempta(AV_REUNIAO_0, AV_LEMBRETE) && aviso_preempta(AV_REUNIAO_0, AV_REUNIAO_3));
+    CHECK(!aviso_preempta(AV_REUNIAO_3, AV_REUNIAO_0) && !aviso_preempta(AV_EMAIL, AV_VERSICULO));
+}
+
+static void test_avisos_fila(void) {
+    static Fila f;
+    Aviso out;
+    CtxAviso ok = { .rot = ROT_LIVRE, .presente = 1 }, noite = { .rot = ROT_NOITE, .presente = 1 };
+    static const TipoAviso t[] = { AV_PAUSA, AV_EMAIL, AV_LEMBRETE, AV_EMAIL };
+    CHECK(fila_proximo(&f, &ok) == -1);
+    for (int i = 0; i < NQ(t); i++) {
+        Aviso a = { .tipo = t[i], .n = i, .expira = i ? 0 : 100 };
+        CHECK(fila_por(&f, &a));
+    }
+    CHECK(fila_expirar(&f, 99) == 0);
+    static const int ordem[] = { 2, 1, 3, 0 }; /* prioridade, depois chegada */
+    for (int i = 0; i < NQ(ordem); i++) {
+        if (i == 3) CHECK(fila_proximo(&f, &noite) == -1);
+        int k = fila_proximo(&f, &ok);
+        CHECK(k >= 0);
+        fila_tirar(&f, k, &out);
+        CHECK(out.n == ordem[i]);
+    }
+    Aviso p = { .tipo = AV_PAUSA, .expira = 100 }, r = { .tipo = AV_REUNIAO_0 }, v = { .tipo = AV_VERSICULO, .n = 7 };
+    for (int i = 0; i < FILA_MAX; i++) CHECK(fila_por(&f, &p));
+    CHECK(!fila_por(&f, &p) && fila_por(&f, &r) && f.n == FILA_MAX);
+    CHECK(fila_expirar(&f, 100) == FILA_MAX - 1 && f.n == 1);
+    CHECK(fila_por(&f, &v));
+    v.n = 8;
+    CHECK(fila_por(&f, &v) && f.n == 2 && f.a[1].n == 8);
+}
+
+static void test_pet_avisar(void) {
+    Pet p = novo(500, 976);
+    CHECK(pet_avisar(&p, 0) && p.est == E_ACENO && !pet_avisar(&p, 1));
+    p = novo(500, 976);
+    CHECK(pet_avisar(&p, 1) && p.est == E_PULO);
+    p = novo(500, 976);
+    pet_rotina(&p, ROT_NOITE, 60, 0);
+    CHECK(!pet_avisar(&p, 0) && p.cama); /* dormindo: só o balão */
+}
+
+static void test_avisos_sim(void) {
+    sim_montar(4242, 900, 0, 0);
+    sim_rodar(2000);
+    sim_mexeu();
+    sim_aviso(AV_RECADO, "Titulo\numa linha");
+    CHECK(sim_balao() == 0);
+    sim_menu(sim_id_aviso(2)); /* ligou os recados: o tick começa */
+    sim_mexeu();
+    sim_rodar(2500);
+    CHECK(sim_balao() == 1);
+    sim_aviso(AV_REUNIAO_0, "Comecou: X"); /* passa na frente e o recado volta pra fila */
+    sim_rodar(2500);
+    CHECK(sim_balao() == 1 && sim_balao_tipo() == AV_REUNIAO_0);
+    CHECK(sim_balao_junto());
+    sim_balao_clique();
+    sim_mexeu();
+    sim_rodar(2500);
+    CHECK(sim_balao_tipo() == AV_RECADO);
+    sim_menu(sim_id_ligar());
+    CHECK(sim_balao() == 0);
+    sim_menu(sim_id_ligar());
+    CHECK(sim_violacoes() == 0);
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -8189,6 +8431,16 @@ int main(void) {
     test_ponte_sim();
     test_pet_janela();
     test_pet_janela_trabalhando();
+    test_json_texto();
+    test_dias_civis();
+    test_truncar_cp();
+    test_texto_terminou();
+    test_pausa();
+    test_ler_recado();
+    test_avisos_regras();
+    test_avisos_fila();
+    test_pet_avisar();
+    test_avisos_sim();
     test_rotina_horario();
     test_rotina_estados();
     test_rotina_dormir_do_menu();

@@ -259,6 +259,7 @@ static void acordar_tudo(void) {
     if (g_casa.estado == CASA_NADA) casa_agendar();
     if (g_usar_bola && !g_wbola) mostrar_bola(1);
     rotina_configurar();
+    avisos_configurar();
     agendar_lento();
     ligar_rapido();
 }
@@ -285,6 +286,7 @@ static void desligar(void) {
     KillTimer(g_wnd, ID_LENTO);
     KillTimer(g_wnd, ID_CASA);
     KillTimer(g_wnd, ID_ROTINA);
+    avisos_desligar();
     g_rapido = 0;
     g_cacos = (Cacos){ 0 };
     render_cacos();
@@ -464,6 +466,9 @@ static void abrir_menu(void) {
         AppendMenuW(cams, MF_STRING | (casa_pode_manual() ? 0 : MF_GRAYED), IDM_OLHAR_JANELA, L"Olhar a janela");
         AppendMenuW(cams, MF_STRING | (g_usar_janela ? MF_CHECKED : 0), IDM_JANELA, L"Olhar a janela de vez em quando");
         AppendMenuW(m, MF_POPUP, (UINT_PTR)cams, L"C\x00e2meras");
+        HMENU av = CreatePopupMenu();
+        for (int i = 0; i < N_AO; i++) AppendMenuW(av, MF_STRING | (g_ao[i] ? MF_CHECKED : 0), IDM_AVISO0 + i, AVISOS_OPC[i].rotulo);
+        AppendMenuW(m, MF_POPUP, (UINT_PTR)av, L"Avisos");
         HMENU extras = CreatePopupMenu();
         for (int s = 1; s <= 2; s++) {
             HMENU sub = CreatePopupMenu();
@@ -604,7 +609,8 @@ fim:
         else if (id >= IDM_CAM0 && id < IDM_CAM0 + N_CAMERAS) {
             if (g_cams[id - IDM_CAM0].wnd) cam_fechar(id - IDM_CAM0);
             else cam_abrir(id - IDM_CAM0);
-        } else if (id >= IDM_EXTRA0 && id < IDM_EXTRA0 + 64) extra_definir((id - IDM_EXTRA0) / 32 + 1, (id - IDM_EXTRA0) % 32);
+        } else if (id >= IDM_AVISO0 && id < IDM_AVISO0 + N_AO) avisos_alternar(id - IDM_AVISO0);
+        else if (id >= IDM_EXTRA0 && id < IDM_EXTRA0 + 64) extra_definir((id - IDM_EXTRA0) / 32 + 1, (id - IDM_EXTRA0) % 32);
         break;
     }
 }

@@ -1,0 +1,271 @@
+/* Balão de avisos e quem põe avisos nele. Incluído pelo main.c, no meio dele: usa os static de lá (e do
+   camera_tela.c) e não compila sozinho. Só o pet principal avisa. A fila e os textos ficam no avisos.c. */
+
+#define AVISOS_TICK_MS 2000
+enum { AO_FIM, AO_PAUSA, AO_RECADOS, N_AO };
+static const struct { const WCHAR *chave, *rotulo; } AVISOS_OPC[N_AO] = {
+    { L"fim", L"Sess\x00e3o do Claude terminou" },
+    { L"pausa", L"Pausa a cada 1h30 de uso" },
+    { L"recados", L"Recados de outros programas" },
+};
+static int g_ao[N_AO]; /* [avisos] no config.ini; tudo desligado de fábrica */
+
+static Fila g_fila;
+static struct {
+    HWND wnd; /* NULL = sem balão */
+    HDC dc;
+    HBITMAP dib;
+    HGDIOBJ orig;
+    int w, h, x, y;
+    long long fecha;
+    Aviso a;
+} g_balao;
+
+/* segundos do calendário local: o relógio dos avisos */
+static long long relogio(void) {
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    return dias_civis(t.wYear, t.wMonth, t.wDay) * 86400 + t.wHour * 3600 + t.wMinute * 60 + t.wSecond;
+}
+
+static Rotina rotina_agora(void) {
+    int min = (int)(relogio() % 86400 / 60);
+    return rotina_do_horario(min / 60, min % 60);
+}
+
+static CtxAviso avisos_contexto(void) {
+    LASTINPUTINFO li = { sizeof li, 0 };
+    GetLastInputInfo(&li);
+    QUERY_USER_NOTIFICATION_STATE q = QUNS_ACCEPTS_NOTIFICATIONS;
+    SHQueryUserNotificationState(&q);
+    return (CtxAviso){ .rot = rotina_agora(),
+                       .ocupado = g_mouse.ativo || g_pet.escada.ativa || pet_lutando_a_mao(&g_pet)
+                                  || (g_pet.est != E_ARREMESSO && pet_no_ar(&g_pet)) || g_pet.est == E_ESCALANDO,
+                       .presente = GetTickCount() - li.dwTime < PRESENTE_S * 1000u,
+                       .tela_cheia = q == QUNS_BUSY || q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE };
+}
+
+/* ---------- o balão ---------- */
+
+static Ret balao_lugar(void) {
+    Ret corpo = { (int)g_pet.x, (int)g_pet.y, (int)g_pet.x + g_pet.w, (int)g_pet.y + g_pet.h };
+    POINT c = { (corpo.l + corpo.r) / 2, (corpo.t + corpo.b) / 2 };
+    return posicao_balao(corpo, g_balao.w, g_balao.h, 2 * g_esc, tela_do_ponto(c));
+}
+
+/* no fim de cada render: o balão anda junto com o pet */
+static void balao_seguir(void) {
+    if (!g_balao.wnd) return;
+    Ret r = balao_lugar();
+    if (r.l == g_balao.x && r.t == g_balao.y) return;
+    g_balao.x = r.l;
+    g_balao.y = r.t;
+    SetWindowPos(g_balao.wnd, NULL, r.l, r.t, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+static void balao_abrir(const Aviso *a) {
+    static WCHAR txt[AVISO_TXT];
+    if (MultiByteToWideChar(CP_UTF8, 0, a->texto, -1, txt, NQ(txt)) <= 0) return;
+    int dpi = (int)GetDpiForWindow(g_wnd), pad, s1;
+    if (!dpi) dpi = 96;
+    pad = MulDiv(10, dpi, 96);
+    s1 = MulDiv(2, dpi, 96);
+    HFONT fonte = CreateFontW(-MulDiv(10, dpi, 72), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0,
+                              L"Segoe UI");
+    UINT f = DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX;
+    RECT r = { 0, 0, MulDiv(260, dpi, 96), 0 };
+    HDC mede = CreateCompatibleDC(NULL);
+    HGDIOBJ f0 = SelectObject(mede, fonte);
+    DrawTextW(mede, txt, -1, &r, f | DT_CALCRECT);
+    SelectObject(mede, f0);
+    DeleteDC(mede);
+    int w = r.right + 2 * pad, h = r.bottom + 2 * pad;
+    unsigned *px = dib_nova(&g_balao.dc, &g_balao.dib, &g_balao.orig, w, h);
+    if (!px) { DeleteObject(fonte); return; }
+    f0 = SelectObject(g_balao.dc, fonte);
+    cam_ret(g_balao.dc, (Ret){ 0, 0, w, h }, 0xFFFFFF);
+    SetBkMode(g_balao.dc, TRANSPARENT);
+    SetTextColor(g_balao.dc, RGB(0x2B, 0x1D, 0x17));
+    OffsetRect(&r, pad, pad);
+    DrawTextW(g_balao.dc, txt, -1, &r, f);
+    SelectObject(g_balao.dc, f0);
+    DeleteObject(fonte);
+    widget_cartao(px, w, h, MulDiv(8, dpi, 96), s1, cor('D'));
+    g_balao.w = w;
+    g_balao.h = h;
+    if (!g_balao.wnd)
+        g_balao.wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"pixel-pet-aviso",
+                                      L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+    if (!g_balao.wnd) return;
+    Ret l = balao_lugar();
+    g_balao.x = l.l;
+    g_balao.y = l.t;
+    g_balao.a = *a;
+    g_balao.fecha = aviso_fecha(a, relogio());
+    POINT pos = { l.l, l.t }, zero = { 0, 0 };
+    SIZE tam = { w, h };
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    UpdateLayeredWindow(g_balao.wnd, NULL, &pos, &tam, g_balao.dc, &zero, 0, &bf, ULW_ALPHA);
+    ShowWindow(g_balao.wnd, SW_SHOWNOACTIVATE);
+}
+
+static void balao_fechar(void) {
+    if (!g_balao.wnd) return;
+    DestroyWindow(g_balao.wnd);
+    g_balao.wnd = NULL;
+    dib_soltar(&g_balao.dc, &g_balao.dib, g_balao.orig);
+}
+
+static void avisos_mostrou(const Aviso *a) { (void)a; }
+
+/* o próximo aviso que pode aparecer; reunião começando tira do balão um menos importante, que volta pra fila */
+static void avisos_despachar(void) {
+    if (!g_ligado || g_extra) return;
+    long long agora = relogio();
+    fila_expirar(&g_fila, agora);
+    CtxAviso c = avisos_contexto();
+    int i = fila_proximo(&g_fila, &c);
+    if (i < 0 || (g_balao.wnd && !aviso_preempta(g_fila.a[i].tipo, g_balao.a.tipo))) return;
+    Aviso novo;
+    fila_tirar(&g_fila, i, &novo);
+    if (g_balao.wnd && (!g_balao.a.expira || g_balao.a.expira > agora)) fila_por(&g_fila, &g_balao.a);
+    balao_abrir(&novo);
+    avisos_mostrou(&novo);
+    if (pet_avisar(&g_pet, novo.tipo == AV_FIM)) { render(); ligar_rapido(); }
+}
+
+static LRESULT CALLBACK balao_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (m == WM_LBUTTONUP) {
+        balao_fechar();
+        avisos_despachar();
+        return 0;
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+/* ---------- quem avisa ---------- */
+
+/* arquivo inteiro com \0 no fim; -1 = não existe, em uso ou não cabe */
+static int ler_pequeno(const WCHAR *arq, char *buf, int max) {
+    HANDLE f = CreateFileW(arq, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return -1;
+    LARGE_INTEGER tam;
+    DWORD lidos = 0;
+    int ok = GetFileSizeEx(f, &tam) && tam.QuadPart < max && ReadFile(f, buf, (DWORD)tam.QuadPart, &lidos, NULL);
+    CloseHandle(f);
+    if (!ok) return -1;
+    buf[lidos] = 0;
+    return (int)lidos;
+}
+
+/* a sessão do Claude que passou de "busy" pra "idle" depois de FIM_MIN_S terminou um turno; outros estados (comando
+   rodando, esperando permissão) não contam como fim */
+static void avaliar_fins(long long agora) {
+    static struct { DWORD pid; long long desde; int vista; } s[32];
+    static int n;
+    WCHAR padrao[MAX_PATH], arq[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    char json[8192], estado[16];
+    if (!g_ao[AO_FIM] || !g_dir_sessoes[0]) { n = 0; return; }
+    wsprintfW(padrao, L"%s\\*.json", g_dir_sessoes);
+    HANDLE h = FindFirstFileW(padrao, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    for (int i = 0; i < n; i++) s[i].vista = 0;
+    do {
+        SessaoClaude sc;
+        wsprintfW(arq, L"%s\\%s", g_dir_sessoes, fd.cFileName);
+        if (ler_pequeno(arq, json, sizeof json) < 0 || !sessao_claude_ler(json, &sc) || json_texto(json, "status", estado, sizeof estado) < 0)
+            continue;
+        int i = 0;
+        while (i < n && s[i].pid != sc.pid) i++;
+        if (i == n) {
+            if (!sc.ocupado || n == NQ(s) || !processo_e_o_mesmo(sc.pid, sc.inicio)) continue;
+            s[n].pid = sc.pid;
+            s[n++].desde = agora;
+        }
+        s[i].vista = 1;
+        if (strcmp(estado, "idle")) continue;
+        s[i].vista = 0;
+        if (agora - s[i].desde < FIM_MIN_S) continue;
+        Aviso a = { .tipo = AV_FIM, .n = 1, .expira = agora + 4 * 3600 };
+        json_texto(json, "name", a.nomes[0], AVISO_NOME);
+        texto_terminou((const char (*)[AVISO_NOME])a.nomes, 1, a.texto, AVISO_TXT);
+        fila_por(&g_fila, &a);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    int k = 0;
+    for (int i = 0; i < n; i++)
+        if (s[i].vista) s[k++] = s[i];
+    n = k;
+}
+
+static void avaliar_pausa(Rotina r) {
+    static Pausa p;
+    if (!g_ao[AO_PAUSA]) { p.iniciado = 0; return; }
+    LASTINPUTINFO li = { sizeof li, 0 };
+    GetLastInputInfo(&li);
+    if (!pausa_tick(&p, GetTickCount64() / 1000, (GetTickCount() - li.dwTime) / 1000, r)) return;
+    Aviso a = { .tipo = AV_PAUSA, .expira = relogio() + 600, .texto = PAUSA_TEXTO };
+    fila_por(&g_fila, &a);
+}
+
+/* recados\*.txt: entra na fila e o arquivo sai de lá; em uso (ainda gravando), fica pra próxima volta */
+static void avaliar_recados(long long agora) {
+    WCHAR padrao[MAX_PATH], arq[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    char txt[8192];
+    if (!g_ao[AO_RECADOS]) return;
+    wsprintfW(padrao, L"%s\\recados\\*.txt", g_dir_cfg);
+    HANDLE h = FindFirstFileW(padrao, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+        if (g_fila.n == FILA_MAX) break;
+        wsprintfW(arq, L"%s\\recados\\%s", g_dir_cfg, fd.cFileName);
+        Aviso a = { .tipo = AV_RECADO, .expira = agora + 24 * 3600 };
+        int grande = fd.nFileSizeHigh || fd.nFileSizeLow >= sizeof txt;
+        if (!grande && ler_pequeno(arq, txt, sizeof txt) < 0) continue;
+        if (grande || ler_recado(txt, a.texto, AVISO_TXT) < 0) lstrcpyA(a.texto, "Recado que n\xc3\xa3o consegui ler");
+        if (DeleteFileW(arq)) fila_por(&g_fila, &a);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+/* ---------- liga, desliga e tick ---------- */
+
+static void avisos_configurar(void) {
+    int algum = 0;
+    for (int i = 0; i < N_AO; i++) algum |= g_ao[i];
+    if (algum && g_ligado && !g_extra) SetTimer(g_wnd, ID_AVISOS, AVISOS_TICK_MS, NULL);
+    else KillTimer(g_wnd, ID_AVISOS);
+}
+
+static void avisos_ler_config(void) {
+    for (int i = 0; i < N_AO; i++) g_ao[i] = GetPrivateProfileIntW(L"avisos", AVISOS_OPC[i].chave, 0, g_ini) != 0;
+}
+
+static void avisos_desligar(void) {
+    KillTimer(g_wnd, ID_AVISOS);
+    balao_fechar();
+}
+
+static void avisos_alternar(int i) {
+    g_ao[i] = !g_ao[i];
+    WritePrivateProfileStringW(L"avisos", AVISOS_OPC[i].chave, g_ao[i] ? L"1" : L"0", g_ini);
+    if (i == AO_RECADOS && g_ao[i]) {
+        WCHAR dir[MAX_PATH];
+        wsprintfW(dir, L"%s\\recados", g_dir_cfg);
+        CreateDirectoryW(dir, NULL);
+    }
+    avisos_configurar();
+}
+
+static void tick_avisos(void) {
+    long long agora = relogio();
+    if (g_balao.wnd && g_balao.fecha && agora >= g_balao.fecha) balao_fechar();
+    avaliar_fins(agora);
+    avaliar_pausa(rotina_agora());
+    avaliar_recados(agora);
+    avisos_despachar();
+}

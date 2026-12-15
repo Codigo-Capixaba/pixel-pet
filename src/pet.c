@@ -1489,6 +1489,12 @@ int pet_pensar(Pet *p, int ticks) {
     return 1;
 }
 
+int pet_avisar(Pet *p, int pulo) {
+    if (p->escada.ativa || p->indo_janela || (p->est != E_PARADO && p->est != E_SENTADO && p->est != E_ANDANDO)) return 0;
+    mudar(p, pulo ? E_PULO : E_ACENO, pulo ? 10 : 20);
+    return 1;
+}
+
 void pet_pegar(Pet *p) {
     p->sono_pendente = 0;
     p->luta_pedida = 0; /* arrastar desfaz o Lutar agora que esperava ele pousar */
