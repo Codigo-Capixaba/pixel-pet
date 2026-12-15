@@ -43,9 +43,9 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_LUTAR = 124, /* Lutar agora: também por WM_COMMAND de fora, na janela principal (classe pixel-pet) */
        IDM_WAKANDA = 125, /* Chegada em Wakanda: idem */
        IDM_MARTELO = 126, /* Cena do martelo: idem */
-       IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA,
+       IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA, IDM_SENTAR, IDM_ESCALAR_AGORA, IDM_TAM_MINI,
        IDM_CAM0 = 300, /* + índice em CAMERAS */
-       IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345, IDM_VERSICULOS_EDITAR,
+       IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345, IDM_VERSICULOS_EDITAR, IDM_VERSICULO_AGORA,
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
@@ -268,7 +268,7 @@ static void montar_caminhos(void) {
 
 static void ler_config(void) {
     g_tamanho = GetPrivateProfileIntW(L"pet", L"tamanho", 4, g_ini);
-    if (g_tamanho < 3 || g_tamanho > 5) g_tamanho = 4;
+    if (g_tamanho < 2 || g_tamanho > 5) g_tamanho = 4;
     g_reagir_claude = GetPrivateProfileIntW(L"pet", L"claude", 1, g_ini) != 0;
     g_reagir_musica = GetPrivateProfileIntW(L"pet", L"musica", 1, g_ini) != 0;
     g_usar_bola = GetPrivateProfileIntW(L"pet", L"bola", 0, g_ini) != 0;

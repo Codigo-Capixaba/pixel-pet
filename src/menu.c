@@ -422,8 +422,11 @@ static void abrir_menu(void) {
     }
     if (!g_ligado) goto fim; /* desligado: só Ligar, Fechar e (cinza) as três cenas */
     AppendMenuW(m, MF_STRING, IDM_DORMIR, dormindo ? L"Acordar" : L"Dormir");
+    AppendMenuW(m, MF_STRING, IDM_SENTAR, g_pet.sentar_fixo ? L"Levantar" : L"Sentar");
+    AppendMenuW(m, MF_STRING, IDM_ESCALAR_AGORA, L"Escalar");
     AppendMenuW(m, MF_STRING, IDM_CHAMAR, L"Chamar aqui");
     AppendMenuW(m, MF_STRING, IDM_CRIAR_PLAT, L"Criar plataforma");
+    AppendMenuW(tam, MF_STRING | (g_tamanho == 2 ? MF_CHECKED : 0), IDM_TAM_MINI, L"Mini");
     AppendMenuW(tam, MF_STRING | (g_tamanho == 3 ? MF_CHECKED : 0), IDM_TAM_P, L"Pequeno");
     AppendMenuW(tam, MF_STRING | (g_tamanho == 4 ? MF_CHECKED : 0), IDM_TAM_M, L"M\x00e9" L"dio");
     AppendMenuW(tam, MF_STRING | (g_tamanho == 5 ? MF_CHECKED : 0), IDM_TAM_G, L"Grande");
@@ -473,6 +476,7 @@ static void abrir_menu(void) {
         for (int i = 0; i < N_AO; i++) AppendMenuW(av, MF_STRING | (g_ao[i] ? MF_CHECKED : 0), IDM_AVISO0 + i, AVISOS_OPC[i].rotulo);
         AppendMenuW(av, MF_SEPARATOR, 0, NULL);
         AppendMenuW(av, MF_STRING, IDM_LEMBRETES_EDITAR, L"Editar meus lembretes...");
+        if (g_ao[AO_VERSICULOS]) AppendMenuW(av, MF_STRING, IDM_VERSICULO_AGORA, L"Vers\x00ed" L"culo de agora");
         AppendMenuW(av, MF_STRING, IDM_VERSICULOS_EDITAR, L"Editar os vers\x00ed" L"culos...");
         AppendMenuW(m, MF_POPUP, (UINT_PTR)av, L"Avisos");
         HMENU extras = CreatePopupMenu();
@@ -525,6 +529,18 @@ fim:
         if (precisa_timer()) ligar_rapido();
         else { KillTimer(g_wnd, ID_RAPIDO); g_rapido = 0; agendar_lento(); }
         break;
+    case IDM_SENTAR:
+        g_dormiu_manual = 0;
+        pet_sentar(&g_pet, !g_pet.sentar_fixo);
+        render();
+        if (precisa_timer()) ligar_rapido();
+        break;
+    case IDM_ESCALAR_AGORA:
+        if (!pet_ir_escalar(&g_pet, &g_telas)) break;
+        g_dormiu_manual = 0;
+        render();
+        ligar_rapido();
+        break;
     case IDM_CHAMAR: chamar_aqui(); break;
     case IDM_LUTAR: lutar_agora(); break;
     case IDM_WAKANDA: wakanda_agora(); break;
@@ -539,6 +555,7 @@ fim:
         render();
         ligar_rapido();
         break;
+    case IDM_TAM_MINI: mudar_tamanho(2); break;
     case IDM_TAM_P: mudar_tamanho(3); break;
     case IDM_TAM_M: mudar_tamanho(4); break;
     case IDM_TAM_G: mudar_tamanho(5); break;
@@ -592,6 +609,7 @@ fim:
         else ponte_abrir();
         break;
     case IDM_LEMBRETES_EDITAR: lembretes_editar(); break;
+    case IDM_VERSICULO_AGORA: versiculo_agora(); break;
     case IDM_VERSICULOS_EDITAR: versiculos_editar(); break;
     case IDM_CLIMA: clima_alternar_rodape(); break;
     case IDM_OLHAR_JANELA: casa_manual(); break;

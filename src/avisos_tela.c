@@ -133,6 +133,13 @@ static void avisos_mostrou(const Aviso *a) {
     if (a->tipo == AV_VERSICULO) versiculos_mostrou(a->n);
 }
 
+/* o que estava no balão e ainda vale volta pra fila */
+static void avisos_mostrar(const Aviso *a) {
+    if (g_balao.wnd && (!g_balao.a.expira || g_balao.a.expira > relogio())) fila_por(&g_fila, &g_balao.a);
+    balao_abrir(a);
+    avisos_mostrou(a);
+}
+
 /* o próximo aviso que pode aparecer; reunião começando tira do balão um menos importante, que volta pra fila */
 static void avisos_despachar(void) {
     if (!g_ligado || g_extra) return;
@@ -143,9 +150,7 @@ static void avisos_despachar(void) {
     if (i < 0 || (g_balao.wnd && !aviso_preempta(g_fila.a[i].tipo, g_balao.a.tipo))) return;
     Aviso novo;
     fila_tirar(&g_fila, i, &novo);
-    if (g_balao.wnd && (!g_balao.a.expira || g_balao.a.expira > agora)) fila_por(&g_fila, &g_balao.a);
-    balao_abrir(&novo);
-    avisos_mostrou(&novo);
+    avisos_mostrar(&novo);
     if (pet_avisar(&g_pet, novo.tipo == AV_FIM)) { render(); ligar_rapido(); }
 }
 

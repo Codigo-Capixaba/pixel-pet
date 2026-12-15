@@ -214,9 +214,11 @@ esquerdo abre o mesmo menu):
   Capitão. Os mesmos casos do **Lutar agora**: começa na hora, voando ele desce e começa ao pousar,
   dormindo acorda, sem espaço solta um raio; cinza desligado ou com o raio ou outra cena em cena.
 - **Dormir / Acordar**
+- **Sentar / Levantar:** fica sentado até você clicar nele, arrastar ou mandar levantar
+- **Escalar:** vai até a borda mais perto e sobe, mesmo com a escalada automática desligada
 - **Chamar aqui:** traz o pet pra tela onde está o mouse
 - **Criar plataforma:** uma tábua sua, embaixo do mouse (veja "Sua plataforma" acima)
-- **Tamanho:** pequeno, médio ou grande
+- **Tamanho:** mini, pequeno, médio ou grande
 - **Bichinho:** o original ou um dos 9 bichos novos; troca na hora (no meio da cesta, do raio ou
   da luta, ele cai de onde está e recomeça com a ação do bicho novo)
 - **Câmeras:** abre (ou fecha) um cartão com a foto de agora de uma câmera pública de Vitória: Enseada
@@ -254,7 +256,8 @@ esquerdo abre o mesmo menu):
     ```
   - **Versículos do dia:** até 10 por dia, entre 8h e 18h, com pelo menos 30 min entre um e outro e sem repetir até
     acabar a lista. Quem escolhe o texto é você, no `versiculos.txt` (**Avisos > Editar os versículos...**): um por
-    linha, `texto — Livro 1:2`. O pet não traz nenhum
+    linha, `texto — Livro 1:2`. O pet não traz nenhum.
+    **Versículo de agora** mostra o próximo na hora
   - **Reuniões do Outlook** (1 h antes, 3 min antes e na hora) e **E-mails novos do Outlook** (remetente e assunto):
     só com o Outlook clássico aberto; o novo Outlook não deixa outro programa ler. O pet só lê, não grava nada disso em
     disco nem manda pra fora. `[avisos] ignorar_remetentes=boletim,noreply@` no `config.ini` pula remetentes

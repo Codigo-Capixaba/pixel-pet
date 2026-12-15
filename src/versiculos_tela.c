@@ -78,6 +78,14 @@ static void vers_montar_agenda(long long hoje, int seg) {
     g_vers.dia = hoje;
 }
 
+/* o da vez, sem avançar; 0 = sem arquivo ou sem nenhum */
+static int vers_proximo(Aviso *a) {
+    vers_carregar();
+    a->tipo = AV_VERSICULO;
+    a->n = g_vers.n ? versiculo_da_vez(&g_vers.o, g_vers.ordem) : -1;
+    return a->n >= 0 && versiculo_texto(g_vers.txt + g_vers.ini[a->n], a->texto, AVISO_TXT);
+}
+
 static void avaliar_versiculos(long long agora) {
     long long hoje = agora / 86400, devido = -1;
     int seg = (int)(agora % 86400);
@@ -95,10 +103,8 @@ static void avaliar_versiculos(long long agora) {
     if (hoje != g_vers.dia) vers_montar_agenda(hoje, seg);
     while (g_vers.prox < g_vers.nhor && g_vers.hor[g_vers.prox] <= seg) devido = hoje * 86400 + g_vers.hor[g_vers.prox++];
     if (devido < 0) return;
-    vers_carregar();
-    int i = g_vers.n ? versiculo_da_vez(&g_vers.o, g_vers.ordem) : -1;
-    Aviso a = { .tipo = AV_VERSICULO, .ref = devido, .n = i, .expira = devido + VERS_ATRASO_S };
-    if (i >= 0 && versiculo_texto(g_vers.txt + g_vers.ini[i], a.texto, AVISO_TXT)) fila_por(&g_fila, &a);
+    Aviso a = { .ref = devido, .expira = devido + VERS_ATRASO_S };
+    if (vers_proximo(&a)) fila_por(&g_fila, &a);
 }
 
 /* a ordem só anda com o que apareceu de verdade */
@@ -106,6 +112,15 @@ static void versiculos_mostrou(int i) {
     if (i < 0 || i >= g_vers.n) return; /* o arquivo mudou no meio */
     versiculo_mostrado(&g_vers.o, g_vers.ordem, i);
     vers_gravar_ordem();
+}
+
+static void versiculos_editar(void);
+
+/* pedido no menu: aparece na hora, mesmo de noite ou em reunião */
+static void versiculo_agora(void) {
+    Aviso a = { .expira = relogio() + 600 };
+    if (!vers_proximo(&a)) { versiculos_editar(); return; }
+    avisos_mostrar(&a);
 }
 
 static void versiculos_editar(void) {

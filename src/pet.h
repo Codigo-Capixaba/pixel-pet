@@ -464,6 +464,8 @@ typedef struct {
        indo_janela = andando até janela_x (centro do pet na chegada) */
     int janela_pode, pediu_janela, indo_janela;
     float janela_x;
+    int indo_escalar; float escalar_x; /* "Escalar" do menu: andando até escalar_x (o x do corpo na borda) */
+    int sentar_fixo;                   /* "Sentar" do menu: fica até o clique, o arrasto ou "Levantar" */
     int sono_pendente; /* mandaram dormir lá no alto: dorme ao pousar */
     int cama;          /* E_DORMINDO na cama da rotina; qualquer mudar() zera */
     int na_tabua; Ret tabua; /* em cima de plataforma do usuário: não sai dela andando nem escala */
@@ -593,6 +595,9 @@ int  pet_rotina(Pet *p, Rotina r, int seg_sem_mexer, int dormiu_manual); /* 1 = 
 int  pet_ir_janela(Pet *p, float alvo_cx);
 void pet_sair_janela(Pet *p);
 void pet_parar(Pet *p); /* andando ou atrás da bola: para onde está */
+/* "Escalar" do menu: anda até a borda mais perto da tela em que está e sobe; 0 = no ar, ocupado ou numa tábua */
+int  pet_ir_escalar(Pet *p, const Telas *t);
+void pet_sentar(Pet *p, int ativo); /* "Sentar" / "Levantar" do menu */
 int  pet_avisar(Pet *p, int pulo); /* aceno (ou pulo) de um aviso; 0 = ocupado, só o balão */
 int  pet_pensar(Pet *p, int ticks); /* pensa à toa por ticks; 0 se está ocupado (não interrompe) */
 void pet_soltar(Pet *p, const Telas *t, float vx, float vy); /* velocidade do arremesso, px/tick */

@@ -343,6 +343,10 @@ leve possível em RAM e CPU**.
   `main.c` sobre um Windows falso, cobre as janelas das cenas sem mudança. O sinal do Claude, a
   rede, o menu e as câmeras seguem o mesmo padrão (`claude_sinal.c`, `rede_tela.c`, `menu.c`,
   `camera_tela.c`, `casa_tela.c`, `ponte_tela.c`): recurso novo ganha o arquivo dele e só encosta no `main.c` pra se ligar.
+- Avisos: cada fonte (`lembretes_tela.c`, `versiculos_tela.c`, `outlook_tela.c`, `clima_tela.c`) só põe na fila;
+  quem decide a hora e desenha é o `avisos_tela.c`. A ordem do enum em `avisos.h` é a prioridade. O que já foi
+  avisado só é marcado quando o balão aparece, e tudo vem desligado de fábrica. Os arquivos do usuário
+  (`lembretes.md`, `versiculos.txt`) são só lidos; do Outlook nada vai pra disco.
 - Sprites desenhados em código (matriz de pixels por quadro, paleta pequena), escalados ×3–4 em
   bitmap 32-bit com alpha e exibidos via `UpdateLayeredWindow` (per-pixel alpha → clique passa
   fora do bicho).

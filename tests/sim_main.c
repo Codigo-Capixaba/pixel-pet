@@ -1410,6 +1410,9 @@ unsigned sim_camera_meio(int k) {
     return i < 0 || !S.j[i].px ? 0 : S.j[i].px[S.j[i].ph / 2 * S.j[i].pw + S.j[i].pw / 2];
 }
 int sim_id_olhar(void) { return IDM_OLHAR_JANELA; }
+int sim_id_mini(void) { return IDM_TAM_MINI; }
+int sim_id_sentar(void) { return IDM_SENTAR; }
+int sim_id_escalar(void) { return IDM_ESCALAR_AGORA; }
 int sim_id_janela(void) { return IDM_JANELA; }
 int sim_casa(void) {
     int i = g_casa.wnd ? idx_de(g_casa.wnd) : -1;

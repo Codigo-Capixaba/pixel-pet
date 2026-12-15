@@ -8897,6 +8897,112 @@ static void test_outlook_sim(void) {
     CHECK(sim_violacoes() == 0);
 }
 
+static void test_sentar(void) {
+    Pet p = novo(500, 976);
+    pet_sentar(&p, 1);
+    CHECK(p.est == E_SENTADO && p.sentar_fixo);
+    for (int i = 0; i < 20; i++) pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_SENTADO);
+    p.est = E_PARADO; /* algo o tirou (ex.: voltou do trabalho): na próxima decisão senta de novo */
+    pet_decidir(&p, &UMA, rnd_seq);
+    CHECK(p.est == E_SENTADO);
+    pet_sentar(&p, 0);
+    CHECK(!p.sentar_fixo && p.est != E_SENTADO);
+    pet_sentar(&p, 1);
+    pet_clique(&p, rnd_seq);
+    CHECK(!p.sentar_fixo && p.est != E_SENTADO);
+}
+
+static int ate_escalar(Pet *p, const Telas *t, int chao) {
+    int n = 0;
+    while (p->est == E_ANDANDO && n++ < 3000) pet_tick(p, chao, t, rnd_seq);
+    return n;
+}
+
+static void test_pet_escalar_menu(void) {
+    rnd_fixo(0);
+    /* mais perto da direita: x do corpo na borda (1920 - 80) */
+    Pet p = novo(1200, 976);
+    p.escalar = 0; /* "Escalar a borda" desligado não impede a ação do menu */
+    CHECK(pet_ir_escalar(&p, &UMA) && p.est == E_ANDANDO && p.indo_escalar && p.dir == 1);
+    ate_escalar(&p, &UMA, 1040);
+    CHECK(p.est == E_ESCALANDO && p.x == 1840 && p.dir == 1 && !p.indo_escalar);
+    float y0 = p.y;
+    pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.y < y0); /* sobe */
+    /* mais perto da esquerda */
+    p = novo(300, 976);
+    CHECK(pet_ir_escalar(&p, &UMA) && p.dir == -1);
+    ate_escalar(&p, &UMA, 1040);
+    CHECK(p.est == E_ESCALANDO && p.x == 0 && p.dir == -1);
+    /* já na borda: sobe no primeiro tick */
+    p = novo(0, 976);
+    CHECK(pet_ir_escalar(&p, &UMA) && ate_escalar(&p, &UMA, 1040) == 1 && p.est == E_ESCALANDO);
+    /* duas telas lado a lado: a borda é a da tela onde ele está, não a do conjunto */
+    p = novo(1700, 976);
+    CHECK(pet_ir_escalar(&p, &AB) && p.dir == 1);
+    ate_escalar(&p, &AB, 1040);
+    CHECK(p.est == E_ESCALANDO && p.x == 1840);
+    p = novo(2000, 760);
+    CHECK(pet_ir_escalar(&p, &AB) && p.dir == -1);
+    ate_escalar(&p, &AB, 824);
+    CHECK(p.est == E_ESCALANDO && p.x == 1920);
+    /* sentado (pelo menu), dormindo, trabalhando, na janela: levanta e vai */
+    Estado de[] = { E_SENTADO, E_DORMINDO, E_ALMOCO, E_TRABALHANDO, E_OUVINDO, E_JANELA };
+    for (int i = 0; i < NQ(de); i++) {
+        p = novo(1600, 976);
+        p.est = de[i];
+        p.sentar_fixo = de[i] == E_SENTADO;
+        p.trabalhando = de[i] == E_TRABALHANDO;
+        CHECK(pet_ir_escalar(&p, &UMA) && p.est == E_ANDANDO && !p.sentar_fixo);
+        ate_escalar(&p, &UMA, 1040);
+        CHECK(p.est == E_ESCALANDO && p.x == 1840);
+    }
+    /* trabalhando: o Claude seguir ativo não o tira do caminho; no fim volta a digitar */
+    p = novo(1600, 976);
+    pet_set_trabalhando(&p, 1);
+    CHECK(pet_ir_escalar(&p, &UMA));
+    pet_set_trabalhando(&p, 1);
+    CHECK(p.est == E_ANDANDO && p.indo_escalar);
+    ate_escalar(&p, &UMA, 1040);
+    CHECK(p.est == E_ESCALANDO);
+    int n = 0;
+    while (p.est != E_TRABALHANDO && n++ < 3000) pet_tick(&p, 1040, &UMA, rnd_seq);
+    CHECK(p.est == E_TRABALHANDO);
+    /* recusa no ar, pego, escalando, na escada e na tábua */
+    Estado ar[] = { E_PEGO, E_CAINDO, E_SALTO, E_ESCALANDO };
+    for (int i = 0; i < NQ(ar); i++) {
+        p = novo(1600, 976);
+        p.est = ar[i];
+        CHECK(!pet_ir_escalar(&p, &UMA) && p.est == ar[i] && !p.indo_escalar);
+    }
+    p = novo(1600, 976);
+    p.escada.ativa = 1;
+    CHECK(!pet_ir_escalar(&p, &UMA) && p.est == E_PARADO);
+    p = novo(1600, 976);
+    p.na_tabua = 1;
+    CHECK(!pet_ir_escalar(&p, &UMA) && p.est == E_PARADO);
+    /* clique no caminho esquece o escalar */
+    p = novo(1600, 976);
+    pet_ir_escalar(&p, &UMA);
+    pet_clique(&p, rnd_seq);
+    CHECK(!p.indo_escalar);
+}
+
+static void test_tamanho_mini_sim(void) {
+    sim_montar(4242, 900, 0, 0);
+    sim_menu(sim_id_mini());
+    sim_rodar(5000);
+    sim_menu(sim_id_sentar());
+    for (int i = 0; i < 100 && sim_estado() != E_SENTADO; i++) sim_rodar(200);
+    sim_rodar(60000);
+    CHECK(sim_estado() == E_SENTADO || sim_estado() == E_DORMINDO);
+    sim_menu(sim_id_escalar());
+    for (int i = 0; i < 1000 && sim_estado() != E_ESCALANDO; i++) sim_rodar(200);
+    CHECK(sim_estado() == E_ESCALANDO);
+    CHECK(sim_violacoes() == 0);
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -9148,6 +9254,8 @@ int main(void) {
     test_email();
     test_remetente_ignorado();
     test_outlook_falso();
+    test_sentar();
+    test_pet_escalar_menu();
     test_rotina_horario();
     test_rotina_estados();
     test_rotina_dormir_do_menu();
@@ -9155,6 +9263,7 @@ int main(void) {
     test_casa_sim();
     test_lembretes_sim();
     test_outlook_sim();
+    test_tamanho_mini_sim();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }
