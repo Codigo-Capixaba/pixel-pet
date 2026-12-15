@@ -23,7 +23,8 @@ static HICON criar_icone(void) {
     HBITMAP cores = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&px, NULL, 0);
     memset(px, 0, (size_t)s * s * 4);
     int hd = hd_id_por_nome(BICHOS[g_bicho].nome);
-    if (hd < 0 || !hd_desenhar_icone(hd, px, s, g_ligado)) {
+    if (g_skin && skin_icone(g_skin, px, s, g_ligado)) ;
+    else if (hd < 0 || !hd_desenhar_icone(hd, px, s, g_ligado)) {
         /* corpo sem as pontas dos braços: colunas 2..17 = 16x16 */
         for (int y = 0; y < 16; y++)
             for (int x = 0; x < 16; x++) {
@@ -66,16 +67,66 @@ static void atualizar_icone(void) {
     if (antigo) DestroyIcon(antigo);
 }
 
-static void trocar_bicho(int i) {
+static int ritmo_do_bicho(void) { return g_skin ? skin_info(g_skin)->ritmo : BICHOS[g_bicho].ritmo; }
+
+static void vestir(int i) {
     g_bicho = i;
     g_pet.cabeca_dx = (float)(BICHOS[g_bicho].cabeca * g_esc); /* onde a mão e a bola ficam no saque */
     salvar_config();
     pet_set_acao(&g_pet, BICHOS[i].acao); /* no meio da cesta (ou do raio) de outro bicho, recomeça */
-    g_pet.ritmo = BICHOS[i].ritmo;
+    g_pet.ritmo = ritmo_do_bicho();
     pet_set_subida(&g_pet, BICHOS[i].subida); /* quem voa larga as tábuas; quem não voa, no ar, cai */
     atualizar_icone();
     render();
     ligar_rapido();
+}
+
+static void trocar_bicho(int i) {
+    skin_fechar(g_skin);
+    g_skin = NULL;
+    g_skin_pasta[0] = 0;
+    vestir(i);
+}
+
+/* as pastas de skins\ com um skin.ini que serve, lidas quando o menu abre */
+static WCHAR g_skins[MAX_SKINS][64];
+
+static void skins_menu(HMENU m) {
+    WCHAR busca[MAX_PATH];
+    WIN32_FIND_DATAW d;
+    int n = 0;
+    wsprintfW(busca, L"%s\\skins\\*", g_dir_cfg);
+    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    HANDLE f = FindFirstFileW(busca, &d);
+    if (f != INVALID_HANDLE_VALUE) {
+        do {
+            if (!(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || lstrlenW(d.cFileName) >= 64) continue;
+            SkinAberta *s = skin_da_pasta(d.cFileName);
+            if (!s) continue;
+            lstrcpyW(g_skins[n], d.cFileName);
+            AppendMenuW(m, MF_STRING | (g_skin && !lstrcmpiW(g_skin_pasta, d.cFileName) ? MF_CHECKED : 0), IDM_SKIN0 + n, skin_info(s)->nome);
+            skin_fechar(s);
+            n++;
+        } while (n < MAX_SKINS && FindNextFileW(f, &d));
+        FindClose(f);
+    }
+    AppendMenuW(m, MF_STRING, IDM_SKINS_PASTA, L"Pasta das minhas skins...");
+}
+
+static void trocar_skin(const WCHAR *pasta) {
+    SkinAberta *s = skin_da_pasta(pasta);
+    if (!s) return;
+    skin_fechar(g_skin);
+    g_skin = s;
+    lstrcpynW(g_skin_pasta, pasta, NQ(g_skin_pasta));
+    vestir(0); /* a skin só muda o desenho; as brincadeiras são as do original */
+}
+
+static void skins_pasta(void) {
+    WCHAR dir[MAX_PATH];
+    wsprintfW(dir, L"%s\\skins", g_dir_cfg);
+    CreateDirectoryW(dir, NULL);
+    ShellExecuteW(NULL, L"open", dir, NULL, NULL, SW_SHOWNORMAL);
 }
 
 static void mudar_tamanho(int t) {
@@ -439,7 +490,8 @@ static void abrir_menu(void) {
     AppendMenuW(tam, MF_STRING | (g_tamanho == 5 ? MF_CHECKED : 0), IDM_TAM_G, L"Grande");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)tam, L"Tamanho");
     for (int i = 0; i < N_BICHOS; i++)
-        AppendMenuW(bichos, MF_STRING | (g_bicho == i ? MF_CHECKED : 0), IDM_BICHO0 + i, BICHOS[i].nome);
+        AppendMenuW(bichos, MF_STRING | (g_bicho == i && !g_skin ? MF_CHECKED : 0), IDM_BICHO0 + i, BICHOS[i].nome);
+    skins_menu(bichos);
     AppendMenuW(m, MF_POPUP, (UINT_PTR)bichos, L"Bichinho");
     AppendMenuW(acoes, MF_STRING | (g_usar_andar ? MF_CHECKED : 0), IDM_ANDAR, L"Andar");
     AppendMenuW(acoes, MF_STRING | (g_usar_escalar ? MF_CHECKED : 0), IDM_ESCALAR, L"Escalar a borda");
@@ -641,7 +693,9 @@ fim:
     case IDM_REDE_SAIR: rede_desligar(); break;
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
     default:
-        if (id >= IDM_BICHO0 && id < IDM_BICHO0 + N_BICHOS) trocar_bicho(id - IDM_BICHO0);
+        if (id >= IDM_SKIN0 && id < IDM_SKIN0 + MAX_SKINS) trocar_skin(g_skins[id - IDM_SKIN0]);
+        else if (id == IDM_SKINS_PASTA) skins_pasta();
+        else if (id >= IDM_BICHO0 && id < IDM_BICHO0 + N_BICHOS) trocar_bicho(id - IDM_BICHO0);
         else if (id >= IDM_CAM0 && id < IDM_CAM0 + N_CAMERAS) {
             if (g_cams[id - IDM_CAM0].wnd) cam_fechar(id - IDM_CAM0);
             else cam_abrir(id - IDM_CAM0);

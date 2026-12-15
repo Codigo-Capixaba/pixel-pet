@@ -225,6 +225,29 @@ esquerdo abre o mesmo menu):
 - **Tamanho:** mini, pequeno, médio ou grande
 - **Bichinho:** o original ou um dos 9 bichos novos; troca na hora (no meio da cesta, do raio ou
   da luta, ele cai de onde está e recomeça com a ação do bicho novo)
+- **Skins suas, em PNG:** em **Bichinho > Pasta das minhas skins...**, cada subpasta com um `skin.ini` vira um bichinho
+  a mais no menu. A skin muda só o desenho; as brincadeiras são as do original, e quem joga com você vê o original:
+
+  ```ini
+  [skin]
+  nome=Meu bicho
+  altura_px=290       ; altura do personagem em pé no PNG
+  fps=10              ; 10 ou 20
+  ritmo=8             ; opcional: de cada 10 decisões, quantas são de agir
+  [parado]            ; o único obrigatório
+  pasta=parado
+  arquivo=parado_%03d.png
+  quadros=4
+  largura=366
+  altura=305
+  chao=304            ; opcional: linha dos pés (padrão, a última)
+  loop=1
+  ```
+
+  Os outros papéis são `piscar`, `andar`, `correndo`, `sentado`, `espreguicar`, `pensando`, `trabalhando`, `pego`,
+  `caindo`, `pouso`, `pulo`, `dormindo`, `cama`, `almoco`, `escalando`, `chutando`, `aceno`, `carta`, `soco`, `ouvindo` e
+  `costas`; o que faltar usa outro parecido. `espelha=1` vira com a direção, `inicio=` é o número do primeiro arquivo e
+  `fone_pasta=`/`fone_arquivo=` são a mesma pose de fone. PNG de até 2048 px e 8 MB, nomes sem acento nem espaço
 - **Pets simultâneos:** até mais 3 bichos na tela, 4 com o principal, cada um com o seu menu. Cada um é um processo
   separado, e fechar o principal fecha todos
 - **Câmeras:** abre (ou fecha) um cartão com a foto de agora de uma câmera pública de Vitória: Enseada

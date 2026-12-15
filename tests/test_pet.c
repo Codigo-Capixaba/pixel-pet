@@ -9,6 +9,7 @@
 #include "../src/sprites.h"
 #include "../src/bichos.h"
 #include "../src/hd.h"
+#include "../src/skin.h"
 #include "../src/versao.h"
 #include "../src/camera.h"
 #include "../src/ponte.h"
@@ -6899,6 +6900,93 @@ static void test_ritmo(void) {
     CHECK(agiu[1] > 1800 && agiu[1] < 2200);
 }
 
+/* ---------- skins externas ---------- */
+
+#define SK_BASE "[skin]\nid=b\nnome=Boneco\naltura_px=100\n"
+#define SK_PAR  "[parado]\npasta=p\narquivo=p_%03d.png\nquadros=4\nlargura=10\naltura=20\n"
+
+static void test_skin_ler(void) {
+    static Skin k;
+    CHECK(skin_ler("\xEF\xBB\xBF; x\r\n[skin]\r\nid=b\r\nnome=Bon\xC3\xA9 & cia\r\naltura_px=464\r\ngrade=24x61\r\nfps=20\r\n"
+                   "ritmo=6,1,80\r\nbalao=suave\r\nnova=1\r\n" SK_PAR "chao=15\nloop=1\n"
+                   "[andar]\npasta=a\narquivo=a%d.png\nquadros=3\ninicio=7\nlargura=10\naltura=20\nespelha=1\n[nova]\nx=1\n", &k) == 1);
+    CHECK(!wcscmp(k.nome, L"Bon\x00e9   cia") && k.altura_px == 464 && k.fps == 20 && k.ritmo == 6);
+    CHECK(k.p[SK_PARADO].chao == 15 && k.p[SK_PARADO].loop && k.p[SK_ANDAR].chao == 19 && k.p[SK_ANDAR].espelha);
+    char a[200];
+    CHECK(skin_arquivo(&k.p[SK_PARADO], 0, 2, a, sizeof a) && !strcmp(a, "p\\p_002.png"));
+    CHECK(skin_arquivo(&k.p[SK_ANDAR], 0, 2, a, sizeof a) && !strcmp(a, "a\\a9.png"));
+    CHECK(!skin_arquivo(&k.p[SK_ANDAR], 0, 3, a, sizeof a) && !skin_arquivo(&k.p[SK_ANDAR], 1, 0, a, sizeof a));
+    CHECK(!skin_arquivo(&k.p[SK_PARADO], 0, 0, a, 6));
+    CHECK(skin_escolher(&k, SK_CORRENDO) == SK_ANDAR && skin_escolher(&k, SK_CAMA) == SK_PARADO && skin_escolher(&k, SK_SOCO) == SK_PARADO);
+    CHECK(skin_quadro(&k.p[SK_PARADO], 20, 0) == 0 && skin_quadro(&k.p[SK_PARADO], 20, 249) == 0 + 4 % 4);
+    CHECK(skin_quadro(&k.p[SK_PARADO], 20, 150) == 3 && skin_quadro(&k.p[SK_ANDAR], 10, 99999) == 2);
+
+    static const struct { const char *txt; int ok; } skin[] = {
+        { SK_BASE SK_PAR, 1 }, { SK_BASE, 0 }, { SK_PAR, 0 }, { "", 0 }, { "[skin", 0 }, { "====\n[[]]\n", 0 },
+        { "[skin]\nnome=B\n" SK_PAR, 0 }, { "[skin]\nnome=\naltura_px=100\n" SK_PAR, 0 }, { "[skin]\nnome=\xFF\naltura_px=100\n" SK_PAR, 0 },
+        { SK_BASE "fps=30\n" SK_PAR, 0 }, { SK_BASE "fps=15\n" SK_PAR, 0 }, { SK_BASE "ritmo=0,1,1\n" SK_PAR, 0 },
+    };
+    for (int i = 0; i < NQ(skin); i++) CHECK(skin_ler(skin[i].txt, &k) == skin[i].ok);
+    /* papel com erro sai sozinho, e nome nunca vira caminho nem formato de printf */
+    static const char *const RUIM[] = {
+        "pasta=..\\x\narquivo=a_%03d.png\n", "pasta=..\narquivo=a_%03d.png\n", "pasta=c:\narquivo=a_%03d.png\n", "pasta=a/b\narquivo=a_%03d.png\n",
+        "pasta=a\narquivo=a_%03d_%d.png\n", "pasta=a\narquivo=a.png\n", "pasta=a\narquivo=a_%s.png\n", "pasta=a\narquivo=a_%n.png\n",
+        "pasta=a\narquivo=a_%999d.png\n", "pasta=a\narquivo=a_%\n", "pasta=a\narquivo=a_%0\n", "pasta=a\narquivo=..\\%d.png\n",
+        "pasta=a\narquivo=a%d.png\nquadros=0\n", "pasta=a\narquivo=a%d.png\nlargura=4096\n", "pasta=a\narquivo=a%d.png\nchao=20\n",
+        "pasta=a\narquivo=a%d.png\nfone_pasta=f\n", "pasta=a\narquivo=a%d.png\nloop=2\n", "arquivo=a%d.png\n",
+    };
+    for (int i = 0; i < NQ(RUIM); i++) {
+        char txt[600];
+        snprintf(txt, sizeof txt, "%s%s[andar]\nquadros=4\nlargura=10\naltura=20\n%s", SK_BASE, SK_PAR, RUIM[i]);
+        CHECK(skin_ler(txt, &k) == 1 && !k.p[SK_ANDAR].tem);
+    }
+    srand(7);
+    for (int i = 0; i < 3000; i++) { /* lixo: nunca estoura */
+        char txt[400];
+        snprintf(txt, sizeof txt, "%s%s", SK_BASE, SK_PAR);
+        for (int j = 0; j < 12; j++) txt[rand() % (int)strlen(txt)] = (char)(1 + rand() % 255);
+        if (skin_ler(txt, &k)) for (int p = 0; p < N_SK; p++) if (k.p[p].tem) skin_arquivo(&k.p[p], 0, k.p[p].quadros - 1, txt, sizeof txt);
+    }
+}
+
+/* os quadros do Jinbe servidos como skin de verdade, lidos do disco */
+static void test_skin_desenhar(void) {
+    const wchar_t *ini = L"tools\\hd\\skin.ini";
+    FILE *f = _wfopen(ini, L"wb");
+    CHECK(f != NULL);
+    if (!f) return;
+    fputs("[skin]\nnome=Teste\naltura_px=290\n"
+          "[parado]\npasta=jinbe\narquivo=parado_%d.png\nquadros=1\nlargura=366\naltura=305\nloop=1\n"
+          "[andar]\npasta=jinbe\narquivo=andar_%d.png\nquadros=2\nlargura=366\naltura=305\nloop=1\nespelha=1\n"
+          "[soco]\npasta=jinbe\narquivo=nao_existe_%d.png\nquadros=2\nlargura=366\naltura=305\n"
+          "[aceno]\npasta=jinbe\narquivo=aceno_%d.png\nquadros=1\nlargura=300\naltura=305\n", f);
+    fclose(f);
+    SkinAberta *s = skin_abrir(L"tools\\hd");
+    CHECK(s != NULL);
+    enum { W = 400, H = 300 };
+    unsigned *a = calloc(W * H, 4), *b = calloc(W * H, 4);
+    if (s && a && b) {
+        CHECK(skin_desenhar(s, SK_PARADO, 0, 0, 1, 1000, 76, a, W, H, 200, 250) == 1);
+        int n = contar_opacos(a, W * H);
+        CHECK(n > 1500);
+        for (int y = 251; y < H; y++) for (int x = 0; x < W; x++) CHECK(a[y * W + x] == 0); /* pés na linha */
+        CHECK(skin_desenhar(s, SK_PARADO, 0, 0, 0, 1100, 152, b, W, H, 200, 250) == 1);
+        CHECK(contar_opacos(b, W * H) > 3 * n); /* o dobro da altura */
+        CHECK(skin_tem(s, SK_SOCO) && skin_tem(s, SK_ACENO));
+        CHECK(skin_desenhar(s, SK_SOCO, 0, 0, 1, 1200, 76, b, W, H, 200, 250) == 1); /* arquivo falta e aceno no tamanho errado: cai no parado */
+        CHECK(!skin_tem(s, SK_SOCO) && !skin_tem(s, SK_ACENO) && skin_tem(s, SK_PARADO));
+        for (int x = -80; x < W + 80; x += 40) CHECK(skin_desenhar(s, SK_ANDAR, 1, x & 8, 0, 1300, 76, b, W, H, x, x) == 1); /* cortado na borda */
+        unsigned ic[32 * 32] = { 0 };
+        CHECK(skin_icone(s, ic, 32, 1) == 1 && contar_opacos(ic, 32 * 32) > 100);
+    }
+    free(a);
+    free(b);
+    skin_fechar(s);
+    _wremove(ini);
+    CHECK(skin_abrir(L"tools\\hd") == NULL && skin_abrir(L"nao_existe") == NULL);
+    hd_encerrar();
+}
+
 static char *ler_fixture(const char *nome) {
     char cam[256];
     snprintf(cam, sizeof cam, "tests/fixtures/%s", nome);
@@ -9306,6 +9394,8 @@ int main(void) {
     test_hd(BICHOS[BICHO_SHIH_TZU].nome);
     test_hd(BICHOS[BICHO_JINBE].nome);
     test_hd_so_do_jinbe();
+    test_skin_ler();
+    test_skin_desenhar();
     test_ritmo();
     test_posicao_balao();
     test_cam_url();

@@ -19,6 +19,7 @@
 #include "sprites.h"
 #include "bichos.h"
 #include "hd.h"
+#include "skin.h"
 _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H && HD_P_PARADO == P_PARADO, "hd.h dessincronizado");
 #include "versao.h"
 #include "atualizar.h"
@@ -38,6 +39,7 @@ _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H &
 
 /* ID_SENSORES: 1x por segundo, música e digitação (era o timer só do áudio) */
 enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7, ID_CASA = 8, ID_PONTE = 9, ID_ROTINA = 10, ID_AVISOS = 11, ID_CLIMA = 12 };
+#define MAX_SKINS 16 /* quantas pastas de skins\ o menu mostra */
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
        IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_JOGO, IDM_SOLO, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR,
        IDM_ARREMESSAR, IDM_LIGAR,
@@ -47,6 +49,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA, IDM_SENTAR, IDM_ESCALAR_AGORA, IDM_TAM_MINI,
        IDM_CAM0 = 300, /* + índice em CAMERAS */
        IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345, IDM_VERSICULOS_EDITAR, IDM_VERSICULO_AGORA,
+       IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS,
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
@@ -75,6 +78,8 @@ static Bola g_bola;
 static int g_usar_bola, g_usar_volei, g_usar_plat = 1, g_quadros; /* volei: a bola ligada é a de vôlei */
 static int g_usar_andar = 1, g_usar_escalar = 1, g_usar_dancar = 1, g_dormir_sozinho = 1;
 static int g_bicho; /* índice em BICHOS[] */
+static SkinAberta *g_skin; /* desenha no lugar do g_bicho; NULL = nenhuma */
+static WCHAR g_skin_pasta[64]; /* o skin= do config, mesmo que a pasta tenha sumido */
 static char g_relay[256]; /* [rede] relay no config.ini */
 static const WCHAR *g_aviso_txt;  /* o balão do pensando diz isso em vez do texto do bicho */
 static const WCHAR *g_aviso_pend; /* aviso esperando o pet ficar à toa */
@@ -268,6 +273,14 @@ static void montar_caminhos(void) {
         wsprintfW(g_dir_sessoes, L"%s\\.claude\\sessions", base);
 }
 
+/* só o nome de uma pasta dentro de skins\, nunca um caminho */
+static SkinAberta *skin_da_pasta(const WCHAR *pasta) {
+    WCHAR dir[MAX_PATH];
+    if (!pasta[0] || pasta[0] == L'.' || wcspbrk(pasta, L"\\/:") || lstrlenW(g_dir_cfg) + lstrlenW(pasta) + 8 >= MAX_PATH) return NULL;
+    wsprintfW(dir, L"%s\\skins\\%s", g_dir_cfg, pasta);
+    return skin_abrir(dir);
+}
+
 static void ler_config(void) {
     g_tamanho = GetPrivateProfileIntW(L"pet", L"tamanho", 4, g_ini);
     if (g_tamanho < 2 || g_tamanho > 5) g_tamanho = 4;
@@ -289,9 +302,12 @@ static void ler_config(void) {
     if (!WideCharToMultiByte(CP_UTF8, 0, relay, -1, g_relay, sizeof g_relay, NULL, NULL)) lstrcpyA(g_relay, "ws://127.0.0.1:8080");
     g_bicho = GetPrivateProfileIntW(L"pet", L"bicho", 0, g_ini);
     if (g_bicho < 0 || g_bicho >= N_BICHOS) g_bicho = 0;
+    GetPrivateProfileStringW(L"pet", L"skin", L"", g_skin_pasta, NQ(g_skin_pasta), g_ini);
+    g_skin = skin_da_pasta(g_skin_pasta);
 }
 
 static void salvar_config(void) {
+    WritePrivateProfileStringW(L"pet", L"skin", g_skin_pasta[0] ? g_skin_pasta : NULL, g_ini);
     WCHAR v[8];
     wsprintfW(v, L"%d", g_tamanho);
     WritePrivateProfileStringW(L"pet", L"tamanho", v, g_ini);
@@ -732,6 +748,30 @@ static void trocar_aceno(int pose, int ticks) {
     g_pet.duracao = ticks;
 }
 
+static SkPapel papel_da_pose(const Pet *p, int pose) {
+    static const SkPapel PAPEL[HD_N_TODAS] = { /* sem linha = parado */
+        [P_ANDAR] = SK_ANDAR, [P_SENTADO] = SK_SENTADO, [P_DORMINDO] = SK_DORMINDO, [P_PEGO] = SK_PEGO, [P_CAINDO] = SK_CAINDO,
+        [P_POUSO] = SK_POUSO, [P_PULO] = SK_PULO, [P_ACENO] = SK_ACENO, [P_TRABALHANDO] = SK_TRABALHANDO,
+        [P_ESCALANDO] = SK_ESCALANDO, [P_CHUTANDO] = SK_CHUTANDO, [P_OUVINDO] = SK_OUVINDO, [P_SAQUE] = SK_PULO,
+        [P_ARREMESSO] = SK_PULO, [HD_CAMA] = SK_CAMA, [HD_ALMOCO] = SK_ALMOCO, [HD_CARTA] = SK_CARTA, [HD_SOCO] = SK_SOCO,
+        [HD_ESPREGUICAR] = SK_ESPREGUICAR, [HD_COSTAS] = SK_COSTAS,
+    };
+    if (p->est == E_PENSANDO) return SK_PENSANDO;
+    return p->est == E_CORRENDO ? SK_CORRENDO : PAPEL[pose];
+}
+
+#define SKIN_ALT 19 /* altura em pé da skin, em pixels do sprite: a do Jinbe e do Shih Tzu */
+
+static int desenhar_skin(const Pet *p, int pose, int fone, int esp, int oy) {
+    static int est_ant = -1, t_ant;
+    if (!g_skin) return 0;
+    int novo = p->est != (Estado)est_ant || p->tempo_estado < t_ant;
+    est_ant = p->est;
+    t_ant = p->tempo_estado;
+    return skin_desenhar(g_skin, papel_da_pose(p, pose), fone, esp, novo, GetTickCount64(), SKIN_ALT * g_esc, g_px, g_ww, g_wh,
+                         g_ml + g_pet.w / 2, g_mt + g_pet.h + oy);
+}
+
 static void render(void) {
     casa_passo(); /* a janela de casa acompanha o pet: chegou, saiu */
     sincronizar_plataformas();
@@ -826,7 +866,8 @@ static void render(void) {
     if (p->est == E_JANELA && hd_tem(HD_COSTAS)) pose = HD_COSTAS;
     rotina_atras(p);
     int hd = hd_id_por_nome(b->nome);
-    if (hd < 0 || !hd_desenhar(hd, pose, qi, usar_fone, giro, esp, g_px, g_ww, g_wh, g_ml + ox, g_mt + oy, g_esc)) {
+    if (desenhar_skin(p, pose, fone, esp, oy)) ;
+    else if (hd < 0 || !hd_desenhar(hd, pose, qi, usar_fone, giro, esp, g_px, g_ww, g_wh, g_ml + ox, g_mt + oy, g_esc)) {
         const Pose *ps = usar_fone ? b->fone : b->pose;
         if (pose >= N_POSES) { pose = p->cama ? P_DORMINDO : P_PARADO; qi = 0; } /* o HD falhou */
         const char *const *q = ps[pose].q[(qi >= 0 ? qi : 0) % ps[pose].n];
@@ -1739,7 +1780,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     g_pet.chao_em = chao_em; /* a cesta só aparece onde o chão continua embaixo dela */
     pet_set_acao(&g_pet, BICHOS[g_bicho].acao);
     pet_set_subida(&g_pet, BICHOS[g_bicho].subida);
-    g_pet.ritmo = BICHOS[g_bicho].ritmo;
+    g_pet.ritmo = ritmo_do_bicho();
     aplicar_acoes();
     criar_superficie();
     if (g_ligado) {
@@ -1783,6 +1824,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
                 for (int i = 0; i < n; i++) FindCloseChangeNotification(vigias[i]);
                 if (g_mutex) ReleaseMutex(g_mutex);
                 if (!g_extra) for (int e = 1; e <= MAX_EXTRA; e++) extra_parar(e);
+                skin_fechar(g_skin);
                 hd_encerrar();
                 return 0;
             }

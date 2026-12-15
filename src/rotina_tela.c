@@ -47,7 +47,12 @@ static unsigned cor_rotina(char c) {
 }
 
 /* a cabeceira vai antes do bicho; o cobertor e a tigela, depois */
-static int hd_tem(int pose) { return hd_nquadros(hd_id_por_nome(BICHOS[g_bicho].nome), pose, 0) > 0; }
+static SkPapel papel_da_pose(const Pet *p, int pose);
+
+static int hd_tem(int pose) {
+    if (g_skin) return skin_tem(g_skin, papel_da_pose(&g_pet, pose));
+    return hd_nquadros(hd_id_por_nome(BICHOS[g_bicho].nome), pose, 0) > 0;
+}
 
 static void rotina_atras(const Pet *p) {
     if (!p->cama || hd_tem(HD_CAMA)) return;

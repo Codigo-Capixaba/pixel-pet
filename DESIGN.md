@@ -113,6 +113,10 @@ leve possível em RAM e CPU**.
   fallback seguro. O Jinbe é pixel art de 52×61 células, desenhada por `tools/gerar_jinbe.py` (grava os PNGs
   e o `manifest.json`), e tem os quadros de fone inteiros, sem sobreposição. Ele traz poses que os outros não têm (`HD_CAMA` a
   `HD_COSTAS`, depois das `N_POSES`); bicho sem elas usa as comuns, com a cama e a tigela de sprite. Funciona no pet principal, nos extras/remotos e no ícone da bandeja.
+- **Skins externas** (`skin.c`): o mesmo `skin.ini` da variante do Davi, com as chaves dos tempos do motor dele
+  ignoradas (`passo`, `toques`, `trecho`, `balao*`...). O relógio é o do quadro (fps da skin), não o do passo. Cada PNG
+  é lido na primeira vez que aparece, recortado e guardado na escala; passou de 48 MB, o cache recomeça. Nome de
+  pasta e de arquivo só aceita letra, número, `_`, `-` e `.`, então o manifesto não sai da pasta da skin.
 - **Dr. Domm:** vilão caricato (paródia genérica de vilão de quadrinho, sem nome, logo ou arte de
   terceiros): máscara de metal com rebites e grade na boca, olhos nas fendas, capuz e capa verdes,
   manoplas de metal e cinto. Letras próprias na paleta (`M H h b B E e Q q`, fora das globais).

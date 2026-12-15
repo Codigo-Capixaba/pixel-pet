@@ -1,0 +1,58 @@
+/* Skin externa: um personagem em quadros PNG numa pasta do usuário (skins\<pasta>\skin.ini e uma subpasta por animação).
+   O formato é o mesmo da variante do Davi; chave que este pet não usa é ignorada. Só leitura, nada sai da pasta. */
+#ifndef SKIN_H
+#define SKIN_H
+
+#include <wchar.h>
+
+typedef enum {
+    SK_PARADO, SK_PISCAR, SK_ANDAR, SK_SENTADO, SK_ESPREGUICAR, SK_PENSANDO, SK_TRABALHANDO, SK_PEGO, SK_CAINDO,
+    SK_POUSO, SK_DORMINDO, SK_CAMA, SK_ALMOCO, SK_PULO, SK_ESCALANDO, SK_CORRENDO, SK_CHUTANDO, SK_ACENO, SK_CARTA,
+    SK_SOCO, SK_OUVINDO, SK_COSTAS, N_SK
+} SkPapel;
+
+#define SKIN_NOME 64
+#define SKIN_INI_MAX (64 * 1024)
+
+typedef struct {
+    int tem;
+    char pasta[SKIN_NOME], arquivo[SKIN_NOME];           /* arquivo com um número: "andar_%03d.png" */
+    char fone_pasta[SKIN_NOME], fone_arquivo[SKIN_NOME]; /* a pose com fone; vazio = não tem */
+    int quadros, inicio, largura, altura, chao, loop, espelha;
+} SkinPapel;
+
+typedef struct {
+    wchar_t nome[48];
+    int altura_px; /* altura do personagem em pé no PNG */
+    int fps;       /* 10 ou 20 */
+    int ritmo;     /* de cada 10 decisões, quantas são de agir; 0 = o padrão */
+    SkinPapel p[N_SK];
+} Skin;
+
+/* ---------- parte pura ---------- */
+
+/* manifesto UTF-8; papel com erro fica de fora e usa a reserva. 0 = não serve (sem [skin] válida ou sem parado) */
+int skin_ler(const char *txt, Skin *k);
+/* quem desenha o papel: ele, ou a reserva que existe (no fim, o parado) */
+SkPapel skin_escolher(const Skin *k, SkPapel p);
+/* o quadro depois de ms no papel: em volta no loop, parado no último sem ele */
+int skin_quadro(const SkinPapel *p, int fps, unsigned long long ms);
+/* "pasta\arquivo" do quadro; 0 = não coube ou não tem */
+int skin_arquivo(const SkinPapel *p, int fone, int quadro, char *out, int max);
+
+/* ---------- leitura e desenho ---------- */
+
+/* abre a skin da pasta e confere o primeiro quadro; NULL = não serve */
+typedef struct SkinAberta SkinAberta;
+SkinAberta *skin_abrir(const wchar_t *dir);
+void skin_fechar(SkinAberta *s);
+const Skin *skin_info(const SkinAberta *s);
+int skin_tem(const SkinAberta *s, SkPapel p); /* o papel mesmo, sem reserva */
+/* desenha com os pés em (cx, pes) e alt px de altura em pé; novo = o pet acabou de entrar no estado (o papel sem loop
+   recomeça); 0 = não deu (quem chama desenha o bicho de sempre) */
+int skin_desenhar(SkinAberta *s, SkPapel p, int fone, int espelhar, int novo, unsigned long long agora_ms, int alt,
+                  unsigned *dst, int dw, int dh, int cx, int pes);
+/* o parado num ícone s x s (BGRA direto), cinza quando desligado */
+int skin_icone(SkinAberta *s, unsigned *dst, int lado, int ligado);
+
+#endif
