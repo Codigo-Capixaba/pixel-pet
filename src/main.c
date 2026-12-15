@@ -589,6 +589,7 @@ static void sincronizar_tabua(HWND *wnd, int quer, const Ret *r) {
         BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
         UpdateLayeredWindow(*wnd, NULL, &pos, &tam, g_plat_dc, &zero, 0, &bf, ULW_ALPHA);
         ShowWindow(*wnd, SW_SHOWNOACTIVATE);
+        SetWindowPos(*wnd, g_wnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); /* atrás do pet: a perna passa na frente */
     } else if (quer) {
         RECT atual;
         GetWindowRect(*wnd, &atual);
@@ -907,6 +908,7 @@ static void render(void) {
     }
 
     rotina_na_frente(p);
+    if (g_skin) topo += skin_desce(g_skin);
 
     if (fone) {
         /* duas notinhas subindo, defasadas, uma de cada lado da cabeça */
@@ -1041,7 +1043,7 @@ static void criar_superficie_pet(void) {
         if (g_ml < lado - g_pet.w / 2) g_ml = lado - g_pet.w / 2;
     }
     g_ww = g_pet.w + 2 * g_ml;
-    g_wh = g_pet.h + g_mt;
+    g_wh = g_pet.h + g_mt + (g_skin ? skin_abaixo(skin_info(g_skin), skin_alt_px()) : 0);
 
     if (!g_memdc) g_memdc = CreateCompatibleDC(NULL);
     if (g_dib) {
@@ -1108,7 +1110,7 @@ static int intervalo_desejado(void) {
 }
 
 static int precisa_timer(void) {
-    return pet_precisa_timer(&g_pet) || bola_ativa() || cacos_ativos(&g_cacos);
+    return pet_precisa_timer(&g_pet) || bola_ativa() || cacos_ativos(&g_cacos) || (g_skin && skin_descendo(g_skin));
 }
 
 static void ligar_rapido(void) {
