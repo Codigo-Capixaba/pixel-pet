@@ -20,6 +20,7 @@ typedef struct {
     char pasta[SKIN_NOME], arquivo[SKIN_NOME];           /* arquivo com um número: "andar_%03d.png" */
     char fone_pasta[SKIN_NOME], fone_arquivo[SKIN_NOME]; /* a pose com fone; vazio = não tem */
     int quadros, inicio, largura, altura, chao, loop, espelha;
+    int assento; /* sentado na borda: a linha que apoia na superfície, com as pernas abaixo dela; -1 = apoia os pés */
 } SkinPapel;
 
 typedef struct {
@@ -50,6 +51,9 @@ int skin_arquivo(const SkinPapel *p, int fone, int quadro, char *out, int max);
 int skin_altura(const Skin *k, int esc, int pct);
 /* quanto o maior quadro passa do meio pro lado e dos pés pra cima, com alt px em pé */
 void skin_alcance(const Skin *k, int alt, int *lado, int *cima);
+/* quanto o papel desce pra apoiar o assento, e o máximo que algum papel com assento pinta abaixo da superfície */
+int skin_assento(const SkinPapel *p, int altura_px, int alt);
+int skin_abaixo(const Skin *k, int alt);
 
 /* ---------- leitura e desenho ---------- */
 
@@ -64,6 +68,8 @@ int skin_tem(const SkinAberta *s, SkPapel p); /* o papel mesmo, sem reserva */
    recomeça); 0 = não deu (quem chama desenha o bicho de sempre) */
 int skin_desenhar(SkinAberta *s, SkPapel p, int fone, int espelhar, int novo, unsigned long long agora_ms, int alt,
                   unsigned *dst, int dw, int dh, int cx, int pes);
+int skin_desce(const SkinAberta *s); /* quanto o último desenho desceu pelo assento */
+int skin_descendo(const SkinAberta *s); /* ainda falta descer ou subir: o próximo quadro não pode esperar */
 /* o parado num ícone s x s (BGRA direto), cinza quando desligado */
 int skin_icone(SkinAberta *s, unsigned *dst, int lado, int ligado);
 

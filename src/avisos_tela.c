@@ -70,6 +70,8 @@ static Ret balao_lugar(int *esquerda) {
     if (!g_balao.suave || !g_skin) return posicao_balao(corpo, g_balao.w, g_balao.h, 2 * g_esc, tela);
     const Skin *k = skin_info(g_skin);
     const SkinPapel *p = &k->p[SK_PARADO];
+    corpo.t += skin_desce(g_skin);
+    corpo.b += skin_desce(g_skin);
     if (k->fala[0] >= 0) {
         int alt = skin_alt_px();
         return balao_na_boca(corpo, MulDiv(2 * k->fala[0] - p->largura, alt, 2 * k->altura_px),

@@ -6917,6 +6917,9 @@ static void test_skin_ler(void) {
     CHECK(skin_altura(&k, 5, 100) == 153 && skin_altura(&k, 5, 200) == 305 && skin_altura(&k, 5, 900) == SKIN_ALT_MAX * 5);
     skin_alcance(&k, 464, &lado, &cima); /* quadros 10x20, pés na linha 15 e na 19 */
     CHECK(lado == 6 && cima == 21);
+    CHECK(k.p[SK_PARADO].assento == -1 && !skin_assento(&k.p[SK_PARADO], 464, 464) && !skin_abaixo(&k, 464));
+    k.p[SK_ANDAR].assento = 12; /* pés na 19, assento na 12 */
+    CHECK(skin_assento(&k.p[SK_ANDAR], 464, 464) == 7 && skin_assento(&k.p[SK_ANDAR], 464, 928) == 14 && skin_abaixo(&k, 928) == 16);
     k.grade = 0;
     CHECK(skin_altura(&k, 5, 100) == SKIN_ALT * 5 && skin_altura(&k, 2, 10) == 8);
     CHECK(k.p[SK_PARADO].chao == 15 && k.p[SK_PARADO].loop && k.p[SK_ANDAR].chao == 19 && k.p[SK_ANDAR].espelha);
@@ -6942,6 +6945,7 @@ static void test_skin_ler(void) {
         "pasta=a\narquivo=a_%999d.png\n", "pasta=a\narquivo=a_%\n", "pasta=a\narquivo=a_%0\n", "pasta=a\narquivo=..\\%d.png\n",
         "pasta=a\narquivo=a%d.png\nquadros=0\n", "pasta=a\narquivo=a%d.png\nlargura=4096\n", "pasta=a\narquivo=a%d.png\nchao=20\n",
         "pasta=a\narquivo=a%d.png\nfone_pasta=f\n", "pasta=a\narquivo=a%d.png\nloop=2\n", "arquivo=a%d.png\n",
+        "pasta=a\narquivo=a%d.png\nchao=15\nassento=16\n", "pasta=a\narquivo=a%d.png\nassento=-1\n",
     };
     for (int i = 0; i < NQ(RUIM); i++) {
         char txt[600];
@@ -7046,7 +7050,8 @@ static void test_skin_desenhar(void) {
           "[parado]\npasta=jinbe\narquivo=parado_%d.png\nquadros=1\nlargura=366\naltura=305\nloop=1\n"
           "[andar]\npasta=jinbe\narquivo=andar_%d.png\nquadros=2\nlargura=366\naltura=305\nloop=1\nespelha=1\n"
           "[soco]\npasta=jinbe\narquivo=nao_existe_%d.png\nquadros=2\nlargura=366\naltura=305\n"
-          "[aceno]\npasta=jinbe\narquivo=aceno_%d.png\nquadros=1\nlargura=300\naltura=305\n", f);
+          "[aceno]\npasta=jinbe\narquivo=aceno_%d.png\nquadros=1\nlargura=300\naltura=305\n"
+          "[sentado]\npasta=jinbe\narquivo=parado_%d.png\nquadros=1\nlargura=366\naltura=305\nloop=1\nassento=204\n", f);
     fclose(f);
     SkinAberta *s = skin_abrir(L"tools\\hd");
     CHECK(s != NULL);
@@ -7063,6 +7068,19 @@ static void test_skin_desenhar(void) {
         CHECK(skin_desenhar(s, SK_SOCO, 0, 0, 1, 1200, 76, b, W, H, 200, 250) == 1); /* arquivo falta e aceno no tamanho errado: cai no parado */
         CHECK(!skin_tem(s, SK_SOCO) && !skin_tem(s, SK_ACENO) && skin_tem(s, SK_PARADO));
         for (int x = -80; x < W + 80; x += 40) CHECK(skin_desenhar(s, SK_ANDAR, 1, x & 8, 0, 1300, 76, b, W, H, x, x) == 1); /* cortado na borda */
+        /* sentar desce aos poucos até o assento encostar, e levantar volta */
+        CHECK(skin_desce(s) == 0);
+        int alvo = skin_assento(&skin_info(s)->p[SK_SENTADO], 290, 76), ant = 0;
+        CHECK(alvo == 26);
+        for (int i = 0; i < 8; i++) {
+            CHECK(skin_desenhar(s, SK_SENTADO, 0, 0, 0, 1400, 76, b, W, H, 200, 250) == 1 && skin_desce(s) >= ant && skin_desce(s) <= alvo);
+            if (!i) CHECK(skin_desce(s) == alvo / 2 && skin_descendo(s));
+            ant = skin_desce(s);
+        }
+        CHECK(ant == alvo && !skin_descendo(s));
+        for (int i = 0; i < 8; i++) skin_desenhar(s, SK_PARADO, 0, 0, 0, 1500, 76, b, W, H, 200, 250);
+        CHECK(skin_desce(s) == 0);
+        CHECK(skin_desenhar(s, SK_SENTADO, 0, 0, 0, 1600, 152, b, W, H, 200, 250) == 1 && skin_desce(s) == 52); /* tamanho novo: direto */
         unsigned ic[32 * 32] = { 0 };
         CHECK(skin_icone(s, ic, 32, 1) == 1 && contar_opacos(ic, 32 * 32) > 100);
     }

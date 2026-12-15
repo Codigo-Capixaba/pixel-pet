@@ -248,7 +248,8 @@ Esc ou clicar fora fecha:
   ```
 
   `altura_px=` é a altura do personagem em pé no PNG, `fps=` é 10 ou 20, `ritmo=` (opcional) é quantas de cada 10 decisões
-  são de agir, `chao=` (opcional) é a linha dos pés, por padrão a última, e
+  são de agir, `chao=` (opcional) é a linha dos pés, por padrão a última, `assento=` (opcional, no `sentado`) é a linha que
+  encosta na superfície quando ele senta na borda, com as pernas penduradas, e
   `grade=LxA` (opcional) diz a altura na tela: `A` é em meios pixels do pet, e sem ela a skin sai do tamanho do Jinbe (38). Só o `parado` é obrigatório.
   Os outros papéis são `piscar`, `andar`, `correndo`, `sentado`, `espreguicar`, `pensando`, `trabalhando`, `pego`,
   `caindo`, `pouso`, `pulo`, `dormindo`, `cama`, `almoco`, `escalando`, `chutando`, `aceno`, `carta`, `soco`, `ouvindo` e

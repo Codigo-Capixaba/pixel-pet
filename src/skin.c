@@ -52,6 +52,7 @@ static int chave_papel(SkinPapel *p, const char *c, const char *v) {
     if (!strcmp(c, "largura")) return inteiro(v, 1, HD_PNG_MAX, &p->largura);
     if (!strcmp(c, "altura")) return inteiro(v, 1, HD_PNG_MAX, &p->altura);
     if (!strcmp(c, "chao")) return inteiro(v, 0, HD_PNG_MAX - 1, &p->chao);
+    if (!strcmp(c, "assento")) return inteiro(v, 0, HD_PNG_MAX - 1, &p->assento);
     if (!strcmp(c, "loop")) return inteiro(v, 0, 1, &p->loop);
     if (!strcmp(c, "espelha")) return inteiro(v, 0, 1, &p->espelha);
     return 1;
@@ -99,7 +100,7 @@ int skin_ler(const char *txt, Skin *k) {
     k->fps = 10;
     k->balao = balao_padrao();
     k->fala[0] = k->fala[1] = -1;
-    for (int i = 0; i < N_SK; i++) k->p[i].chao = -1;
+    for (int i = 0; i < N_SK; i++) k->p[i].chao = k->p[i].assento = -1;
     int sec = -1, ruim[N_SK] = { 0 }, valida = 1; /* sec: -1 = outra, N_SK = [skin], senão o papel */
     char linha[256];
     if (!strncmp(txt, "\xEF\xBB\xBF", 3)) txt += 3;
@@ -129,7 +130,7 @@ int skin_ler(const char *txt, Skin *k) {
     for (int i = 0; i < N_SK; i++) {
         SkinPapel *p = &k->p[i];
         if (p->chao < 0) p->chao = p->altura - 1;
-        if (ruim[i] || !p->pasta[0] || !p->arquivo[0] || !p->quadros || !p->largura || !p->altura || p->chao >= p->altura
+        if (ruim[i] || !p->pasta[0] || !p->arquivo[0] || !p->quadros || !p->largura || !p->altura || p->chao >= p->altura || p->assento > p->chao
             || !p->fone_pasta[0] != !p->fone_arquivo[0])
             p->tem = 0;
     }
@@ -177,7 +178,7 @@ struct SkinAberta {
     wchar_t dir[MAX_PATH];
     Quadro *q[N_SK][2];
     int falhou[N_SK][2];
-    int alt;
+    int alt, desce, falta;
     size_t bytes;
     SkPapel papel;            /* o que está na tela, pra contar os quadros desde a troca */
     unsigned long long desde;
@@ -304,13 +305,30 @@ void skin_alcance(const Skin *k, int alt, int *lado, int *cima) {
     }
 }
 
+int skin_assento(const SkinPapel *p, int altura_px, int alt) {
+    return p->assento < 0 ? 0 : MulDiv(p->chao - p->assento, alt, altura_px);
+}
+
+int skin_abaixo(const Skin *k, int alt) {
+    int max = 0;
+    for (int i = 0; i < N_SK; i++) {
+        const SkinPapel *p = &k->p[i];
+        int d = p->tem && p->assento >= 0 ? MulDiv(p->altura - 1 - p->assento, alt, k->altura_px) + 2 : 0;
+        if (d > max) max = d;
+    }
+    return max;
+}
+
 const Skin *skin_info(const SkinAberta *s) { return &s->k; }
 const wchar_t *skin_pasta(const SkinAberta *s) { return s->dir; }
+int skin_desce(const SkinAberta *s) { return s->desce; }
+int skin_descendo(const SkinAberta *s) { return s->falta != 0; }
 int skin_tem(const SkinAberta *s, SkPapel p) { return s->k.p[p].tem; }
 
 int skin_desenhar(SkinAberta *s, SkPapel pedido, int fone, int espelhar, int novo, unsigned long long agora, int alt,
                   unsigned *dst, int dw, int dh, int cx, int pes) {
     if (alt < 1 || s->falhou[SK_PARADO][0]) return 0;
+    int direto = s->papel == N_SK || s->alt != alt;
     for (int tenta = 0; tenta < N_SK; tenta++) {
         SkPapel p = skin_escolher(&s->k, pedido);
         const SkinPapel *sp = &s->k.p[p];
@@ -337,6 +355,11 @@ int skin_desenhar(SkinAberta *s, SkPapel pedido, int fone, int espelhar, int nov
             s->k.p[p].tem = 0;
             continue;
         }
+        int falta = skin_assento(sp, s->k.altura_px, alt) - s->desce;
+        int anda = direto || abs(falta) < 2 ? falta : falta / 2; /* senta e levanta sem pulo */
+        s->desce += anda;
+        s->falta = falta - anda;
+        pes += s->desce;
         int esp = espelhar && sp->espelha, x0 = cx + (esp ? -(q->ox + q->w) : q->ox), y0 = pes + q->oy;
         for (int y = 0; y < q->h; y++)
             for (int x = 0; x < q->w; x++) {
