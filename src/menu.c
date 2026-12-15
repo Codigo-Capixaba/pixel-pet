@@ -60,6 +60,7 @@ static void adicionar_bandeja(void) {
 }
 
 static void atualizar_icone(void) {
+    if (g_extra) return; /* a bandeja é do principal */
     HICON antigo = g_nid.hIcon;
     g_nid.hIcon = criar_icone();
     dica_da_bandeja();
@@ -88,7 +89,7 @@ static void trocar_bicho(int i) {
 }
 
 /* as pastas de skins\ com um skin.ini que serve, lidas quando o menu abre */
-static WCHAR g_skins[MAX_SKINS][64];
+DO_PET WCHAR g_skins[MAX_SKINS][64];
 
 static int skins_listar(WCHAR nomes[][48]) {
     WCHAR busca[MAX_PATH];
@@ -111,7 +112,7 @@ static int skins_listar(WCHAR nomes[][48]) {
 }
 
 static void skins_menu(HMENU m) {
-    static WCHAR nomes[MAX_SKINS][48];
+    WCHAR nomes[MAX_SKINS][48];
     int n = skins_listar(nomes);
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     for (int i = 0; i < n; i++)
@@ -198,7 +199,7 @@ static void chamar_aqui(void) {
 /* Menu escuro/claro igual ao Windows: API não documentada do uxtheme (ordinais estáveis desde o
    Windows 10 1903, a mesma do Explorer). Sem ela o menu fica claro, como sempre foi. */
 typedef void (WINAPI *FnVoid)(void);
-static FnVoid g_tema_atualizar, g_tema_limpar_menus;
+DO_PET FnVoid g_tema_atualizar, g_tema_limpar_menus;
 
 static void seguir_tema_do_windows(void) {
     HMODULE ux = LoadLibraryExW(L"uxtheme.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -430,38 +431,48 @@ static void extra_marcar(int s, int v) {
     WritePrivateProfileStringW(L"pet", k, v ? L"1" : L"0", g_ini);
 }
 
-static int extra_vivo(int s) { return g_filho[s] && WaitForSingleObject(g_filho[s], 0) == WAIT_TIMEOUT; }
+static int extra_vivo(int s) { return g_fios[s].fio && WaitForSingleObject(g_fios[s].fio, 0) == WAIT_TIMEOUT; }
 
-static void extra_parar(int s) {
-    if (!g_filho[s]) return;
-    if (extra_vivo(s)) {
-        TerminateProcess(g_filho[s], 0);
-        WaitForSingleObject(g_filho[s], 2000);
-    }
-    CloseHandle(g_filho[s]);
-    g_filho[s] = NULL;
+static void extra_mandar_parar(int s) {
+    HWND h = g_fios[s].wnd;
+    InterlockedExchange(&g_fios[s].parar, 1);
+    if (h) PostMessageW(h, WM_CLOSE, 0, 0); /* fecha até com o menu dele aberto */
 }
 
+/* 0 = não fechou a tempo: fica como está, porque matar uma thread deixaria o processo quebrado */
+static int extra_parar(int s) {
+    MSG m;
+    if (!g_fios[s].fio) return 1;
+    extra_mandar_parar(s);
+    for (ULONGLONG fim = GetTickCount64() + 3000; extra_vivo(s);) {
+        if (GetTickCount64() > fim) return 0;
+        MsgWaitForMultipleObjects(1, &g_fios[s].fio, FALSE, 100, QS_SENDMESSAGE);
+        PeekMessageW(&m, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE); /* o Windows pode mandar mensagem daqui pra lá e esperar */
+    }
+    CloseHandle(g_fios[s].fio);
+    g_fios[s].fio = NULL;
+    return 1;
+}
+
+static DWORD WINAPI extra_vida(LPVOID s);
+
 static void extra_abrir(int s) {
-    WCHAR exe[MAX_PATH], cmd[MAX_PATH + 48];
-    if (!GetModuleFileNameW(NULL, exe, MAX_PATH)) return;
-    wsprintfW(cmd, L"\"%s\" --extra %d --pai %lu", exe, s, GetCurrentProcessId());
-    STARTUPINFOW si = { .cb = sizeof si };
-    PROCESS_INFORMATION pi;
-    if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) return;
-    CloseHandle(pi.hThread);
-    g_filho[s] = pi.hProcess;
+    if (!extra_parar(s)) return;
+    g_fios[s].wnd = NULL;
+    g_fios[s].parar = 0;
+    g_fios[s].fio = CreateThread(NULL, 0, extra_vida, (LPVOID)(INT_PTR)s, 0, NULL);
 }
 
 /* v: 0 = desligado; 1 + i = o bicho i. O bicho do extra fica no config-N.ini dele */
 static void extra_definir(int s, int v) {
-    extra_parar(s);
+    if (!extra_parar(s)) return;
     extra_marcar(s, v > 0);
     if (v <= 0) return;
     WCHAR ini[MAX_PATH], b[8];
     ini_extra(s, ini);
     wsprintfW(b, L"%d", v - 1);
     WritePrivateProfileStringW(L"pet", L"bicho", b, ini);
+    WritePrivateProfileStringW(L"pet", L"skin", NULL, ini); /* senão a skin cobriria o bicho escolhido */
     extra_abrir(s);
 }
 

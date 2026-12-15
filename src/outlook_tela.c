@@ -4,7 +4,7 @@
 #define OUTLOOK_AGENDA_MS 120000
 #define OUTLOOK_EMAILS_MS 60000
 #define OUTLOOK_VELHA_S   7200 /* agenda sem atualizar há mais que isso (Outlook fechado) não vale */
-static struct {
+static struct { /* só o principal usa */
     ULONGLONG t_agenda, t_emails; /* GetTickCount64 do último pedido; 0 = nunca */
     long long lida;
     int n, feitos[OUTLOOK_REUNIOES];

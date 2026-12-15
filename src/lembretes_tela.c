@@ -2,7 +2,7 @@
    não compila sozinho. O arquivo é do usuário: o pet cria um vazio e nunca mais escreve nele. */
 
 #define LEMB_VEZ 16 /* quantos cabem num aviso; o resto vem no seguinte */
-static struct { int minuto, n; unsigned chave[LEMB_VEZ]; } g_lemb = { .minuto = -1 };
+DO_PET struct { int minuto, n; unsigned chave[LEMB_VEZ]; } g_lemb = { .minuto = -1 };
 
 static void arq_dados(WCHAR *out, const WCHAR *nome) { wsprintfW(out, L"%s\\%s", g_dir_cfg, nome); }
 

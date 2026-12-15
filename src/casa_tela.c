@@ -8,7 +8,7 @@
 #define CASA_PRESENTE_MS 120000 /* só aparece se alguém mexeu no PC há menos que isso */
 
 enum { CASA_NADA, CASA_SORTEADA, CASA_PREPARANDO, CASA_ATIVA };
-static struct {
+DO_PET struct {
     int estado;
     ULONGLONG desde;   /* quando entrou no estado; ativa, é o zero do relógio do evento */
     int falhas;        /* seguidas: o intervalo dobra */

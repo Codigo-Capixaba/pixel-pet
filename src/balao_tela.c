@@ -7,7 +7,7 @@ static void dib_soltar(HDC *dc, HBITMAP *dib, HGDIOBJ orig);
 #define SUAVE_PALAVRA (DT_WORDBREAK | DT_NOPREFIX)           /* palavra nunca parte no meio */
 #define SUAVE_LARGURA (SUAVE_PALAVRA | DT_EDITCONTROL)       /* parte, pra caber na largura */
 
-static struct {
+DO_PET struct {
     HFONT fonte;
     UINT dpi;
     WCHAR arq[MAX_PATH + 72]; /* a fonte da pasta da skin, carregada só pra este processo */

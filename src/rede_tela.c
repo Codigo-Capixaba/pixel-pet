@@ -12,10 +12,10 @@ typedef struct {
     HWND wnd;
 } Remoto;
 
-static Remoto g_remoto[REDE_MAX_PEERS];
-static RedeConvite g_rede_convite; /* o segredo da sala fica só aqui, na memória */
-static int g_rede_slot = -1, g_rede_ligada, g_rede_dono_bola = -1, g_rede_bola_ocioso;
-static unsigned g_rede_seq;
+DO_PET Remoto g_remoto[REDE_MAX_PEERS];
+DO_PET RedeConvite g_rede_convite; /* o segredo da sala fica só aqui, na memória */
+DO_PET int g_rede_slot = -1, g_rede_ligada, g_rede_dono_bola = -1, g_rede_bola_ocioso;
+DO_PET unsigned g_rede_seq;
 static void jogo_parar(void);
 
 #define REDE_SUMIU_MS 10000
@@ -69,24 +69,27 @@ static int rede_alguem_presente(void) {
     return 0;
 }
 
-/* ---------- vizinhos: os pets desta tela (processo principal + extras) se enxergam por memória compartilhada ---------- */
+/* ---------- vizinhos: os pets desta tela (o principal e os extras) se enxergam por aqui ---------- */
 
 typedef struct { volatile LONG ms, cx, pes, ativo, caca, alvo, toques, w, h, hits, hit_x, hit_dir, bola; } Viz;
 /* a bola única entre os pets locais: o dono (quem chutou ou pegou por último) simula e publica; os outros copiam */
 typedef struct { volatile LONG dono, seq, x, y, vx, vy, est, ms; } BolaViz;
-static BolaViz *g_vbola;
-static LONG g_vbola_visto;
+DO_PET BolaViz *g_vbola;
+DO_PET LONG g_vbola_visto;
 #define N_VIZ (MAX_EXTRA + 1)
-static Viz *g_viz;      /* 0 = principal; o resto, os extras */
-static LONG g_viz_toques[N_VIZ], g_viz_hits[N_VIZ];
+static Viz g_viz_todos[N_VIZ]; /* de todas as threads: cada uma só escreve na sua linha, campo a campo */
+static BolaViz g_vbola_todos;
+DO_PET Viz *g_viz;      /* 0 = principal; o resto, os extras. NULL no simulador */
+DO_PET LONG g_viz_toques[N_VIZ], g_viz_hits[N_VIZ];
 
 static void vizinhos_iniciar(void) {
-    size_t tam = sizeof(Viz) * N_VIZ + sizeof(BolaViz);
-    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)tam, L"Local\\pixel-pet-vizinhos3");
-    if (!h) return;
-    g_viz = MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, tam);
-    if (g_viz) g_vbola = (BolaViz *)(g_viz + N_VIZ);
-    if (g_viz) for (int i = 0; i < N_VIZ; i++) { g_viz_toques[i] = g_viz[i].toques; g_viz_hits[i] = g_viz[i].hits; }
+    g_viz = g_viz_todos;
+    g_vbola = &g_vbola_todos;
+    for (int i = 0; i < N_VIZ; i++) { g_viz_toques[i] = g_viz[i].toques; g_viz_hits[i] = g_viz[i].hits; }
+}
+
+static void vizinhos_sair(void) {
+    if (g_viz) g_viz[g_extra].ativo = 0;
 }
 
 /* vizinho vivo, no mesmo nível de chão, o mais perto; -1 se não há */
@@ -171,7 +174,7 @@ static void vizinhos_tick(void) {
         g_pet.amigo = perto >= 0;
         if (perto >= 0) g_pet.amigo_x = (float)g_viz[perto].cx;
     }
-    for (int i = 0; i < 3 && !rede; i++) {
+    for (int i = 0; i < N_VIZ && !rede; i++) {
         const Viz *v = &g_viz[i];
         if (i == g_extra || !v->ativo || agora - (DWORD)v->ms > 3000) continue;
         float d = v->cx - meu_x;
@@ -301,24 +304,24 @@ static void rede_bola_recebida(int slot, const RedeMsg *m) {
 
 /* ---------- bombinha (docs/rede.md) ---------- */
 
-static Jogo g_jogo;
-static HWND g_wjogo;
-static HDC g_jogo_dc;
-static HBITMAP g_jogo_dib, g_jogo_orig;
-static unsigned *g_jogo_px;
-static int g_jogo_w, g_jogo_h, g_vento, g_bomba_voando, g_bomba_minha, g_expl_t, g_mira_ativa, g_n_trilha;
-static Bomba g_bomba;
-static POINT g_expl, g_mira_fim, g_trilha[14];
-static ULONGLONG g_tonto_ate;
+DO_PET Jogo g_jogo;
+DO_PET HWND g_wjogo;
+DO_PET HDC g_jogo_dc;
+DO_PET HBITMAP g_jogo_dib, g_jogo_orig;
+DO_PET unsigned *g_jogo_px;
+DO_PET int g_jogo_w, g_jogo_h, g_vento, g_bomba_voando, g_bomba_minha, g_expl_t, g_mira_ativa, g_n_trilha;
+DO_PET Bomba g_bomba;
+DO_PET POINT g_expl, g_mira_fim, g_trilha[14];
+DO_PET ULONGLONG g_tonto_ate;
 
 /* modo solo: o "colega" é um robô local, sem rede */
 #define EXPL_N 26
 typedef struct { float x, y, vx, vy; } Faisca;
-static Faisca g_faisca[18];
-static unsigned g_expl_seed;
-static int g_solo, g_placar_eu, g_placar_bot, g_bot_x_rel;
-static Remoto g_bot;
-static ULONGLONG g_bot_atira_em, g_bot_acorda_em;
+DO_PET Faisca g_faisca[18];
+DO_PET unsigned g_expl_seed;
+DO_PET int g_solo, g_placar_eu, g_placar_bot, g_bot_x_rel;
+DO_PET Remoto g_bot;
+DO_PET ULONGLONG g_bot_atira_em, g_bot_acorda_em;
 
 static int jogo_ha_oponente(void) { return g_solo || rede_alguem_presente(); }
 static void render_remoto(Remoto *r);
@@ -490,6 +493,13 @@ static int jogo_janela(void) {
         return 0;
     }
     return 1;
+}
+
+static void jogo_soltar(void) {
+    if (g_wjogo) DestroyWindow(g_wjogo);
+    g_wjogo = NULL;
+    dib_soltar(&g_jogo_dc, &g_jogo_dib, g_jogo_orig);
+    g_jogo_px = NULL;
 }
 
 static void jogo_parar(void) {
@@ -755,7 +765,7 @@ static void tick_rede(void) {
             g_rede_bola_ocioso = 0;
         }
     }
-    static int hud_tick;
+    DO_PET int hud_tick;
     if (g_jogo.ativo && ++hud_tick >= 15) { hud_tick = 0; render_jogo(); } /* painel de turno e vento atualiza a cada 1 s */
     int tem_amigo = 0;
     float amigo_x = 0, melhor = 1e9f;

@@ -8766,6 +8766,14 @@ static void test_lmd_devidos(void) {
 }
 
 /* Desligar com balão aberto guarda o aviso, a dica do ícone conta, e ligar mostra de novo */
+static void test_vizinhos_todos_contam(void) {
+    for (int i = 1; i <= 3; i++) {
+        sim_montar(7, 600, 0, 10);
+        sim_rodar(2000);
+        CHECK(sim_vizinho_caca(i) == 1);
+    }
+}
+
 static void test_avisos_guardados_sim(void) {
     sim_montar(4242, 900, 0, 0);
     sim_rodar(2000);
@@ -9691,6 +9699,7 @@ int main(void) {
     test_rotina_espera();
     test_casa_sim();
     test_lembretes_sim();
+    test_vizinhos_todos_contam();
     test_avisos_guardados_sim();
     test_outlook_sim();
     test_tamanho_mini_sim();

@@ -8,7 +8,7 @@ typedef struct { int tipo, id; RECT r; WCHAR txt[48]; } CfgItem;
 #define CFG_MARGEM 14
 #define CFG_MAX    96
 
-static struct {
+DO_PET struct {
     HWND wnd;
     HFONT fonte, negrito;
     int dpi, w, h, n, y, hover, foco; /* foco: item do teclado, -1 = nenhum */
@@ -68,7 +68,7 @@ static void cfg_grade(int tipo, const int *id, const WCHAR *const *txt, int n, i
 }
 
 static void cfg_montar(void) {
-    static WCHAR skins[MAX_SKINS][48];
+    WCHAR skins[MAX_SKINS][48];
     const WCHAR *txt[N_BICHOS + MAX_SKINS];
     int id[N_BICHOS + MAX_SKINS], n = 0, ns = skins_listar(skins);
     g_cfg.w = cfg_px(CFG_LARG);

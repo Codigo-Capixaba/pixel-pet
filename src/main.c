@@ -70,105 +70,111 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
 #define VALIDADE_SINAL  (15ULL * 60 * 10000000) /* 15 min em unidades de FILETIME */
 #define MAX_JANELAS     256
 
-static HWND g_wnd, g_wbola;
+/* Cada pet é uma thread com as janelas, os timers e o estado dela: o que é DO_PET existe uma vez por pet. O que é só
+   static vale pro processo, e só o principal mexe (ou tem trava) */
+#define DO_PET static _Thread_local
+
+DO_PET HWND g_wnd, g_wbola;
 static HANDLE g_mutex;
-/* pets extras: processos filhos (--extra N, N = 1 a MAX_EXTRA), cada um com mutex e config-N.ini próprios */
 #define MAX_EXTRA 3
-static int g_extra;      /* 0 = pet principal; 1..MAX_EXTRA = este processo é um extra */
-static HANDLE g_pai;     /* no extra: o principal, pra fechar junto */
-static HANDLE g_filho[MAX_EXTRA + 1]; /* no principal: os extras em execução */
-static Pet g_pet;
-static Bola g_bola;
-static int g_usar_bola, g_usar_volei, g_usar_plat = 1, g_quadros; /* volei: a bola ligada é a de vôlei */
-static int g_usar_andar = 1, g_usar_escalar = 1, g_usar_dancar = 1, g_dormir_sozinho = 1;
-static int g_bicho; /* índice em BICHOS[] */
-static SkinAberta *g_skin; /* desenha no lugar do g_bicho; NULL = nenhuma */
-static WCHAR g_skin_pasta[64]; /* o skin= do config, mesmo que a pasta tenha sumido */
-static char g_relay[256]; /* [rede] relay no config.ini */
-static const WCHAR *g_aviso_txt;  /* o balão do pensando diz isso em vez do texto do bicho */
-static const WCHAR *g_aviso_pend; /* aviso esperando o pet ficar à toa */
-static int g_aviso_dado;     /* já avisou nesta execução */
-static HWND g_wplat[MAX_PLAT];
-static PlatUsuario g_uplat;
-static HWND g_wuplat[MAX_PLAT_USUARIO];
-static Cacos g_cacos;
-static HWND g_wcaco[MAX_CACOS];
-static Telas g_telas;
-static Ret g_janelas[MAX_JANELAS];
-static int g_njanelas;
-static int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel do sprite */
-static int g_reagir_musica = 1, g_musica_ativa, g_audio_leituras;
-static DetectorMusica g_det;
-static int g_usar_arremesso = 1, g_digitando;
-static int g_usar_rotina; /* [pet] rotina=: cama de noite, almoço ao meio-dia */
-static DWORD g_ult_mexida; /* último clique no pet ou menu aberto, pra rotina esperar */
-static int g_usar_janela; /* [pet] janela=: a janela de casa aparece sozinha */
-static DetectorDigitacao g_digit;
-static struct { DWORD entrada; POINT cursor; int valida; } g_leitura; /* a leitura anterior */
-static int g_ligado = 1, g_apareceu; /* Ligar/Desligar na bandeja; apareceu: já entrou na tela uma vez */
-static HWND g_wcesta;
-static HDC g_cesta_dc;
-static HBITMAP g_cesta_dib;
-static HGDIOBJ g_cesta_orig;
-static unsigned *g_cesta_px;
-static int g_cesta_desenho = -1; /* quadro e lado já desenhados na DIB */
-static POINT g_cesta_pos;
-static HWND g_wraio; /* janela do raio (bicho com ACAO_RAIO), no mesmo padrão da cesta */
-static HDC g_raio_dc;
-static HBITMAP g_raio_dib;
-static HGDIOBJ g_raio_orig;
-static unsigned *g_raio_px;
-static HWND g_wluta; /* janela da luta com o Tór (ACAO_RAIO); a DIB e o DC só existem durante a cena */
-static HDC g_luta_dc;
-static HBITMAP g_luta_dib;
-static HGDIOBJ g_luta_orig;
-static unsigned *g_luta_px;
-static int g_luta_dw, g_luta_dh, g_luta_w, g_luta_h; /* tamanho da DIB; parte usada neste quadro */
-static Ret g_luta_ret;                               /* onde a janela está na tela */
+DO_PET int g_extra;      /* 0 = pet principal; 1..MAX_EXTRA = um extra, com o config-N.ini dele */
+static struct {
+    HANDLE fio;          /* só o principal mexe */
+    HWND volatile wnd;   /* a janela dele, NULL enquanto não abriu ou depois que fechou */
+    volatile LONG parar;
+} g_fios[MAX_EXTRA + 1];
+DO_PET Pet g_pet;
+DO_PET Bola g_bola;
+DO_PET int g_usar_bola, g_usar_volei, g_usar_plat = 1, g_quadros; /* volei: a bola ligada é a de vôlei */
+DO_PET int g_usar_andar = 1, g_usar_escalar = 1, g_usar_dancar = 1, g_dormir_sozinho = 1;
+DO_PET int g_bicho; /* índice em BICHOS[] */
+DO_PET SkinAberta *g_skin; /* desenha no lugar do g_bicho; NULL = nenhuma */
+DO_PET WCHAR g_skin_pasta[64]; /* o skin= do config, mesmo que a pasta tenha sumido */
+DO_PET char g_relay[256]; /* [rede] relay no config.ini */
+DO_PET const WCHAR *g_aviso_txt;  /* o balão do pensando diz isso em vez do texto do bicho */
+DO_PET const WCHAR *g_aviso_pend; /* aviso esperando o pet ficar à toa */
+DO_PET int g_aviso_dado;     /* já avisou nesta execução */
+DO_PET HWND g_wplat[MAX_PLAT];
+DO_PET PlatUsuario g_uplat;
+DO_PET HWND g_wuplat[MAX_PLAT_USUARIO];
+DO_PET Cacos g_cacos;
+DO_PET HWND g_wcaco[MAX_CACOS];
+DO_PET Telas g_telas;
+DO_PET Ret g_janelas[MAX_JANELAS];
+DO_PET int g_njanelas;
+DO_PET int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel do sprite */
+DO_PET int g_reagir_musica = 1, g_musica_ativa, g_audio_leituras;
+DO_PET DetectorMusica g_det;
+DO_PET int g_usar_arremesso = 1, g_digitando;
+DO_PET int g_usar_rotina; /* [pet] rotina=: cama de noite, almoço ao meio-dia */
+DO_PET DWORD g_ult_mexida; /* último clique no pet ou menu aberto, pra rotina esperar */
+DO_PET int g_usar_janela; /* [pet] janela=: a janela de casa aparece sozinha */
+DO_PET DetectorDigitacao g_digit;
+DO_PET struct { DWORD entrada; POINT cursor; int valida; } g_leitura; /* a leitura anterior */
+DO_PET int g_ligado = 1, g_apareceu; /* Ligar/Desligar na bandeja; apareceu: já entrou na tela uma vez */
+DO_PET HWND g_wcesta;
+DO_PET HDC g_cesta_dc;
+DO_PET HBITMAP g_cesta_dib;
+DO_PET HGDIOBJ g_cesta_orig;
+DO_PET unsigned *g_cesta_px;
+DO_PET int g_cesta_desenho = -1; /* quadro e lado já desenhados na DIB */
+DO_PET POINT g_cesta_pos;
+DO_PET HWND g_wraio; /* janela do raio (bicho com ACAO_RAIO), no mesmo padrão da cesta */
+DO_PET HDC g_raio_dc;
+DO_PET HBITMAP g_raio_dib;
+DO_PET HGDIOBJ g_raio_orig;
+DO_PET unsigned *g_raio_px;
+DO_PET HWND g_wluta; /* janela da luta com o Tór (ACAO_RAIO); a DIB e o DC só existem durante a cena */
+DO_PET HDC g_luta_dc;
+DO_PET HBITMAP g_luta_dib;
+DO_PET HGDIOBJ g_luta_orig;
+DO_PET unsigned *g_luta_px;
+DO_PET int g_luta_dw, g_luta_dh, g_luta_w, g_luta_h; /* tamanho da DIB; parte usada neste quadro */
+DO_PET Ret g_luta_ret;                               /* onde a janela está na tela */
 /* raios do céu na investida: janela do tamanho da área de trabalho inteira, com a DIB, o DC, a grade do
    pet.c e, por coluna da grade, as linhas pintadas no desenho que está na tela (pra apagar só elas) */
-static HWND g_wtrovao;
-static HDC g_trovao_dc;
-static HBITMAP g_trovao_dib;
-static HGDIOBJ g_trovao_orig;
-static unsigned *g_trovao_px;
-static char *g_trovao_grade;
-static int (*g_trovao_sujo)[2];
-static int g_trovao_gw, g_trovao_gh, g_trovao_w, g_trovao_h, g_trovao_troca, g_trovao_falhou;
-static double g_trovao_quando; /* quando o desenho atual foi pra tela (ms) */
-static Ret g_trovao_ret;
+DO_PET HWND g_wtrovao;
+DO_PET HDC g_trovao_dc;
+DO_PET HBITMAP g_trovao_dib;
+DO_PET HGDIOBJ g_trovao_orig;
+DO_PET unsigned *g_trovao_px;
+DO_PET char *g_trovao_grade;
+DO_PET int (*g_trovao_sujo)[2];
+DO_PET int g_trovao_gw, g_trovao_gh, g_trovao_w, g_trovao_h, g_trovao_troca, g_trovao_falhou;
+DO_PET double g_trovao_quando; /* quando o desenho atual foi pra tela (ms) */
+DO_PET Ret g_trovao_ret;
 /* rede de segurança da luta (vigiar_luta): quando a cena começou (0 = fora dela), última conferência,
    conferências seguidas com a janela da luta viva sem cena, e o último tick do timer rápido (pro log) */
-static DWORD g_luta_desde, g_vigia_luta, g_ultimo_rapido;
-static int g_luta_sem_cena;
+DO_PET DWORD g_luta_desde, g_vigia_luta, g_ultimo_rapido;
+DO_PET int g_luta_sem_cena;
 /* Chegada em Wakanda: uma janela por ator (Grut, Tór, Roque) e a do feixe, criadas na cena e destruídas no fim
    (ou num aborto). Os atores pintam numa DIB só (a grade dos efeitos, LUTA_GW x LUTA_GH pixels do sprite), uma
    vez cada, antes do UpdateLayeredWindow de cada janela; o feixe tem a DIB e a grade dele. A rede de segurança
    conta o tempo da cena (g_wk_desde) e as conferências com janela da cena viva fora dela. */
-static HWND g_wwk[N_WKA], g_wfeixe;
-static HDC g_wk_dc, g_feixe_dc;
-static HBITMAP g_wk_dib, g_feixe_dib;
-static HGDIOBJ g_wk_orig, g_feixe_orig;
-static unsigned *g_wk_px, *g_feixe_px;
-static int g_wk_dw, g_wk_dh, g_feixe_gw, g_feixe_gh, g_feixe_falhou;
-static char *g_feixe_grade;
-static Ret g_wk_ret[N_WKA], g_feixe_ret;
-static DWORD g_wk_desde;
-static int g_wk_sem_cena;
+DO_PET HWND g_wwk[N_WKA], g_wfeixe;
+DO_PET HDC g_wk_dc, g_feixe_dc;
+DO_PET HBITMAP g_wk_dib, g_feixe_dib;
+DO_PET HGDIOBJ g_wk_orig, g_feixe_orig;
+DO_PET unsigned *g_wk_px, *g_feixe_px;
+DO_PET int g_wk_dw, g_wk_dh, g_feixe_gw, g_feixe_gh, g_feixe_falhou;
+DO_PET char *g_feixe_grade;
+DO_PET Ret g_wk_ret[N_WKA], g_feixe_ret;
+DO_PET DWORD g_wk_desde;
+DO_PET int g_wk_sem_cena;
 /* Cena do martelo: uma janela por ator (portal, Tór, Tanus, Capitão e martelo, de baixo pra cima), criadas no
    começo da cena e destruídas no fim (ou num aborto); o feixe da saída é a janela do feixe da Wakanda. Os
    atores pintam numa DIB só, que cresce até o maior (o Tór com o balão), uma vez cada, antes do
    UpdateLayeredWindow de cada janela. A rede de segurança conta o tempo da cena (g_mt_desde) e as conferências
    com janela dela viva fora dela. */
-static HWND g_wmt[N_MTA];
-static HDC g_mt_dc;
-static HBITMAP g_mt_dib;
-static HGDIOBJ g_mt_orig;
-static unsigned *g_mt_px;
-static int g_mt_dw, g_mt_dh, g_mt_balao; /* tamanho da DIB; o balão do Tór foi pintado no último quadro */
-static Ret g_mt_ret[N_MTA];
-static DWORD g_mt_desde;
-static int g_mt_sem_cena;
+DO_PET HWND g_wmt[N_MTA];
+DO_PET HDC g_mt_dc;
+DO_PET HBITMAP g_mt_dib;
+DO_PET HGDIOBJ g_mt_orig;
+DO_PET unsigned *g_mt_px;
+DO_PET int g_mt_dw, g_mt_dh, g_mt_balao; /* tamanho da DIB; o balão do Tór foi pintado no último quadro */
+DO_PET Ret g_mt_ret[N_MTA];
+DO_PET DWORD g_mt_desde;
+DO_PET int g_mt_sem_cena;
 /* IAudioMeterInformation: o header do mingw só declara pra C++; basta o começo da vtable */
 typedef struct {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
@@ -177,27 +183,27 @@ typedef struct {
     HRESULT (STDMETHODCALLTYPE *GetPeakValue)(void *, float *);
 } MedidorVtbl;
 typedef struct { const MedidorVtbl *lpVtbl; } Medidor;
-static Medidor *g_medidor;
-static int g_reagir_claude = 1, g_claude_ativo, g_dormiu_manual, g_rapido, g_fase_z;
-static HDC g_memdc;
-static HBITMAP g_dib;
-static HGDIOBJ g_bmp_original;
-static unsigned *g_px;
-static HFONT g_fonte;
-static HDC g_bola_dc;
-static HBITMAP g_bola_dib;
-static HGDIOBJ g_bola_orig;
-static unsigned *g_bola_px;
-static HDC g_plat_dc;
-static HBITMAP g_plat_dib;
-static HGDIOBJ g_plat_orig;
-static unsigned *g_plat_px;
-static UINT g_msg_taskbar;
-static NOTIFYICONDATAW g_nid;
-static WCHAR g_dir_cfg[MAX_PATH], g_ini[MAX_PATH], g_dir_ativo[MAX_PATH], g_dir_sessoes[MAX_PATH], g_dir_agente[MAX_PATH];
-static char g_dir_agente8[MAX_PATH * 3];
+DO_PET Medidor *g_medidor;
+DO_PET int g_reagir_claude = 1, g_claude_ativo, g_dormiu_manual, g_rapido, g_fase_z;
+DO_PET HDC g_memdc;
+DO_PET HBITMAP g_dib;
+DO_PET HGDIOBJ g_bmp_original;
+DO_PET unsigned *g_px;
+DO_PET HFONT g_fonte;
+DO_PET HDC g_bola_dc;
+DO_PET HBITMAP g_bola_dib;
+DO_PET HGDIOBJ g_bola_orig;
+DO_PET unsigned *g_bola_px;
+DO_PET HDC g_plat_dc;
+DO_PET HBITMAP g_plat_dib;
+DO_PET HGDIOBJ g_plat_orig;
+DO_PET unsigned *g_plat_px;
+DO_PET UINT g_msg_taskbar;
+DO_PET NOTIFYICONDATAW g_nid;
+DO_PET WCHAR g_dir_cfg[MAX_PATH], g_ini[MAX_PATH], g_dir_ativo[MAX_PATH], g_dir_sessoes[MAX_PATH], g_dir_agente[MAX_PATH];
+DO_PET char g_dir_agente8[MAX_PATH * 3];
 #define N_AMOSTRAS 8
-static struct {
+DO_PET struct {
     int ativo, arrastando, n, na_bola; /* na_bola: o arrasto é da bola, não do pet */
     int na_uplat; /* slot da plataforma do usuário sendo arrastada, -1 = nenhuma */
     POINT inicio, off;
@@ -229,7 +235,7 @@ static void velocidade_soltura(float *vx, float *vy) {
     *vy = (float)(g_mouse.amostra[ult].p.y - g_mouse.amostra[ref].p.y) * TICK_QUEDA_MS / (float)dt;
 }
 
-static unsigned g_semente;
+DO_PET unsigned g_semente;
 static unsigned rnd(void) {
     g_semente ^= g_semente << 13; g_semente ^= g_semente >> 17; g_semente ^= g_semente << 5;
     return g_semente;
@@ -248,7 +254,7 @@ static unsigned cor_volei(char c) {
 }
 
 /* pet e ícone: paleta do bicho; fone e notebook caem na PALETA */
-static int g_bicho_cor = -1; /* paleta do pet de um colega enquanto ele é desenhado; -1 = o meu */
+DO_PET int g_bicho_cor = -1; /* paleta do pet de um colega enquanto ele é desenhado; -1 = o meu */
 static unsigned cor_pet(char c) {
     const Bicho *b = &BICHOS[g_bicho_cor >= 0 ? g_bicho_cor : g_bicho];
     for (int i = 0; i < b->ncores; i++)
@@ -342,8 +348,8 @@ static void salvar_config(void) {
 /* dpi de um monitor (GetDpiForMonitor do shcore, carregado na primeira vez); 0 = não deu pra saber */
 typedef HRESULT (WINAPI *FnDpiMonitor)(HMONITOR, int, UINT *, UINT *);
 static int dpi_do_monitor(HMONITOR mon) {
-    static FnDpiMonitor fn;
-    static int carregou;
+    DO_PET FnDpiMonitor fn;
+    DO_PET int carregou;
     if (!carregou) {
         carregou = 1;
         HMODULE sh = LoadLibraryExW(L"shcore.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -389,7 +395,10 @@ static int indice_plat_usuario(HWND h) {
 
 static BOOL CALLBACK enum_janela(HWND h, LPARAM l) {
     (void)l;
+    DWORD dono = 0;
     if (h == g_wnd || h == g_wbola || indice_plataforma(h) >= 0 || indice_plat_usuario(h) >= 0 || !IsWindowVisible(h) || IsIconic(h)) return TRUE;
+    GetWindowThreadProcessId(h, &dono);
+    if (dono == GetCurrentProcessId()) return TRUE; /* de outro pet: não é chão, e pedir o texto dela esperaria a thread dele */
     LONG ex = GetWindowLongW(h, GWL_EXSTYLE);
     if (ex & WS_EX_TRANSPARENT) return TRUE;
     if ((ex & WS_EX_TOOLWINDOW) && GetWindowTextLengthW(h) == 0) return TRUE;
@@ -412,7 +421,7 @@ static void atualizar_janelas(void) {
 
 /* plataformas vivas na frente: estão acima de tudo na ordem z */
 static int chao_em(int x_centro, int y_pes) {
-    static Ret sup[MAX_PLAT + MAX_PLAT_USUARIO + MAX_JANELAS];
+    Ret sup[MAX_PLAT + MAX_PLAT_USUARIO + MAX_JANELAS];
     int k = escada_vivas(&g_pet.escada, sup);
     k += plat_vivas(&g_uplat, sup + k);
     memcpy(sup + k, g_janelas, (size_t)g_njanelas * sizeof *sup);
@@ -657,7 +666,7 @@ static void sincronizar_raio(void) {
                                   L"pixel-pet-raio", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
         if (!g_wraio) return;
     }
-    static char grade[RAIO_GH][RAIO_GW];
+    char grade[RAIO_GH][RAIO_GW];
     int gw, esp = g_pet.raio.lado < 0;
     Ret r = raio_janela(&g_pet, &gw);
     raio_desenhar(&g_pet, grade);
@@ -752,7 +761,7 @@ static void render(void);
 #include "rotina_tela.c" /* cama e almoço */
 
 /* o aceno trocado por uma animação que só o bicho HD tem (soco, carta, espreguiçar); 0 = o aceno mesmo */
-static int g_troca;
+DO_PET int g_troca;
 
 static void trocar_aceno(int pose, int ticks) {
     if (g_pet.est != E_ACENO || !hd_tem(pose)) return;
@@ -773,7 +782,7 @@ static SkPapel papel_da_pose(const Pet *p, int pose) {
 }
 
 static int desenhar_skin(const Pet *p, int pose, int fone, int esp, int oy) {
-    static int est_ant = -1, t_ant;
+    DO_PET int est_ant = -1, t_ant;
     if (!g_skin) return 0;
     int novo = p->est != (Estado)est_ant || p->tempo_estado < t_ant;
     est_ant = p->est;
@@ -1326,12 +1335,13 @@ static void tick_lento(void) {
     /* rede de segurança do vigia: cobre a pasta de sessões que só passou a existir depois do pet */
     if (g_pet.est != E_DORMINDO && g_pet.est != E_ALMOCO) aplicar_sinal_claude();
 
-    /* a troca em si fica no menu; aqui só avisa, uma vez, quando ele está à toa */
-    if (atualizacao_pronta() && !g_aviso_dado && !g_mouse.ativo && pet_pensar(&g_pet, AVISO_TICKS)) {
+    /* a troca em si fica no menu; aqui só avisa, uma vez, quando ele está à toa. A resposta da busca é uma só,
+       e quem pediu foi o principal */
+    if (!g_extra && atualizacao_pronta() && !g_aviso_dado && !g_mouse.ativo && pet_pensar(&g_pet, AVISO_TICKS)) {
         g_aviso_dado = 1;
         g_aviso_txt = L"Chegou novidade!";
     }
-    switch (atualizacao_resultado()) {
+    if (!g_extra) switch (atualizacao_resultado()) {
     case 1: g_aviso_pend = L"J\x00e1 est\x00e1 na vers\x00e3o mais nova!"; break;
     case 2: g_aviso_pend = L"N\x00e3o consegui buscar agora\x2026"; break;
     case 3: g_aviso_pend = L"Chegou novidade!"; break;
@@ -1377,8 +1387,8 @@ static void tick_lento(void) {
 
 /* só com o agente ligado: sem ele, dois cliques são dois cliques */
 static int duplo_clique(void) {
-    static DWORD ant;
-    static int teve;
+    DO_PET DWORD ant;
+    DO_PET int teve;
     DWORD agora = GetTickCount();
     int duplo = g_ag.ligado && teve && agora - ant <= GetDoubleClickTime();
     ant = agora;
@@ -1599,6 +1609,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_DESTROY:
         if (h != g_wnd) return 0;
+        if (g_extra) { PostQuitMessage(0); return 0; } /* rede e bandeja são do principal */
         rede_cli_fechar();
         Shell_NotifyIconW(NIM_DELETE, &g_nid);
         PostQuitMessage(0);
@@ -1733,85 +1744,39 @@ static int vigiar_luta(void) {
     return 1;
 }
 
-int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
-    (void)prev; (void)show;
-    /* qualquer "--hook ..." termina aqui: nunca abrir o pet a partir de um hook */
-    if (strncmp(cmd, "--hook", 6) == 0 && (cmd[6] == 0 || cmd[6] == ' ')) return modo_hook(cmd + 6);
-
-    if (strncmp(cmd, "--extra ", 8) == 0) {
-        g_extra = cmd[8] - '0';
-        if (g_extra < 1 || g_extra > MAX_EXTRA) return 0;
-        const char *pai = strstr(cmd, "--pai ");
-        if (pai) g_pai = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)atol(pai + 6));
+static void registrar_classes(HINSTANCE inst) {
+    static const struct { const WCHAR *nome; WNDPROC proc; } CLASSES[] = {
+        { L"pixel-pet", wndproc }, { L"pixel-pet-bola", wndproc }, { L"pixel-pet-plat", wndproc }, { L"pixel-pet-cesta", wndproc },
+        { L"pixel-pet-raio", wndproc }, { L"pixel-pet-luta", wndproc }, { L"pixel-pet-trovao", wndproc },
+        { L"pixel-pet-wakanda", wndproc }, { L"pixel-pet-feixe", wndproc }, { L"pixel-pet-martelo", wndproc },
+        { L"pixel-pet-casa", wndproc }, { L"pixel-pet-camera", cam_proc }, { L"pixel-pet-ponte", ponte_proc },
+        { L"pixel-pet-aviso", balao_proc }, { L"pixel-pet-pergunta", ag_proc }, { L"pixel-pet-config", cfg_proc },
+    };
+    WNDCLASSW wc = { .hInstance = inst, .hCursor = LoadCursorW(NULL, IDC_HAND) };
+    for (int i = 0; i < NQ(CLASSES); i++) {
+        wc.lpszClassName = CLASSES[i].nome;
+        wc.lpfnWndProc = CLASSES[i].proc;
+        RegisterClassW(&wc);
     }
-    WCHAR nome_mutex[40];
-    wsprintfW(nome_mutex, g_extra ? L"Local\\pixel-pet-extra-%d" : L"Local\\pixel-pet", g_extra);
-    for (int t = 0;; t++) {
-        g_mutex = CreateMutexW(NULL, TRUE, nome_mutex);
-        if (GetLastError() != ERROR_ALREADY_EXISTS) break;
-        CloseHandle(g_mutex);
-        g_mutex = NULL;
-        if (!g_extra || t >= 25) return 0; /* o extra espera o antigo fechar (atualização) */
-        Sleep(200);
-    }
+}
 
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+static void pet_nascer(HINSTANCE inst) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-    g_semente = GetTickCount() | 1;
+    g_semente = (GetTickCount() ^ (unsigned)g_extra * 0x9E3779B9u) | 1; /* extras abrem no mesmo instante */
     montar_caminhos();
     ler_config();
-    ponte_net_config(g_ini);
     avisos_ler_config();
     agente_ler_config();
-    clima_net_config(g_ini);
+    if (!g_extra) {
+        ponte_net_config(g_ini);
+        clima_net_config(g_ini);
+    }
     clima_ler_config();
     atualizar_telas();
 
-    WNDCLASSW wc = { 0 };
-    wc.lpfnWndProc = wndproc;
-    wc.hInstance = inst;
-    wc.hCursor = LoadCursorW(NULL, IDC_HAND);
-    wc.lpszClassName = L"pixel-pet";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-bola";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-plat";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-cesta";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-raio";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-luta";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-trovao";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-wakanda";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-feixe";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-martelo";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-casa";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-camera";
-    wc.lpfnWndProc = cam_proc;
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-ponte";
-    wc.lpfnWndProc = ponte_proc;
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-aviso";
-    wc.lpfnWndProc = balao_proc;
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-pergunta";
-    wc.lpfnWndProc = ag_proc;
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-config";
-    wc.lpfnWndProc = cfg_proc;
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet";
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-                            wc.lpszClassName, L"Pixel Pet", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
-    g_msg_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
+                            L"pixel-pet", L"Pixel Pet", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
+    g_msg_taskbar = g_extra ? 0 : RegisterWindowMessageW(L"TaskbarCreated");
 
     pet_init(&g_pet, SPR_W, SPR_H, 0, 0);
     g_pet.na_frente = raio_encontra_pet;
@@ -1834,21 +1799,22 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     if (!g_extra) adicionar_bandeja();
     if (g_ligado) acordar_tudo();
     agente_configurar(); /* e o timer dos avisos: desligado, eles ainda se guardam */
-    if (!g_extra) atualizacao_iniciar();
+    vizinhos_iniciar();
+}
 
+/* até a janela do pet fechar */
+static void pet_viver(void) {
     /* hooks do pet e registro de sessões do Claude Code: qualquer mudança reavalia o sinal */
     const WCHAR *pastas[] = { g_dir_ativo, g_dir_sessoes };
     HANDLE vigias[2];
-    int n = 0;
+    int n = 0, vivo = 1;
     for (int i = 0; i < 2; i++) {
         if (!pastas[i][0]) continue;
         HANDLE v = FindFirstChangeNotificationW(pastas[i], FALSE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
         if (v != INVALID_HANDLE_VALUE) vigias[n++] = v;
     }
-    vizinhos_iniciar();
-    if (!g_extra) for (int e = 1; e <= MAX_EXTRA; e++) if (extra_marcado(e)) extra_abrir(e);
     MSG msg;
-    for (;;) {
+    while (vivo) {
         /* acorda pelo menos 1x por segundo, com mensagem ou sem: a rede de segurança da luta roda mesmo
            se os timers pararem */
         DWORD r = MsgWaitForMultipleObjects(n, vigias, FALSE, 1000, QS_ALLINPUT);
@@ -1857,20 +1823,79 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
             FindNextChangeNotification(vigias[r - WAIT_OBJECT_0]);
             /* segue pras mensagens: as que chegaram junto com o sinal já não acordariam o MsgWait */
         }
-        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
-            if (msg.message == WM_QUIT) {
-                for (int i = 0; i < n; i++) FindCloseChangeNotification(vigias[i]);
-                if (g_mutex) ReleaseMutex(g_mutex);
-                if (!g_extra) for (int e = 1; e <= MAX_EXTRA; e++) extra_parar(e);
-                fechar_skin();
-                hd_encerrar();
-                return 0;
-            }
+        if (g_extra && g_fios[g_extra].parar && IsWindow(g_wnd)) DestroyWindow(g_wnd);
+        while (vivo && PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) { vivo = 0; break; }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        if (!vivo) break;
         vigiar_luta();
         vizinhos_tick();
-        if (g_pai && WaitForSingleObject(g_pai, 0) == WAIT_OBJECT_0) return 0; /* o principal saiu */
     }
+    for (int i = 0; i < n; i++) FindCloseChangeNotification(vigias[i]);
+}
+
+static void tela_soltar(HDC *dc, HBITMAP *dib, HGDIOBJ orig, unsigned **px) {
+    dib_soltar(dc, dib, orig);
+    *px = NULL;
+}
+
+/* o extra fechou e o processo segue: devolve o que era dele. As janelas que sobrarem o Windows fecha com a thread */
+static void pet_enterrar(void) {
+    g_ligado = 0; /* nada que feche agora volta a desenhar */
+    vizinhos_sair();
+    if (g_cfg.wnd) DestroyWindow(g_cfg.wnd);
+    jogo_soltar();
+    balao_fechar();
+    soltar_dib_cesta();
+    soltar_dib_raio();
+    soltar_luta();
+    soltar_trovao();
+    soltar_wakanda();
+    soltar_martelo();
+    if (g_cesta_dc) DeleteDC(g_cesta_dc);
+    if (g_raio_dc) DeleteDC(g_raio_dc);
+    tela_soltar(&g_bola_dc, &g_bola_dib, g_bola_orig, &g_bola_px);
+    tela_soltar(&g_plat_dc, &g_plat_dib, g_plat_orig, &g_plat_px);
+    tela_soltar(&g_memdc, &g_dib, g_bmp_original, &g_px);
+    if (g_fonte) DeleteObject(g_fonte);
+    soltar_medidor();
+    fechar_skin();
+    hd_soltar();
+    CoUninitialize();
+}
+
+static DWORD WINAPI extra_vida(LPVOID s) {
+    g_extra = (int)(INT_PTR)s;
+    pet_nascer(GetModuleHandleW(NULL));
+    g_fios[g_extra].wnd = g_wnd;
+    if (g_wnd) pet_viver();
+    g_fios[g_extra].wnd = NULL;
+    pet_enterrar();
+    return 0;
+}
+
+int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
+    (void)prev; (void)show;
+    /* qualquer "--hook ..." termina aqui: nunca abrir o pet a partir de um hook */
+    if (strncmp(cmd, "--hook", 6) == 0 && (cmd[6] == 0 || cmd[6] == ' ')) return modo_hook(cmd + 6);
+    if (strncmp(cmd, "--extra", 7) == 0) return 0; /* versão antiga, de um processo por pet, no meio da atualização */
+
+    g_mutex = CreateMutexW(NULL, TRUE, L"Local\\pixel-pet");
+    if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    registrar_classes(inst);
+    pet_nascer(inst);
+    atualizacao_iniciar();
+    for (int e = 1; e <= MAX_EXTRA; e++) if (extra_marcado(e)) extra_abrir(e);
+    pet_viver();
+    if (g_mutex) ReleaseMutex(g_mutex);
+    for (int e = 1; e <= MAX_EXTRA; e++) extra_mandar_parar(e); /* todos juntos, pra não esperar um por um */
+    int todos = 1;
+    for (int e = 1; e <= MAX_EXTRA; e++) todos &= extra_parar(e);
+    fechar_skin();
+    if (todos) hd_encerrar(); /* com um ainda vivo, o GDI+ fica: o fim do processo limpa */
+    return 0;
 }

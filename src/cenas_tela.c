@@ -207,7 +207,7 @@ static void sincronizar_luta(void) {
     int giro, esp, quadro = luta_quadro_tor(p, &giro, &esp), ox = luta_tremor(p) * g_esc;
     luta_pintar_tor(TOR_Q[quadro], tor.l + ox - w.l, tor.t - w.t, g_esc, esp, giro);
     /* os efeitos por cima do Tór (raios em volta do martelo, faíscas do contato), espelhados como ele */
-    static char grade[LUTA_GH][LUTA_GW];
+    char grade[LUTA_GH][LUTA_GW];
     luta_desenhar(p, grade);
     for (int y = 0; y < LUTA_GH; y++)
         for (int x = 0; x < LUTA_GW; x++) {
@@ -486,7 +486,7 @@ static void sincronizar_atores(void) {
         g_wk_dw = LUTA_GW * s;
         g_wk_dh = LUTA_GH * s;
     }
-    static char grade[LUTA_GH][LUTA_GW];
+    char grade[LUTA_GH][LUTA_GW];
     for (int a = 0; a < N_WKA; a++) {
         Ret fr = { 0 };
         int q = 0, esp = 0, vis = wakanda_ator(p, a, &fr, &q, &esp);

@@ -4,7 +4,7 @@
 
 #define CLIMA_CONFERE_MS 15000
 
-static struct {
+DO_PET struct {
     int rodape, limiar;         /* [clima] rodape=, chuva_limiar= */
     int tem_chave;              /* [clima] ou [ponte] chave_arquivo= preenchido (o arquivo só é lido na thread) */
     ULONGLONG t[N_CLIMA];       /* GetTickCount64 do último pedido de cada um; 0 = nunca */

@@ -56,9 +56,7 @@ static struct {
     FnGpDispose dispose;
 } g_gp;
 
-static int gp_iniciar(void) {
-    if (g_gp.tentou) return g_gp.ok;
-    g_gp.tentou = 1;
+static int gp_carregar(void) {
     g_gp.dll = LoadLibraryExW(L"gdiplus.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!g_gp.dll) return 0;
     g_gp.startup     = (FnGpStartup)(void *)GetProcAddress(g_gp.dll, "GdiplusStartup");
@@ -73,8 +71,17 @@ static int gp_iniciar(void) {
         || !g_gp.lock || !g_gp.unlock || !g_gp.dispose) return 0;
     GpStartupInput in = { 1, NULL, FALSE, FALSE };
     if (g_gp.startup(&g_gp.token, &in, NULL) != 0) return 0;
-    g_gp.ok = 1;
     return 1;
+}
+
+static int gp_iniciar(void) {
+    static SRWLOCK trava = SRWLOCK_INIT;
+    AcquireSRWLockExclusive(&trava);
+    if (!g_gp.tentou) g_gp.ok = gp_carregar();
+    g_gp.tentou = 1;
+    int ok = g_gp.ok;
+    ReleaseSRWLockExclusive(&trava);
+    return ok;
 }
 
 /* Decodifica um PNG da memória em pixels BGRA pré-multiplicados (malloc; o chamador dá free). */
@@ -261,7 +268,7 @@ typedef struct {
     unsigned **com_fone; /* [nquadros] */
 } HdCache;
 
-static HdCache g_cache[N_HD_BICHOS];
+static _Thread_local HdCache g_cache[N_HD_BICHOS];
 
 static void cache_limpar(int id) {
     HdCache *c = &g_cache[id];
@@ -441,8 +448,12 @@ int hd_icone(const unsigned *raw, int sw, int sh, unsigned *dst, int s, int liga
     return 1;
 }
 
-void hd_encerrar(void) {
+void hd_soltar(void) {
     for (int i = 0; i < N_HD_BICHOS; i++) cache_limpar(i);
+}
+
+void hd_encerrar(void) {
+    hd_soltar();
     if (g_gp.ok) {
         g_gp.shutdown(g_gp.token);
         g_gp.ok = 0;

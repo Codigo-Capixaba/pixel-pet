@@ -47,7 +47,7 @@ typedef struct {
     int falhou;         /* o último pedido falhou */
     int pedindo;
 } FotoCam;
-static FotoCam g_fotos[N_CAMERAS];
+DO_PET FotoCam g_fotos[N_CAMERAS];
 
 static void cam_pedir(int k) {
     if (g_fotos[k].pedindo) return;
@@ -107,7 +107,7 @@ typedef struct {
     Ret area;              /* área útil do monitor do widget, ao apertar na borda */
     POINT inicio, off;
 } CamW;
-static CamW g_cams[N_CAMERAS];
+DO_PET CamW g_cams[N_CAMERAS];
 
 static void cam_ret(HDC dc, Ret r, unsigned rgb) {
     RECT q = { r.l, r.t, r.r, r.b };

@@ -7,7 +7,7 @@
    ID_PONTE, só com o widget aberto) decide o que pedir: fotos só no modo 5, Google só com o widget aberto, nada com o
    usuário longe. Falha de rede nunca vira erro: fica o que já tinha ("sem conexão", "sem dados"). */
 
-static struct {
+DO_PET struct {
     HDC dc;
     HBITMAP dib;
     HGDIOBJ orig;
@@ -16,7 +16,7 @@ static struct {
     int falhou;        /* o último pedido dela falhou */
 } g_pfoto[N_PONTE_CAMS];
 
-static struct {
+DO_PET struct {
     ULONGLONG fotos_t, rotas_t; /* GetTickCount64 do último pedido; 0 = nunca */
     int fotos_falhas, rotas_falhas, fotos_pedindo, rotas_pedindo;
     int fotos_boas;   /* da série em andamento */
@@ -26,7 +26,7 @@ static struct {
     int fotos_s, google_min;    /* [ponte] fotos_s=, google_min= */
 } g_pd;
 
-static struct {
+DO_PET struct {
     HWND wnd;
     HDC dc;
     HBITMAP dib;

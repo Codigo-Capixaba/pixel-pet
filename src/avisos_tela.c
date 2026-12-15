@@ -15,14 +15,14 @@ static const struct { const WCHAR *chave, *rotulo; } AVISOS_OPC[N_AO] = {
     { L"reunioes", L"Reuni\x00f5" L"es do Outlook" },
     { L"emails", L"E-mails novos do Outlook" },
 };
-static int g_ao[N_AO]; /* [avisos] no config.ini; tudo desligado de fábrica */
+DO_PET int g_ao[N_AO]; /* [avisos] no config.ini; tudo desligado de fábrica */
 
-static Fila g_fila;
+static Fila g_fila; /* só o principal usa; grande demais pra cada thread ter a sua */
 static void dica_da_bandeja(void);
 static void ag_abrir_resposta(int k);
 static int agente_ligado(void);
 static void agente_sem_email(void);
-static struct {
+DO_PET struct {
     HWND wnd; /* NULL = sem balão */
     HDC dc;
     HBITMAP dib;

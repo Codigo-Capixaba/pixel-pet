@@ -3,7 +3,7 @@
 
 #define VERS_LINHAS 4096
 #define VERS_ARQ    (1 << 20)
-static struct {
+static struct { /* só o principal usa */
     char *txt;
     ULONGLONG mtime, tam;
     int n, ini[VERS_LINHAS], ordem[VERS_LINHAS];

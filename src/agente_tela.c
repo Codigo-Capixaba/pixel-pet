@@ -2,7 +2,7 @@
    Incluído pelo main.c depois do outlook_tela.c: usa os static de lá e não compila sozinho. */
 
 #define AG_ATALHO 1 /* id do Ctrl+Alt+J */
-static struct {
+DO_PET struct {
     int ligado, email;
     AgMotor motor; /* quem responde as perguntas; o resumo de e-mail é sempre do Claude */
     WCHAR exe[N_AG_MOTOR][MAX_PATH];

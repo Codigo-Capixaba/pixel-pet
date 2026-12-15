@@ -1463,6 +1463,21 @@ int sim_resumo_email(void) {
     avisos_alternar(AO_EMAILS);
     return r;
 }
+/* o pet i me caça de perto: 1 = fugi dele */
+int sim_vizinho_caca(int i) {
+    vizinhos_iniciar();
+    memset(g_viz_todos, 0, sizeof g_viz_todos);
+    g_pet.est = E_PARADO;
+    g_viz[i].cx = (LONG)g_pet.x + 2 * g_pet.w;
+    g_viz[i].pes = (LONG)g_pet.y + g_pet.h;
+    g_viz[i].ms = (LONG)GetTickCount();
+    g_viz[i].ativo = g_viz[i].caca = 1;
+    vizinhos_tick();
+    int r = g_pet.est == E_ANDANDO && g_pet.seguindo == 4;
+    g_viz = NULL;
+    g_vbola = NULL;
+    return r;
+}
 int sim_avisos_guardados(void) { return g_fila.n; }
 const WCHAR *sim_dica(void) { return g_nid.szTip; }
 int sim_balao(void) {

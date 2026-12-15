@@ -458,7 +458,7 @@ typedef struct {
     int andar, escalar, dancar; /* ações ligadas no menu (pet_init liga) */
     int amigo; float amigo_x; /* boneco de um colega na tela: x do centro dele (main atualiza) */
     int seguindo; /* só no E_ANDANDO que começou assim: 1 visita o colega e acena, 3 caça (pega-pega), 4 foge de quem caça */
-    int pega_pega; /* há outro pet nesta tela (processo vizinho): visitar pode virar pega-pega (o main liga) */
+    int pega_pega; /* há outro pet nesta tela (um vizinho): visitar pode virar pega-pega (o main liga) */
     int pegou;     /* alcançou quem caçava: o main avisa o vizinho e zera */
     /* janela de casa: o main liga janela_pode no sorteio e a próxima decisão vira o pedido (pediu_janela);
        indo_janela = andando até janela_x (centro do pet na chegada) */

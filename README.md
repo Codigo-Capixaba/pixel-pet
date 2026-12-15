@@ -306,8 +306,8 @@ esquerdo abre o mesmo menu):
     `pastas=` é o que as perguntas podem ler (sem ela, nada), `nome=` aparece na caixinha, e `claude=` só se ele não estiver
     em `~\.local\bin` nem no PATH (tem que ser `.exe`). `motor=` é `claude`, `opencode` ou `codex`; sem `modelo_*=`, vale o
     padrão de cada um. `opencode=` e `codex=` só se eles não estiverem no PATH nem na pasta do npm
-- **Pets simultâneos:** até mais 3 bichos na tela, 4 com o principal, cada um com o seu menu. Cada um é um processo
-  separado, e fechar o principal fecha todos
+- **Pets simultâneos:** até mais 3 bichos na tela, 4 com o principal, cada um com o seu menu. São todos do
+  mesmo processo, e fechar o principal fecha todos
 - **Câmeras:** abre (ou fecha) um cartão com a foto de agora de uma câmera pública de Vitória: Enseada
   (Clima ao Vivo, a cada minuto), Noroeste e Jabour (Windy, a cada 10 min). Arraste pra mover, puxe a
   borda pra redimensionar e feche no ✕; posição e tamanho ficam salvos. Sem internet, fica a última

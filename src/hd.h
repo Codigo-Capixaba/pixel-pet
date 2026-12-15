@@ -42,6 +42,7 @@ unsigned  hd_misturar(unsigned dst, unsigned src);
 int       hd_icone(const unsigned *raw, int sw, int sh, unsigned *dst, int s, int ligado);
 
 /* Libera cache e encerra GDI+. */
-void hd_encerrar(void);
+void hd_soltar(void);   /* o cache desta thread; cada uma tem o seu */
+void hd_encerrar(void); /* o cache e o GDI+, sem mais ninguém desenhando */
 
 #endif

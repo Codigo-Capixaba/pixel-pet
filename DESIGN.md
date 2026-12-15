@@ -123,6 +123,11 @@ leve possível em RAM e CPU**.
   marcadores que ele não consegue fechar, numa sessão sem ferramenta e sem histórico, e o que volta é só uma frase. O
   processo nasce suspenso, entra num Job e só então roda, pra morrer junto com o pet. A sessão dele é reconhecida pela
   pasta, e por isso não põe o pet no notebook.
+- **Vários pets, um processo:** cada pet é uma thread com as janelas, os timers e o estado dela. No `main.c` e nos pedaços
+  dele, o que é `DO_PET` (`_Thread_local`) existe uma vez por pet; o que é só `static` vale pro processo, e só o principal
+  mexe: bandeja, rede, avisos, agente e atualização. Os vizinhos se enxergam por uma tabela comum, cada um escrevendo na
+  sua linha. Pra fechar um extra o principal pede e espera, nunca mata a thread. Com 4 pets, a memória privada caiu de
+  13,4 MB (um processo cada) pra 4,8 MB; em troca, um erro fatal num pet derruba todos.
 - **OpenCode e Codex** (só nas perguntas): as travas foram conferidas olhando o que cada um manda pro modelo, com um servidor
   local no lugar do provedor. OpenCode: agente próprio com `"*": "deny"` e `XDG_CONFIG_HOME` numa pasta vazia; sai sem
   ferramenta nenhuma. Codex: sandbox só leitura, aprovação `never`, web desligada e onze recursos desligados; sobra o
