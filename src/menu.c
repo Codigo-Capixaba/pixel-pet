@@ -473,6 +473,7 @@ static void abrir_menu(void) {
         for (int i = 0; i < N_AO; i++) AppendMenuW(av, MF_STRING | (g_ao[i] ? MF_CHECKED : 0), IDM_AVISO0 + i, AVISOS_OPC[i].rotulo);
         AppendMenuW(av, MF_SEPARATOR, 0, NULL);
         AppendMenuW(av, MF_STRING, IDM_LEMBRETES_EDITAR, L"Editar meus lembretes...");
+        AppendMenuW(av, MF_STRING, IDM_VERSICULOS_EDITAR, L"Editar os vers\x00ed" L"culos...");
         AppendMenuW(m, MF_POPUP, (UINT_PTR)av, L"Avisos");
         HMENU extras = CreatePopupMenu();
         for (int s = 1; s <= 2; s++) {
@@ -591,6 +592,7 @@ fim:
         else ponte_abrir();
         break;
     case IDM_LEMBRETES_EDITAR: lembretes_editar(); break;
+    case IDM_VERSICULOS_EDITAR: versiculos_editar(); break;
     case IDM_CLIMA: clima_alternar_rodape(); break;
     case IDM_OLHAR_JANELA: casa_manual(); break;
     case IDM_JANELA:

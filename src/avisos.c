@@ -256,7 +256,7 @@ int data_valida(int a, int m, int d) {
 
 /* ---------- recados ---------- */
 
-static int utf8_valido(const char *s, int n) {
+int utf8_valido(const char *s, int n) {
     for (int i = 0; i < n; i++) {
         unsigned char c = (unsigned char)s[i];
         int k = c < 0x80 ? 0 : c >= 0xC2 && c < 0xE0 ? 1 : c >= 0xE0 && c < 0xF0 ? 2 : c >= 0xF0 && c < 0xF5 ? 3 : -1;

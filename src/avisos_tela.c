@@ -2,7 +2,7 @@
    camera_tela.c) e não compila sozinho. Só o pet principal avisa. A fila e os textos ficam no avisos.c. */
 
 #define AVISOS_TICK_MS 2000
-enum { AO_FIM, AO_PAUSA, AO_RECADOS, AO_CHUVA, AO_AR, AO_LEMBRETES, N_AO };
+enum { AO_FIM, AO_PAUSA, AO_RECADOS, AO_CHUVA, AO_AR, AO_LEMBRETES, AO_VERSICULOS, N_AO };
 static const struct { const WCHAR *chave, *rotulo; } AVISOS_OPC[N_AO] = {
     { L"fim", L"Sess\x00e3o do Claude terminou" },
     { L"pausa", L"Pausa a cada 1h30 de uso" },
@@ -10,6 +10,7 @@ static const struct { const WCHAR *chave, *rotulo; } AVISOS_OPC[N_AO] = {
     { L"chuva", L"Vai chover (pede chave do Google)" },
     { L"ar", L"O ar piorou (pede chave do Google)" },
     { L"lembretes", L"Meus lembretes" },
+    { L"versiculos", L"Vers\x00ed" L"culos do dia" },
 };
 static int g_ao[N_AO]; /* [avisos] no config.ini; tudo desligado de fábrica */
 
@@ -121,9 +122,11 @@ static void balao_fechar(void) {
 }
 
 static void lembretes_mostrou(void);
+static void versiculos_mostrou(int i);
 
 static void avisos_mostrou(const Aviso *a) {
     if (a->tipo == AV_LEMBRETE) lembretes_mostrou();
+    if (a->tipo == AV_VERSICULO) versiculos_mostrou(a->n);
 }
 
 /* o próximo aviso que pode aparecer; reunião começando tira do balão um menos importante, que volta pra fila */
@@ -260,7 +263,9 @@ static void avisos_desligar(void) {
 
 static void clima_configurar(void);
 static void lembretes_preparar(void);
+static void versiculos_preparar(void);
 static void avaliar_lembretes(long long agora);
+static void avaliar_versiculos(long long agora);
 
 static void avisos_alternar(int i) {
     g_ao[i] = !g_ao[i];
@@ -271,6 +276,7 @@ static void avisos_alternar(int i) {
         CreateDirectoryW(dir, NULL);
     }
     if (i == AO_LEMBRETES && g_ao[i]) lembretes_preparar();
+    if (i == AO_VERSICULOS && g_ao[i]) versiculos_preparar();
     avisos_configurar();
     if (i == AO_CHUVA || i == AO_AR) clima_configurar();
 }
@@ -282,5 +288,6 @@ static void tick_avisos(void) {
     avaliar_pausa(rotina_agora());
     avaliar_recados(agora);
     avaliar_lembretes(agora);
+    avaliar_versiculos(agora);
     avisos_despachar();
 }

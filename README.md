@@ -252,6 +252,9 @@ esquerdo abre o mesmo menu):
     - [ ] 2026-12-31 10:00 — ligar pro dentista
     - [ ] 2026-12-31 — renovar o seguro
     ```
+  - **Versículos do dia:** até 10 por dia, entre 8h e 18h, com pelo menos 30 min entre um e outro e sem repetir até
+    acabar a lista. Quem escolhe o texto é você, no `versiculos.txt` (**Avisos > Editar os versículos...**): um por
+    linha, `texto — Livro 1:2`. O pet não traz nenhum
   - **Vai chover** e **O ar piorou:** tempo e qualidade do ar de Vitória, do Google, com a mesma chave do trânsito da
     ponte (ou outra em `[clima] chave_arquivo=`). Um aviso por chuva e um quando o ar piora de cor; nada de noite. A
     chave também libera **Câmeras > Tempo e ar no rodapé**. Só as coordenadas fixas da cidade saem daqui, com teto de

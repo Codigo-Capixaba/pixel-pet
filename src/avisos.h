@@ -61,6 +61,7 @@ long long aviso_fecha(const Aviso *a, long long agora); /* quando o balão fecha
 int  truncar_cp(const char *s, int n, char *out, int max);
 
 int  contar_codepoints(const char *s); /* UTF-8 */
+int  utf8_valido(const char *s, int n);
 
 /* "A terminou!", "A e B terminaram!", "A, B e C terminaram!", "A, B e mais 3 terminaram!"; n = total */
 #define FIM_NOME     24

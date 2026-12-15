@@ -14,6 +14,9 @@
 #include "../src/ponte.h"
 #include "../src/avisos.h"
 #include "../src/lembretes_md.h"
+#include "../src/versiculos.h"
+
+#define TRAV " \xe2\x80\x94 " /* " — " */
 #include "../src/clima.h"
 #include "sim_main.h"
 
@@ -8569,6 +8572,227 @@ static void test_lembretes_sim(void) {
     CHECK(sim_violacoes() == 0);
 }
 
+static void test_versiculo_texto(void) {
+    char o[AVISO_TXT];
+    CHECK(versiculo_texto("Texto de teste um." TRAV "Livro 3:16", o, AVISO_TXT) && !strcmp(o, "Texto de teste um.\nLivro 3:16"));
+    /* brancos das pontas, CRLF e acentos */
+    CHECK(versiculo_texto("  Ol\xc3\xa1, mundo." TRAV "Cart\xc3\xa3o 1:2  \r\nseguinte", o, AVISO_TXT) &&
+          !strcmp(o, "Ol\xc3\xa1, mundo.\nCart\xc3\xa3o 1:2"));
+    /* livro com número e espaço; intervalos e listas no versículo */
+    CHECK(versiculo_texto("A" TRAV "1 Livro Longo 13:4-7", o, AVISO_TXT) && !strcmp(o, "A\n1 Livro Longo 13:4-7"));
+    CHECK(versiculo_texto("A" TRAV "Lv 13:4\xe2\x80\x93" "7", o, AVISO_TXT) && !strcmp(o, "A\nLv 13:4\xe2\x80\x93" "7"));
+    CHECK(versiculo_texto("A" TRAV "Lv 23:1,4", o, AVISO_TXT));
+    /* travessão dentro do texto: o último separa a referência */
+    CHECK(versiculo_texto("A" TRAV "B." TRAV "Lv 8:28", o, AVISO_TXT) && !strcmp(o, "A" TRAV "B.\nLv 8:28"));
+    /* o texto vai como está: aspas, travessão sem espaço, pontuação */
+    CHECK(versiculo_texto("\"Diga\xe2\x80\x94sim\" (n\xc3\xa3o)!" TRAV "Lv 1:1", o, AVISO_TXT) &&
+          !strcmp(o, "\"Diga\xe2\x80\x94sim\" (n\xc3\xa3o)!\nLv 1:1"));
+    /* comentário, em branco, malformadas */
+    CHECK(!versiculo_texto("# A" TRAV "Lv 1:1", o, AVISO_TXT));
+    CHECK(!versiculo_texto("   # coment\xc3\xa1rio", o, AVISO_TXT));
+    CHECK(!versiculo_texto("", o, AVISO_TXT));
+    CHECK(!versiculo_texto("   \r\n", o, AVISO_TXT));
+    CHECK(!versiculo_texto("Sem refer\xc3\xaancia nenhuma.", o, AVISO_TXT));
+    CHECK(!versiculo_texto("H\xc3\xad" "fen comum - Lv 1:1", o, AVISO_TXT));
+    CHECK(!versiculo_texto("A\xe2\x80\x94Lv 1:1", o, AVISO_TXT)); /* travessão sem espaços */
+    CHECK(!versiculo_texto(TRAV "Lv 1:1", o, AVISO_TXT));       /* texto vazio */
+    CHECK(!versiculo_texto("A" TRAV "Lv", o, AVISO_TXT));        /* sem capítulo */
+    CHECK(!versiculo_texto("A" TRAV "Lv 3", o, AVISO_TXT));      /* sem versículo */
+    CHECK(!versiculo_texto("A" TRAV "3:16", o, AVISO_TXT));      /* sem livro */
+    CHECK(!versiculo_texto("A" TRAV "Lv 3:", o, AVISO_TXT));
+    CHECK(!versiculo_texto("A" TRAV "Lv :16", o, AVISO_TXT));
+    CHECK(!versiculo_texto("A" TRAV "Lv 3:16x", o, AVISO_TXT));
+    CHECK(!versiculo_texto("A\xc3(" TRAV "Lv 1:1", o, AVISO_TXT)); /* UTF-8 inválido */
+    CHECK(!versiculo_texto("A\xe9" TRAV "Lv 1:1", o, AVISO_TXT));  /* Latin-1 */
+    /* limite: VERS_MAX caracteres no balão (texto + quebra + referência) */
+    char longo[1200];
+    int nt = VERS_MAX - 1 - 6; /* "\nLv 1:1" = 7 */
+    memset(longo, 'a', (size_t)nt);
+    strcpy(longo + nt, TRAV "Lv 1:1");
+    CHECK(versiculo_texto(longo, o, AVISO_TXT) && contar_codepoints(o) == VERS_MAX);
+    memset(longo, 'a', (size_t)nt + 1);
+    strcpy(longo + nt + 1, TRAV "Lv 1:1");
+    CHECK(!versiculo_texto(longo, o, AVISO_TXT));
+    /* com acentos (2 bytes): conta caracteres, não bytes */
+    for (int i = 0; i < 150; i++) memcpy(longo + 2 * i, "\xc3\xa1", 2);
+    strcpy(longo + 300, TRAV "Lv 1:1");
+    CHECK(versiculo_texto(longo, o, AVISO_TXT) && contar_codepoints(o) == 157);
+    /* não cabe na saída: não grava pela metade */
+    CHECK(!versiculo_texto("Texto" TRAV "Lv 1:1", o, 8));
+    CHECK(versiculo_texto("Texto" TRAV "Lv 1:1", NULL, AVISO_TXT));
+}
+
+static void test_ler_versiculos(void) {
+    const char *arq = "\xef\xbb\xbf# versiculos de teste\r\n"
+                      "\r\n"
+                      "Primeiro." TRAV "Lv 1:1\r\n"
+                      "linha sem referencia\r\n"
+                      "   \r\n"
+                      "# Comentado." TRAV "Lv 1:2\r\n"
+                      "Segundo, com \xc3\xa1." TRAV "1 Lv 2:3-4\n"
+                      "Terceiro" TRAV "Lv\n"
+                      "Quarto, sem quebra no fim." TRAV "Lv 4:4";
+    int ini[8];
+    char o[AVISO_TXT];
+    CHECK(ler_versiculos(arq, ini, 8) == 3);
+    CHECK(versiculo_texto(arq + ini[0], o, AVISO_TXT) && !strcmp(o, "Primeiro.\nLv 1:1"));
+    CHECK(versiculo_texto(arq + ini[1], o, AVISO_TXT) && !strcmp(o, "Segundo, com \xc3\xa1.\n1 Lv 2:3-4"));
+    CHECK(versiculo_texto(arq + ini[2], o, AVISO_TXT) && !strcmp(o, "Quarto, sem quebra no fim.\nLv 4:4"));
+    CHECK(ler_versiculos(arq, ini, 2) == 2); /* até max */
+    CHECK(ler_versiculos("", ini, 8) == 0);
+    CHECK(ler_versiculos("\xef\xbb\xbf", ini, 8) == 0);
+    CHECK(ler_versiculos("# s\xc3\xb3 coment\xc3\xa1rio\n\n", ini, 8) == 0);
+    /* BOM direto antes do primeiro versículo */
+    CHECK(ler_versiculos("\xef\xbb\xbf" "A" TRAV "Lv 1:1", ini, 8) == 1 && ini[0] == 3);
+}
+
+static void test_hash_texto(void) {
+    CHECK(hash_texto("", 0) == 0x811C9DC5u);
+    CHECK(hash_texto("a", 1) == 0xE40C292Cu);
+    CHECK(hash_texto("abc", 3) == hash_texto("abcd", 3));
+    CHECK(hash_texto("abc", 3) != hash_texto("abd", 3));
+}
+
+static int agenda_ok(const int *h, int n, int inicio) {
+    for (int i = 0; i < n; i++) {
+        if (h[i] < VERS_INI || h[i] >= VERS_FIM || h[i] < inicio) return 0;
+        if (i && h[i] - h[i - 1] < VERS_ESPACO_S) return 0;
+    }
+    return 1;
+}
+
+static void test_versiculos_agenda(void) {
+    int h[VERS_POR_DIA + 4], g[VERS_POR_DIA + 4];
+    CHECK(versiculos_agenda(123, 0, h, VERS_POR_DIA) == VERS_POR_DIA && agenda_ok(h, VERS_POR_DIA, 0));
+    /* mesma semente = mesma agenda; outra semente, outra */
+    CHECK(versiculos_agenda(123, 0, g, VERS_POR_DIA) == VERS_POR_DIA && !memcmp(h, g, sizeof(int) * VERS_POR_DIA));
+    CHECK(versiculos_agenda(124, 0, g, VERS_POR_DIA) == VERS_POR_DIA && memcmp(h, g, sizeof(int) * VERS_POR_DIA));
+    /* muitas sementes: sempre válida e espalhada pela janela inteira */
+    int ok = 1, menor = VERS_FIM, maior = 0;
+    for (unsigned s = 0; s < 3000; s++) {
+        int n = versiculos_agenda(s, 0, h, VERS_POR_DIA);
+        ok &= n == VERS_POR_DIA && agenda_ok(h, n, 0);
+        if (h[0] < menor) menor = h[0];
+        if (h[n - 1] > maior) maior = h[n - 1];
+    }
+    CHECK(ok);
+    CHECK(menor < VERS_INI + 300 && maior > VERS_FIM - 300);
+    /* abriu antes das 8h: o dia inteiro */
+    CHECK(versiculos_agenda(7, 7 * 3600, h, VERS_POR_DIA) == VERS_POR_DIA && agenda_ok(h, VERS_POR_DIA, 0));
+    /* abriu tarde: round(10 x fração que sobrou), só depois do início */
+    static const struct { int ini, n; } tarde[] = {
+        { 13 * 3600, 5 },           /* 5 h de 10 */
+        { 12 * 3600, 6 },
+        { 12 * 3600 + 42 * 60, 5 }, /* 5,3 */
+        { 15 * 3600 + 18 * 60, 3 }, /* 2,7 */
+        { 17 * 3600, 1 },
+        { 17 * 3600 + 50 * 60, 0 }, /* 0,17 */
+        { 18 * 3600, 0 },
+        { 23 * 3600, 0 },
+    };
+    for (int k = 0; k < NQ(tarde); k++) {
+        int ok2 = 1;
+        for (unsigned s = 0; s < 300; s++) {
+            int n = versiculos_agenda(s, tarde[k].ini, h, VERS_POR_DIA);
+            ok2 &= n == tarde[k].n && agenda_ok(h, n, tarde[k].ini);
+        }
+        CHECK(ok2);
+        if (!ok2) printf("  agenda tarde %d\n", tarde[k].ini);
+    }
+    /* mesmo dia, reaberto: semente e início salvos dão a mesma agenda */
+    CHECK(versiculos_agenda(99, 13 * 3600, h, VERS_POR_DIA) == 5 && versiculos_agenda(99, 13 * 3600, g, VERS_POR_DIA) == 5 &&
+          !memcmp(h, g, sizeof(int) * 5));
+    /* até max */
+    CHECK(versiculos_agenda(1, 0, h, 3) == 3 && agenda_ok(h, 3, 0));
+    CHECK(versiculos_agenda(1, 0, h, 0) == 0);
+}
+
+static int permutacao(const int *v, int n) {
+    char visto[64] = { 0 };
+    for (int i = 0; i < n; i++) {
+        if (v[i] < 0 || v[i] >= n || visto[v[i]]) return 0;
+        visto[v[i]] = 1;
+    }
+    return 1;
+}
+
+static void test_versiculos_ordem(void) {
+    int ordem[64], outra[64];
+    embaralhar(5, ordem, 40);
+    embaralhar(5, outra, 40);
+    CHECK(permutacao(ordem, 40) && !memcmp(ordem, outra, sizeof(int) * 40));
+    embaralhar(6, outra, 40);
+    CHECK(permutacao(outra, 40) && memcmp(ordem, outra, sizeof(int) * 40));
+
+    OrdemVers o = { 0 };
+    CHECK(versiculos_ordem(&o, 0xABCD, 5, 77, ordem) == 1 && o.pos == 0 && o.ultimo == -1 && permutacao(ordem, 5));
+    /* uma volta inteira sem repetir */
+    int visto[5] = { 0 }, ultimo = -1, ok = 1;
+    for (int k = 0; k < 5; k++) {
+        int i = versiculo_da_vez(&o, ordem);
+        CHECK(versiculo_da_vez(&o, ordem) == i); /* olhar não avança */
+        ok &= i >= 0 && i < 5 && !visto[i];
+        if (i >= 0 && i < 5) visto[i] = 1;
+        versiculo_mostrado(&o, ordem, i);
+        ultimo = i;
+    }
+    CHECK(ok && o.pos == 5 && o.ultimo == ultimo);
+    /* reaberto (o ini guarda hash, n, semente, pos, último): a mesma ordem continua */
+    OrdemVers salvo = o;
+    CHECK(versiculos_ordem(&salvo, 0xABCD, 5, 12345, outra) == 0 && salvo.semente == o.semente &&
+          !memcmp(ordem, outra, sizeof(int) * 5));
+    /* acabou: embaralha de novo e não começa pelo último que apareceu */
+    unsigned semente = o.semente;
+    int i = versiculo_da_vez(&o, ordem);
+    CHECK(o.pos == 0 && o.semente != semente && i != ultimo && permutacao(ordem, 5));
+    CHECK(versiculo_da_vez(&salvo, outra) == i); /* o reaberto embaralha igual */
+    memset(visto, 0, sizeof visto);
+    ok = 1;
+    for (int k = 0; k < 5; k++) {
+        i = versiculo_da_vez(&o, ordem);
+        ok &= !visto[i];
+        visto[i] = 1;
+        versiculo_mostrado(&o, ordem, i);
+    }
+    CHECK(ok);
+    /* várias voltas: nunca o mesmo duas vezes seguidas, nem na virada */
+    ok = 1;
+    for (int k = 0; k < 500; k++) {
+        int a = o.ultimo, b = versiculo_da_vez(&o, ordem);
+        ok &= a != b;
+        versiculo_mostrado(&o, ordem, b);
+    }
+    CHECK(ok);
+    /* mostrar o último de novo (menu) não anda */
+    int da_vez = versiculo_da_vez(&o, ordem), pos = o.pos;
+    versiculo_mostrado(&o, ordem, o.ultimo);
+    CHECK(o.pos == pos && versiculo_da_vez(&o, ordem) == da_vez);
+    /* o arquivo mudou (hash ou quantidade): recomeça */
+    CHECK(versiculos_ordem(&o, 0xABCE, 5, 9, ordem) == 1 && o.pos == 0 && o.ultimo == -1 && o.semente == 9);
+    CHECK(versiculos_ordem(&o, 0xABCE, 6, 10, ordem) == 1 && o.n == 6 && permutacao(ordem, 6));
+    o.pos = 99; /* ini estragado */
+    CHECK(versiculos_ordem(&o, 0xABCE, 6, 11, ordem) == 1 && o.pos == 0);
+    /* um versículo só: sempre ele; sem nenhum: -1 */
+    OrdemVers um = { 0 };
+    versiculos_ordem(&um, 1, 1, 3, ordem);
+    for (int k = 0; k < 3; k++) {
+        CHECK(versiculo_da_vez(&um, ordem) == 0);
+        versiculo_mostrado(&um, ordem, 0);
+    }
+    OrdemVers nada = { 0 };
+    versiculos_ordem(&nada, 2, 0, 3, ordem);
+    CHECK(versiculo_da_vez(&nada, ordem) == -1);
+}
+
+static void test_versiculo_vencido(void) {
+    CtxAviso c = { .rot = ROT_LIVRE, .presente = 1 };
+    CHECK(!versiculo_vencido(1000, 1000 + VERS_ATRASO_S - 1, &c) && versiculo_vencido(1000, 1000 + VERS_ATRASO_S, &c));
+    c.reuniao = 1;
+    CHECK(!versiculo_vencido(1000, 1000 + VERS_REUNIAO_S - 1, &c) && versiculo_vencido(1000, 1000 + VERS_REUNIAO_S, &c));
+    c = (CtxAviso){ .rot = ROT_NOITE };
+    CHECK(versiculo_vencido(1000, 1000, &c));
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -8809,6 +9033,12 @@ int main(void) {
     test_clima_sim();
     test_lmd_ler();
     test_lmd_devidos();
+    test_versiculo_texto();
+    test_ler_versiculos();
+    test_hash_texto();
+    test_versiculos_agenda();
+    test_versiculos_ordem();
+    test_versiculo_vencido();
     test_rotina_horario();
     test_rotina_estados();
     test_rotina_dormir_do_menu();
