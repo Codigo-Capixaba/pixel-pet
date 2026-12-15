@@ -97,6 +97,12 @@ static void comecar_arremesso(Pet *p) {
     p->raio.bordao = -1;
     p->raio.manual = 0;
     p->raio.cena = CENA_NENHUMA;
+    p->arroto.fase = ARR_FOGO_INICIO;
+    p->arroto.t = 0;
+    p->arroto.n = ARROTO_T_INICIO;
+    p->arroto.lado = p->dir ? p->dir : 1;
+    p->arroto.bordao = -1;
+    p->arroto.manual = 0;
     p->vx = p->vy = 0;
     mudar(p, E_ARREMESSO, 0);
 }
@@ -1043,6 +1049,83 @@ static void raio_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void))
     }
 }
 
+/* ---------- arroto de fogo (ACAO_ARROTO, ex.: Bender) ---------- */
+
+static void arroto_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
+    Arroto *a = &p->arroto;
+    if ((int)p->y + p->h < chao_y) {
+        a->manual = 0;
+        mudar(p, E_CAINDO, 0);
+        return;
+    }
+    switch (a->fase) {
+    case ARR_FOGO_INICIO:
+        if (a->t == 0) {
+            int k = tela_em(t, (int)p->x + p->w / 2, (int)p->y + p->h / 2);
+            if (k >= 0) {
+                int esp_dir = t->r[k].r - ((int)p->x + p->w);
+                int esp_esq = (int)p->x - t->r[k].l;
+                if (esp_dir < p->w && esp_esq > esp_dir) a->lado = -1;
+                else if (esp_esq < p->w && esp_dir > esp_esq) a->lado = 1;
+                else a->lado = p->dir ? p->dir : 1;
+            } else {
+                a->lado = p->dir ? p->dir : 1;
+            }
+            p->dir = a->lado;
+            a->bordao = (int)(rnd() & 0x7FFFFFFF);
+            a->n = ARROTO_T_INICIO;
+        }
+        if (++a->t >= a->n) {
+            a->fase = ARR_FOGO_CHAMA;
+            a->t = 0;
+            a->n = ARROTO_T_CHAMA;
+        }
+        return;
+    case ARR_FOGO_CHAMA:
+        if (++a->t >= a->n) {
+            a->fase = ARR_FOGO_PAUSA;
+            a->t = 0;
+            a->n = a->manual ? ARROTO_T_PAUSA : ARROTO_T_ESPERA;
+        }
+        return;
+    case ARR_FOGO_PAUSA:
+        if (!a->manual && !quer_arremessar(p) && a->t >= 16) {
+            voltar_ao_normal(p);
+            return;
+        }
+        if (++a->t >= a->n) {
+            if (!a->manual && quer_arremessar(p)) {
+                a->fase = ARR_FOGO_INICIO;
+                a->t = 0;
+            } else {
+                a->manual = 0;
+                voltar_ao_normal(p);
+            }
+        }
+        return;
+    }
+}
+
+int pet_arroto_chama(const Pet *p) {
+    return p->est == E_ARREMESSO && p->acao == ACAO_ARROTO && p->arroto.fase == ARR_FOGO_CHAMA;
+}
+
+int pet_pode_arroto_agora(const Pet *p) {
+    if (p->desligado || p->acao != ACAO_ARROTO) return 0;
+    if (p->est == E_PEGO || p->est == E_ESCALANDO || p->est == E_ARREMESSO || pet_no_ar(p) || p->escada.ativa) return 0;
+    return 1;
+}
+
+int pet_arroto_agora(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
+    (void)t;
+    (void)rnd;
+    if (!pet_pode_arroto_agora(p)) return 0;
+    p->sono_pendente = 0;
+    comecar_arremesso(p);
+    p->arroto.manual = 1;
+    return 1;
+}
+
 void pet_set_acao(Pet *p, int acao) {
     if (p->acao == acao) return;
     p->acao = acao;
@@ -1073,8 +1156,13 @@ int raio_quadro(const Pet *p) {
 }
 
 int pet_bordao(const Pet *p) {
-    if (p->est != E_ARREMESSO || p->acao != ACAO_RAIO) return -1;
-    return p->raio.fase == RAIO_DISPARO || p->raio.fase == RAIO_PAUSA ? p->raio.bordao : -1;
+    if (p->est != E_ARREMESSO) return -1;
+    if (p->acao == ACAO_RAIO)
+        return p->raio.fase == RAIO_DISPARO || p->raio.fase == RAIO_PAUSA ? p->raio.bordao : -1;
+    if (p->acao == ACAO_ARROTO)
+        return p->arroto.fase == ARR_FOGO_CHAMA || (p->arroto.fase == ARR_FOGO_PAUSA && p->arroto.t < 16)
+            ? p->arroto.bordao : -1;
+    return -1;
 }
 
 Ret raio_janela(const Pet *p, int *gw) {
@@ -1223,6 +1311,7 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
     if (p->est == E_PEGO) return;
     if (p->est == E_ARREMESSO) {
         if (p->acao == ACAO_RAIO) raio_tick(p, chao_y, t, rnd);
+        else if (p->acao == ACAO_ARROTO) arroto_tick(p, chao_y, t, rnd);
         else arremesso_tick(p, chao_y, t, rnd);
         return;
     }
@@ -1440,6 +1529,7 @@ void pet_clique(Pet *p, unsigned (*rnd)(void)) {
     if (p->est == E_ESCALANDO) { soltar_da_parede(p); return; }
     if (p->est == E_JANELA) { voltar_ao_normal(p); return; }
     p->raio.manual = 0; /* corta a luta (ou o raio) pedida no menu, como a da digitação */
+    p->arroto.manual = 0;
     switch (rnd() % 3) {
     case 0:  mudar(p, E_PENSANDO, 30); break;
     case 1:  mudar(p, E_PULO, 10); break;

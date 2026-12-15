@@ -1055,9 +1055,15 @@ static const char *const SPR_ESTRELA[][EST_T] = {
     { "O..O..O", ".OOOOO.", ".OOYOO.", "OOYYYOO", ".OOYOO.", ".OOOOO.", "O..O..O" }
 };
 
-/* letra do sono, subindo como as notinhas da música */
+/* letra do sono, subindo como as notinhas da música (e 0/1 pro sonho binário + fumaça do charuto) */
 #define Z_T 5
 static const char *const SPR_LETRA_Z[Z_T] = { "ZZZZZ", "...Z.", "..Z..", ".Z...", "ZZZZZ" };
+static const char *const SPR_ZERO[Z_T]    = { ".ZZZ.", "Z..ZZ", "Z.Z.Z", "ZZ..Z", ".ZZZ." };
+static const char *const SPR_UM[Z_T]      = { "..Z..", ".ZZ..", "..Z..", "..Z..", ".ZZZ." };
+static const char *const SPR_FUMACA[][Z_T] = {
+    { ".....", "..g..", ".gZg.", "..g..", "....." },
+    { "..g..", ".gZg.", "gZZZg", ".gZg.", "..g.." },
+};
 
 /* tábua das plataformas: 40x4, topo é a superfície */
 #define PLAT_SW 40

@@ -23,9 +23,11 @@ typedef enum {
 } Estado;
 
 /* o que cada bicho faz enquanto você digita (Bicho.acao no bichos.h); 0 = cesta, o padrão */
-enum { ACAO_CESTA, ACAO_RAIO };
+enum { ACAO_CESTA, ACAO_RAIO, ACAO_ARROTO };
 /* como cada bicho sobe no evento das plataformas (Bicho.subida no bichos.h); 0 = escada, o padrão */
 enum { SUBIDA_ESCADA, SUBIDA_VOO };
+/* efeitos de personalidade por bicho (Bicho.efeitos no bichos.h); 0 = padrão */
+enum { EF_FUMACA = 1, EF_SONO_BINARIO = 2, EF_CLIQUE_BORDAO = 4 };
 
 /* Arremesso na cesta enquanto você digita. Medidas em pixels do sprite, iguais às do SPR_CESTA
    (sprites.h): aro nas linhas 14-15, rede até a 22, chão embaixo da linha 43. */
@@ -108,6 +110,20 @@ typedef struct {
     int cena;            /* CENA_*: qual cena o pedido manual tenta no primeiro tick (sem lugar, o raio) */
     int acerto, acerto_x; /* 1 = o raio para num outro pet (x de tela dele) e explode ali; 2 = já avisado */
 } Raio;
+
+/* Arroto de fogo enquanto você digita ou pelo menu (bicho com ACAO_ARROTO, ex.: Bender).
+   Tudo no chão a 10 fps: INICIO (escolhe lado livre), CHAMA (pose P_ARREMESSO + bordão), PAUSA. */
+enum { ARR_FOGO_INICIO, ARR_FOGO_CHAMA, ARR_FOGO_PAUSA };
+#define ARROTO_T_INICIO  4  /* 0,4 s preparando */
+#define ARROTO_T_CHAMA  18  /* 1,8 s soltando fogo */
+#define ARROTO_T_PAUSA  24  /* 2,4 s pós-arroto manual */
+#define ARROTO_T_ESPERA 50  /* 5,0 s entre arrotos enquanto digita */
+typedef struct {
+    int fase, t, n;
+    int lado;    /* 1 = fogo pra direita, -1 = pra esquerda */
+    int bordao;  /* -1 calado; senão sorteio em Bicho.bordoes[] */
+    int manual;  /* pedido no menu "Arrotar fogo": termina após 1 arroto */
+} Arroto;
 
 /* Luta com o Tór (bicho com ACAO_RAIO): só sob demanda, pelo Lutar agora do menu (digitando, o Domm só
    dispara o raio). O Tór chega voando (atravessando o outro monitor, se há dois lado a lado; senão pelo lado da
@@ -479,6 +495,7 @@ typedef struct {
     Voo voo;
     Arremesso arr;
     Raio raio;
+    Arroto arroto;
     Luta luta;
     Wakanda wk;
     Martelo mt;
@@ -718,6 +735,10 @@ int  pet_wakanda_agora(Pet *p, const Telas *t, unsigned (*rnd)(void));
 /* Cena do martelo (menu da bandeja): igual às outras duas; as três nunca juntas */
 int  pet_pode_martelo(const Pet *p);
 int  pet_martelo_agora(Pet *p, const Telas *t, unsigned (*rnd)(void));
+/* Arroto de fogo (bicho com ACAO_ARROTO): chama ativa e disparo sob demanda no menu */
+int  pet_arroto_chama(const Pet *p);
+int  pet_pode_arroto_agora(const Pet *p);
+int  pet_arroto_agora(Pet *p, const Telas *t, unsigned (*rnd)(void));
 
 void pet_desligar(Pet *p);              /* larga trabalho, música, digitação e escada */
 void pet_ligar(Pet *p, const Telas *t); /* volta caindo de onde estava */

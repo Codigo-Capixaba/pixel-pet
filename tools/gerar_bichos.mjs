@@ -20,7 +20,9 @@ const NOVAS = ['PEGANDO', 'LEVANTANDO', 'SAQUE'];
 // poses que ele já tem; RAIO, LUTA e CAPA (a da Chegada em Wakanda) são obrigatórios pra quem tem acao: 'raio'
 const OPCIONAIS = ['ARREMESSO', 'RAIO', 'LUTA', 'CAPA'];
 // ação enquanto você digita (ACAO_* em src/pet.h); a cesta é o padrão
-const ACOES = { cesta: 'ACAO_CESTA', raio: 'ACAO_RAIO' };
+const ACOES = { cesta: 'ACAO_CESTA', raio: 'ACAO_RAIO', arroto: 'ACAO_ARROTO' };
+// efeitos extras por bicho (EF_* em src/pet.h)
+const EFEITOS = { fumaca: 'EF_FUMACA', binario: 'EF_SONO_BINARIO', clique_bordao: 'EF_CLIQUE_BORDAO' };
 // como sobe no evento das plataformas (SUBIDA_* no pet.h): a escada de tábuas, o padrão, ou voando
 const SUBIDAS = { escada: 'SUBIDA_ESCADA', voo: 'SUBIDA_VOO' };
 const BORDAO_MAX = 28; // letras: mais que isso não cabe no balão no tamanho pequeno
@@ -471,13 +473,14 @@ let saida = `/* Gerado por tools/gerar_bichos.mjs; não editar à mão. Incluir 
 
 enum { ${POSES.map((p) => `P_${p}`).join(', ')}, N_POSES };
 typedef struct { const char *const (*q)[SPR_H]; int n; } Pose;
-/* acao: ACAO_* (pet.h); pensando: balão do clique (NULL = "Cerebrando…"); bordoes: balões do raio;
+/* acao: ACAO_* (pet.h); pensando: balão do clique (NULL = "Cerebrando…"); bordoes: balões do raio/arroto;
    subida: SUBIDA_* (pet.h), escada de tábuas ou voo no evento das plataformas;
    ritmo: de cada 10 decisões, quantas são fazer alguma coisa (0 = o padrão do pet.c);
-   cabeca: centro da cabeça menos o meio do sprite, em pixels do sprite (de lado, na ponta) */
+   cabeca: centro da cabeça menos o meio do sprite, em pixels do sprite (de lado, na ponta);
+   efeitos: combinação de EF_* (pet.h) */
 typedef struct {
     const wchar_t *nome; const Cor *paleta; int ncores; Pose pose[N_POSES], fone[N_POSES];
-    int acao; const wchar_t *pensando; const wchar_t *const *bordoes; int nbordoes; int subida; int cabeca; int ritmo;
+    int acao; const wchar_t *pensando; const wchar_t *const *bordoes; int nbordoes; int subida; int cabeca; int ritmo; int efeitos;
 } Bicho;
 
 `;
@@ -500,8 +503,12 @@ const ref = (n, tem = true) => (tem ? `{ ${n}, NQ(${n}) }` : '{ NULL, 0 }');
 const wtexto = (t) => `L"${[...t].map((c) => (c.codePointAt(0) > 0x7e ? `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}` : c)).join('')}"`;
 const extras = (b = {}) => `${ACOES[b.acao ?? 'cesta']}, ${b.pensando ? wtexto(b.pensando) : 'NULL'}, ` +
   (b.bordoes ? `BORDOES_${b.id}, NQ(BORDOES_${b.id})` : 'NULL, 0') + `, ${SUBIDAS[b.subida ?? 'escada']}`;
+const efeitos_c = (b = {}) => (b.efeitos?.length ? b.efeitos.map((e) => {
+  if (!EFEITOS[e]) throw new Error(`${b.nome}: efeito '${e}' não existe`);
+  return EFEITOS[e];
+}).join(' | ') : '0');
 // o original (sprites.h) não tem as opcionais
-linhas_tabela.push(`    { L"Original", PALETA, NQ(PALETA),\n      { ${POSES.map((p) => ref(orig(p), !OPCIONAIS.includes(p))).join(', ')} },\n      { ${POSES.map((p) => ref(orig_fone(p), !OPCIONAIS.includes(p))).join(', ')} },\n      ${extras()}, 0, 0 }`);
+linhas_tabela.push(`    { L"Original", PALETA, NQ(PALETA),\n      { ${POSES.map((p) => ref(orig(p), !OPCIONAIS.includes(p))).join(', ')} },\n      { ${POSES.map((p) => ref(orig_fone(p), !OPCIONAIS.includes(p))).join(', ')} },\n      ${extras()}, 0, 0, 0 }`);
 
 for (const b of BICHOS) {
   const { sem, com } = poses(b, notebook);
@@ -522,7 +529,7 @@ for (const b of BICHOS) {
   }
   if (b.bordoes) saida += `static const wchar_t *const BORDOES_${b.id}[] = {\n${b.bordoes.map((t) => `    ${wtexto(t)},`).join('\n')}\n};\n`;
   const nome = b.nome.replace(/[^\x20-\x7e]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-  linhas_tabela.push(`    { L"${nome}", PAL_${b.id}, NQ(PAL_${b.id}),\n      { ${POSES.map((p) => ref(`B_${b.id}_${p}`, !!sem[p])).join(', ')} },\n      { ${POSES.map((p) => ref(p === 'OUVINDO' ? `B_${b.id}_OUVINDO` : `B_${b.id}_${p}_FONE`, !!sem[p])).join(', ')} },\n      ${extras(b)}, ${cabeca_dx(b)}, ${b.ritmo ?? 0} }`);
+  linhas_tabela.push(`    { L"${nome}", PAL_${b.id}, NQ(PAL_${b.id}),\n      { ${POSES.map((p) => ref(`B_${b.id}_${p}`, !!sem[p])).join(', ')} },\n      { ${POSES.map((p) => ref(p === 'OUVINDO' ? `B_${b.id}_OUVINDO` : `B_${b.id}_${p}_FONE`, !!sem[p])).join(', ')} },\n      ${extras(b)}, ${cabeca_dx(b)}, ${b.ritmo ?? 0}, ${efeitos_c(b)} }`);
   json.push({ nome: b.nome, cabeca: cabeca_dx(b), acao: b.acao ?? 'cesta', subida: b.subida ?? 'escada', cores: Object.fromEntries(Object.entries(b.cores).map(([c, v]) => [c, `#${hex(v).slice(2)}`])), sem, com });
 }
 

@@ -87,6 +87,11 @@ static void cfg_secao(const WCHAR *txt) {
 }
 
 static void cfg_cenas(int cols) {
+    if (BICHOS[g_bicho].acao == ACAO_ARROTO) {
+        cfg_item(CF_BOTAO, IDM_ARROTO, L"Arrotar fogo", !g_ligado || !pet_pode_arroto_agora(&g_pet), cols);
+        cfg_fim_linha();
+        return;
+    }
     if (BICHOS[g_bicho].acao != ACAO_RAIO) return;
     cfg_item(CF_BOTAO, IDM_LUTAR, L"Lutar agora", !g_ligado || !pet_pode_lutar_agora(&g_pet), cols);
     cfg_item(CF_BOTAO, IDM_WAKANDA, L"Chegada em Wakanda", !g_ligado || !pet_pode_wakanda(&g_pet), cols);
@@ -146,7 +151,7 @@ static void cfg_acoes(void) {
     cfg_item(CF_LIGA, IDM_VOLEI, L"Bola de v\x00f4lei", 0, 2);
     cfg_item(CF_LIGA, IDM_DORMIR_SOZINHO, L"Dormir sozinho", 0, 2);
     cfg_item(CF_LIGA, IDM_ROTINA, L"Cama e almo\x00e7" L"o", 0, 2);
-    cfg_item(CF_LIGA, IDM_ARREMESSAR, BICHOS[g_bicho].acao == ACAO_RAIO ? L"Raio ao digitar" : L"Cesta ao digitar", 0, 2);
+    cfg_item(CF_LIGA, IDM_ARREMESSAR, BICHOS[g_bicho].acao == ACAO_RAIO ? L"Raio ao digitar" : BICHOS[g_bicho].acao == ACAO_ARROTO ? L"Arrotar ao digitar" : L"Cesta ao digitar", 0, 2);
     if (!g_extra) cfg_item(CF_LIGA, IDM_JANELA, L"Olhar a janela", 0, 2);
 }
 

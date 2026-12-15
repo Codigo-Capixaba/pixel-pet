@@ -1,0 +1,581 @@
+{
+  "nome": "Bender",
+  "src_w": 192,
+  "src_h": 160,
+  "quadros": [
+    {
+      "id": "parado",
+      "arquivo": "parado.png",
+      "fone_tipo": 0,
+      "fone_rect": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "pouso",
+      "arquivo": "parado.png",
+      "fone_tipo": 0,
+      "fone_rect": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "sx": 108,
+      "sy": 87
+    },
+    {
+      "id": "parado_fone",
+      "arquivo": "parado_fone.png",
+      "fone_tipo": 0,
+      "fone_rect": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "pouso_fone",
+      "arquivo": "parado_fone.png",
+      "fone_tipo": 0,
+      "fone_rect": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "sx": 108,
+      "sy": 87
+    },
+    {
+      "id": "ouvindo_0",
+      "arquivo": "parado_fone.png",
+      "fone_tipo": 0,
+      "fone_rect": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "rot": -3
+    },
+    {
+      "id": "ouvindo_1",
+      "arquivo": "parado_fone.png",
+      "fone_tipo": 0,
+      "fone_rect": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "sx": 104,
+      "sy": 95,
+      "rot": 4
+    },
+    {
+      "id": "sentado",
+      "arquivo": "sentado.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        51,
+        18,
+        61,
+        44
+      ],
+      "dy_base": 45
+    },
+    {
+      "id": "notebook_0",
+      "arquivo": "notebook_0.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        88,
+        28,
+        56,
+        40
+      ]
+    },
+    {
+      "id": "notebook_1",
+      "arquivo": "notebook_0.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        88,
+        28,
+        56,
+        40
+      ],
+      "sx": 102,
+      "sy": 96
+    },
+    {
+      "id": "arroto_0",
+      "arquivo": "arroto_0.png",
+      "fone_tipo": 2,
+      "fone_rect": [
+        36,
+        20,
+        61,
+        44
+      ]
+    },
+    {
+      "id": "arroto_1",
+      "arquivo": "arroto_0.png",
+      "fone_tipo": 2,
+      "fone_rect": [
+        36,
+        20,
+        61,
+        44
+      ],
+      "sx": 104,
+      "sy": 97,
+      "rot": -2
+    },
+    {
+      "id": "andar_0",
+      "arquivo": "andar_0.png",
+      "fone_tipo": 2,
+      "fone_rect": [
+        70,
+        26,
+        47,
+        34
+      ]
+    },
+    {
+      "id": "andar_1",
+      "arquivo": "andar_1.png",
+      "fone_tipo": 2,
+      "fone_rect": [
+        68,
+        22,
+        46,
+        34
+      ]
+    },
+    {
+      "id": "andar_2",
+      "arquivo": "andar_2.png",
+      "fone_tipo": 2,
+      "fone_rect": [
+        70,
+        23,
+        46,
+        34
+      ]
+    },
+    {
+      "id": "andar_3",
+      "arquivo": "andar_3.png",
+      "fone_tipo": 2,
+      "fone_rect": [
+        68,
+        23,
+        46,
+        34
+      ]
+    },
+    {
+      "id": "chutando",
+      "arquivo": "chutando.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        54,
+        18,
+        52,
+        37
+      ]
+    },
+    {
+      "id": "pegando",
+      "arquivo": "pegando.png",
+      "fone_tipo": 2,
+      "fone_rect": [
+        94,
+        28,
+        49,
+        35
+      ]
+    },
+    {
+      "id": "aceno_0",
+      "arquivo": "aceno_0.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        81,
+        20,
+        58,
+        42
+      ]
+    },
+    {
+      "id": "aceno_1",
+      "arquivo": "aceno_0.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        81,
+        20,
+        58,
+        42
+      ],
+      "rot": -5
+    },
+    {
+      "id": "pego_0",
+      "arquivo": "pego_0.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        65,
+        22,
+        56,
+        40
+      ]
+    },
+    {
+      "id": "pego_1",
+      "arquivo": "pego_0.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        65,
+        22,
+        56,
+        40
+      ],
+      "rot": 5
+    },
+    {
+      "id": "pulo",
+      "arquivo": "pulo.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        66,
+        20,
+        62,
+        45
+      ]
+    },
+    {
+      "id": "caindo",
+      "arquivo": "caindo.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        57,
+        16,
+        55,
+        40
+      ]
+    },
+    {
+      "id": "escalando_0",
+      "arquivo": "escalando_0.png",
+      "fone_tipo": 3,
+      "fone_rect": [
+        66,
+        19,
+        58,
+        42
+      ]
+    },
+    {
+      "id": "escalando_1",
+      "arquivo": "escalando_1.png",
+      "fone_tipo": 3,
+      "fone_rect": [
+        66,
+        19,
+        58,
+        42
+      ]
+    },
+    {
+      "id": "dormindo_0",
+      "arquivo": "dormindo_0.png",
+      "fone_tipo": 0,
+      "fone_rect": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "dormindo_1",
+      "arquivo": "dormindo_0.png",
+      "fone_tipo": 0,
+      "fone_rect": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "sx": 102,
+      "sy": 105
+    },
+    {
+      "id": "dormindo_fone_0",
+      "arquivo": "dormindo_fone_0.png",
+      "fone_tipo": 0,
+      "fone_rect": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "dormindo_fone_1",
+      "arquivo": "dormindo_fone_0.png",
+      "fone_tipo": 0,
+      "fone_rect": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "sx": 102,
+      "sy": 105
+    },
+    {
+      "id": "levantando",
+      "arquivo": "pulo.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        66,
+        20,
+        62,
+        45
+      ],
+      "sx": 96,
+      "sy": 104
+    },
+    {
+      "id": "saque_0",
+      "arquivo": "pegando.png",
+      "fone_tipo": 2,
+      "fone_rect": [
+        94,
+        28,
+        49,
+        35
+      ],
+      "sx": 106,
+      "sy": 88
+    },
+    {
+      "id": "saque_1",
+      "arquivo": "pulo.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        66,
+        20,
+        62,
+        45
+      ],
+      "rot": -6
+    },
+    {
+      "id": "saque_2",
+      "arquivo": "aceno_0.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        81,
+        20,
+        58,
+        42
+      ],
+      "rot": 10,
+      "dy": -6
+    },
+    {
+      "id": "saque_3",
+      "arquivo": "chutando.png",
+      "fone_tipo": 1,
+      "fone_rect": [
+        54,
+        18,
+        52,
+        37
+      ],
+      "rot": -8,
+      "dy": -4
+    },
+    {
+      "id": "saque_4",
+      "arquivo": "andar_0.png",
+      "fone_tipo": 2,
+      "fone_rect": [
+        70,
+        26,
+        47,
+        34
+      ],
+      "rot": -10,
+      "dy": -2
+    },
+    {
+      "id": "saque_5",
+      "arquivo": "pegando.png",
+      "fone_tipo": 2,
+      "fone_rect": [
+        94,
+        28,
+        49,
+        35
+      ],
+      "sx": 108,
+      "sy": 85
+    }
+  ],
+  "pose": {
+    "PARADO": [
+      "parado"
+    ],
+    "ANDAR": [
+      "andar_0",
+      "andar_1",
+      "andar_2",
+      "andar_3"
+    ],
+    "SENTADO": [
+      "sentado"
+    ],
+    "DORMINDO": [
+      "dormindo_0",
+      "dormindo_1"
+    ],
+    "PEGO": [
+      "pego_0",
+      "pego_1"
+    ],
+    "CAINDO": [
+      "caindo"
+    ],
+    "POUSO": [
+      "pouso"
+    ],
+    "PULO": [
+      "pouso",
+      "pulo",
+      "caindo"
+    ],
+    "ACENO": [
+      "aceno_0",
+      "aceno_1",
+      "aceno_0"
+    ],
+    "TRABALHANDO": [
+      "notebook_0",
+      "notebook_1",
+      "notebook_0"
+    ],
+    "ESCALANDO": [
+      "escalando_0",
+      "escalando_1"
+    ],
+    "CHUTANDO": [
+      "chutando"
+    ],
+    "OUVINDO": [
+      "ouvindo_0",
+      "ouvindo_1"
+    ],
+    "PEGANDO": [
+      "pegando"
+    ],
+    "LEVANTANDO": [
+      "levantando"
+    ],
+    "SAQUE": [
+      "saque_0",
+      "saque_1",
+      "saque_2",
+      "saque_3",
+      "saque_4",
+      "saque_5"
+    ],
+    "ARREMESSO": [
+      "arroto_0",
+      "arroto_1"
+    ]
+  },
+  "fone": {
+    "PARADO": [
+      "parado_fone"
+    ],
+    "ANDAR": [
+      "andar_0",
+      "andar_1",
+      "andar_2",
+      "andar_3"
+    ],
+    "SENTADO": [
+      "sentado"
+    ],
+    "DORMINDO": [
+      "dormindo_fone_0",
+      "dormindo_fone_1"
+    ],
+    "PEGO": [
+      "pego_0",
+      "pego_1"
+    ],
+    "CAINDO": [
+      "caindo"
+    ],
+    "POUSO": [
+      "pouso_fone"
+    ],
+    "PULO": [
+      "pouso_fone",
+      "pulo",
+      "caindo"
+    ],
+    "ACENO": [
+      "aceno_0",
+      "aceno_1",
+      "aceno_0"
+    ],
+    "TRABALHANDO": [
+      "notebook_0",
+      "notebook_1",
+      "notebook_0"
+    ],
+    "ESCALANDO": [
+      "escalando_0",
+      "escalando_1"
+    ],
+    "CHUTANDO": [
+      "chutando"
+    ],
+    "OUVINDO": [
+      "ouvindo_0",
+      "ouvindo_1"
+    ],
+    "PEGANDO": [
+      "pegando"
+    ],
+    "LEVANTANDO": [
+      "levantando"
+    ],
+    "SAQUE": [
+      "saque_0",
+      "saque_1",
+      "saque_2",
+      "saque_3",
+      "saque_4",
+      "saque_5"
+    ],
+    "ARREMESSO": [
+      "arroto_0",
+      "arroto_1"
+    ]
+  },
+  "escala_pct": 126
+}
