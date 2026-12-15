@@ -10,6 +10,7 @@
 #include "../src/bichos.h"
 #include "../src/hd.h"
 #include "../src/versao.h"
+#include "../src/camera.h"
 #include "sim_main.h"
 
 static int falhas, total;
@@ -6849,6 +6850,470 @@ static void test_hd_shih_tzu(void) {
     hd_encerrar();
 }
 
+static char *ler_fixture(const char *nome) {
+    char cam[256];
+    snprintf(cam, sizeof cam, "tests/fixtures/%s", nome);
+    FILE *f = fopen(cam, "rb");
+    if (!f) { printf("fixture faltando: %s\n", cam); return NULL; }
+    char *b = malloc(256 * 1024);
+    size_t n = b ? fread(b, 1, 256 * 1024 - 1, f) : 0;
+    fclose(f);
+    if (b) b[n] = 0;
+    return b;
+}
+
+/* ---------- câmeras ---------- */
+
+#define CAM_URL_FIXTURE "https://cavsnapshots.s3.amazonaws.com/es_vitoria-1/last/vitoria1.es_now.jpg?" \
+    "X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXEMPLOEXEMPLO00" \
+    "%2F20261214%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261214T165557Z&X-Amz-SignedHeaders=host" \
+    "&X-Amz-Expires=2700&X-Amz-Signature=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+static void test_cam_url(void) {
+    const char *mv = CAMERAS[CAM_VITORIA].marcador;
+    char out[CAM_URL_MAX];
+    /* trecho real da página (credencial e assinatura trocadas): a de Vila Velha vem antes e não serve */
+    char *f = ler_fixture("climaaovivo-trecho.html");
+    CHECK(f && cam_extrair_url(f, mv, out, sizeof out) == (int)strlen(CAM_URL_FIXTURE));
+    CHECK(f && !strcmp(out, CAM_URL_FIXTURE));
+    CHECK(f && cam_extrair_url(f, mv, out, (int)strlen(CAM_URL_FIXTURE)) == 0); /* não cabe: nada */
+    CHECK(f && cam_extrair_url(f, "es_serra-1/", out, sizeof out) == 0);
+    free(f);
+    /* só o host do S3, só com o marcador inteiro, sem nada estranho na URL */
+    CHECK(cam_extrair_url("{\"a\":\"https://outro.com/es_vitoria-1/last/vitoria1.es_now.jpg?a=1\"}", mv, out, sizeof out) == 0);
+    CHECK(cam_extrair_url("\"https://cavsnapshots.s3.amazonaws.com/es_vitoria-1/last/vitoria1.es_now.jpgx?a\"", mv, out,
+                          sizeof out) == 0);
+    CHECK(cam_extrair_url("\"https://cavsnapshots.s3.amazonaws.com/es_vitoria-1/last/vitoria1.es_now.jpg?a=<b\"", mv, out,
+                          sizeof out) == 0);
+    CHECK(cam_extrair_url("\"https://cavsnapshots.s3.amazonaws.com/es_vitoria-1/last/vitoria1.es_now.jpg?a=1 b\"", mv, out,
+                          sizeof out) == 0);
+    CHECK(cam_extrair_url("https://cavsnapshots.s3.amazonaws.com/es_vitoria-1/last/vitoria1.es_now.jpg", mv, out,
+                          sizeof out) == 0); /* sem aspas */
+    /* a primeira ruim não impede a boa depois; sem query também vale */
+    CHECK(cam_extrair_url("\"x es_vitoria-1/last/vitoria1.es_now.jpg\" \"https://cavsnapshots.s3.amazonaws.com/"
+                          "es_vitoria-1/last/vitoria1.es_now.jpg\"", mv, out, sizeof out) > 0 &&
+          !strcmp(out, "https://cavsnapshots.s3.amazonaws.com/es_vitoria-1/last/vitoria1.es_now.jpg"));
+    char e1[] = "a\\u0026b&amp;c\\/d", e2[] = "a\\\\u0026", e3[] = "";
+    CHECK(cam_desescapar(e1) == 7 && !strcmp(e1, "a&b&c/d"));
+    CHECK(cam_desescapar(e2) == 7 && !strcmp(e2, "a\\u0026")); /* barra escapada: o resto é texto */
+    CHECK(cam_desescapar(e3) == 0);
+
+    /* validade: X-Amz-Date (14/12/2026 16:55:57 UTC) + 2700 s */
+    long long t = 1797267357LL;
+    CHECK(cam_url_expira(CAM_URL_FIXTURE) == t + 2700);
+    CHECK(cam_url_expira("https://x/a.jpg?X-Amz-Date=20261214T165557Z") == 0);
+    CHECK(cam_url_expira("https://x/a.jpg?X-Amz-Expires=2700") == 0);
+    CHECK(cam_url_expira("https://x/a.jpg?X-Amz-Date=2026121XT165557Z&X-Amz-Expires=2700") == 0);
+    CHECK(cam_url_expira("https://x/a.jpg?X-Amz-Date=20261314T165557Z&X-Amz-Expires=2700") == 0); /* mês 13 */
+    CHECK(cam_url_expira("https://x/a.jpg?X-Amz-Date=20261214T165557Z&X-Amz-Expires=27a0") == 0);
+    CHECK(cam_url_expira("https://x/a.jpg?xX-Amz-Date=20261214T165557Z&X-Amz-Expires=60") == 0); /* outro nome */
+    CHECK(cam_url_expira("https://x/a.jpg?X-Amz-Date=19700101T000001Z&X-Amz-Expires=60") == 61);
+    CHECK(cam_url_vale(t + 2700, t + 2700 - 121, CAM_FOLGA_S));
+    CHECK(!cam_url_vale(t + 2700, t + 2700 - 120, CAM_FOLGA_S)); /* faltando 2 min: pega a página de novo */
+    CHECK(!cam_url_vale(0, 0, CAM_FOLGA_S));
+
+    /* Last-Modified e câmera parada */
+    CHECK(cam_last_modified("Mon, 14 Dec 2026 16:55:57 GMT") == t);
+    CHECK(cam_last_modified("Thu, 01 Jan 1970 00:00:00 GMT") == 0); /* o próprio zero: sem data */
+    CHECK(cam_last_modified("Sun, 29 Feb 2032 12:00:00 GMT") == 1961668800LL);
+    CHECK(cam_last_modified("Mon, 14 Dec 2026 16:55:57 UTC") == 0);
+    CHECK(cam_last_modified("Mon, 14 Dez 2026 16:55:57 GMT") == 0);
+    CHECK(cam_last_modified("Mon, 14 ecD 2026 16:55:57 GMT") == 0); /* no meio da lista de meses */
+    CHECK(cam_last_modified("Mon, 14 Dec 2026 24:55:57 GMT") == 0);
+    CHECK(cam_last_modified("lixo") == 0 && cam_last_modified("") == 0 && cam_last_modified(NULL) == 0);
+    CHECK(!cam_foto_parada(t, t + CAM_PARADA_S));
+    CHECK(cam_foto_parada(t, t + CAM_PARADA_S + 1));
+    CHECK(!cam_foto_parada(0, t)); /* sem Last-Modified: não diz que parou */
+}
+
+static void test_cam_janela(void) {
+    for (int cel = 1; cel <= 6; cel++) {
+        CamGeo g = cam_janela_geo(97, 55, cel);
+        CHECK(g.cel == cel);
+        /* o vidro = a foto + o maço de cada cortina aberta dos lados: aberta, a cortina não tapa a foto */
+        int mc = 97 * 15 / 70 < 2 * cel ? 2 * cel : 97 * 15 / 70, vw = 97 + 2 * mc;
+        CHECK(g.foto.r - g.foto.l == 97 && g.foto.b - g.foto.t == 55 && g.foto.t == g.vidro.t && g.foto.b == g.vidro.b);
+        CHECK(g.vidro.r - g.vidro.l == vw && g.foto.l - g.vidro.l == mc && g.vidro.r - g.foto.r == mc);
+        CHECK(g.moldura.t == 0 && g.vidro.t == 3 * cel); /* contorno 1 + moldura 2 */
+        CHECK(g.vidro.l - g.moldura.l == 3 * cel && g.moldura.r - g.vidro.r == 3 * cel);
+        CHECK(g.moldura.b == g.vidro.b + 3 * cel || g.moldura.b == g.vidro.b); /* embaixo, o parapeito */
+        CHECK(g.parapeito.l == g.moldura.l - cel && g.parapeito.r == g.moldura.r + cel && g.parapeito.l == 0);
+        CHECK(g.parapeito.t == g.vidro.b && g.parapeito.b - g.parapeito.t == 3 * cel);
+        CHECK(g.pes_y == g.parapeito.t && g.w == g.parapeito.r && g.h == g.parapeito.b);
+        /* cortinas: fechadas cobrem o vidro todo (largura ímpar também); abrem sempre; abertas = maço */
+        int e, d, pe = 1 << 30, pd = 1 << 30;
+        cam_cortinas(&g, 0, &e, &d);
+        CHECK(e + d == vw);
+        for (int a = 0; a <= 1000; a += 25) {
+            cam_cortinas(&g, a, &e, &d);
+            CHECK(e <= pe && d <= pd && e >= 0 && d >= 0 && e + d <= vw);
+            pe = e;
+            pd = d;
+        }
+        CHECK(e == mc && d == mc); /* abertas: cada uma no seu maço, fora da foto */
+        int e2, d2;
+        cam_cortinas(&g, -10, &e2, &d2);
+        CHECK(e2 + d2 == vw);
+        cam_cortinas(&g, 5000, &e2, &d2);
+        CHECK(e2 == e && d2 == d);
+    }
+    /* foto estreita: o maço é de no mínimo 2 cel, fora da foto */
+    CamGeo s = cam_janela_geo(10, 6, 4);
+    int e, d;
+    cam_cortinas(&s, 1000, &e, &d);
+    CHECK(s.vidro.r - s.vidro.l == 26 && e == 8 && d == 8 && s.foto.l - s.vidro.l == 8);
+    /* sem foto (geometria antiga), o maço de 2 cel não passa do meio */
+    s.foto = (Ret){ 0, 0, 0, 0 };
+    s.vidro = (Ret){ 0, 0, 10, 6 };
+    cam_cortinas(&s, 1000, &e, &d);
+    CHECK(e + d <= 10 && d == 5);
+    /* listra a cada 3 cel */
+    CHECK(cam_listra(0, 4) == CAM_CORTINA && cam_listra(7, 4) == CAM_CORTINA);
+    CHECK(cam_listra(8, 4) == CAM_LISTRA && cam_listra(11, 4) == CAM_LISTRA && cam_listra(12, 4) == CAM_CORTINA);
+    CHECK(cam_listra(20, 4) == CAM_LISTRA && cam_listra(5, 0) == CAM_LISTRA);
+
+    /* onde pôr: do lado com mais espaço, chegada a 1/3 do vidro e a uma largura de pet */
+    CamGeo g = cam_janela_geo(120, 68, 4);
+    int x, alvo, vw = g.vidro.r - g.vidro.l; /* o vidro inclui os maços das cortinas */
+    CHECK(cam_posicionar(300, 80, &g, 0, 1920, &x, &alvo) && alvo == 380 && alvo == x + g.vidro.l + vw / 3);
+    CHECK(cam_posicionar(1800, 80, &g, 0, 1920, &x, &alvo) && alvo == 1720 && alvo == x + g.vidro.r - vw / 3);
+    CHECK(x + g.w <= 1920 && x >= 0);
+    /* perto da ponta: a janela fica dentro do segmento */
+    CHECK(cam_posicionar(1000 + g.w, 80, &g, 1000, 1000 + g.w + 5, &x, &alvo));
+    CHECK(x >= 1000 && x + g.w <= 1000 + g.w + 5 && alvo == x + g.vidro.r - vw / 3);
+    CHECK(cam_posicionar(1002, 80, &g, 1000, 1000 + g.w, &x, &alvo) && x == 1000 && alvo == x + g.vidro.l + vw / 3);
+    /* não cabe: nada */
+    CHECK(!cam_posicionar(1000, 80, &g, 1000, 999 + g.w, &x, &alvo));
+}
+
+static void test_cam_evento(void) {
+    CamEvento e;
+    cam_ev_iniciar(&e, 1000);
+    CHECK(e.fase == CAM_ENTRANDO && e.alpha == 0 && e.abertura == 0 && cam_ev_precisa_timer(&e));
+    CHECK(cam_ev_passo(&e, 1150, 0, 0) && e.alpha > 100 && e.alpha < 150);
+    cam_ev_passo(&e, 1300, 0, 0);
+    CHECK(e.fase == CAM_ABRINDO && e.alpha == 255 && e.abertura == 0);
+    cam_ev_passo(&e, 1900, 0, 0);
+    CHECK(e.fase == CAM_ABRINDO && e.abertura == 500 && cam_ev_precisa_timer(&e));
+    cam_ev_passo(&e, 2500, 0, 0);
+    CHECK(e.fase == CAM_ABERTA && e.abertura == 1000 && !cam_ev_precisa_timer(&e));
+    CHECK(cam_ev_prazo(&e) == 2500 + CAM_CHEGAR_MS);
+    CHECK(!cam_ev_passo(&e, 4000, 0, 0)); /* esperando o pet: nada muda */
+    CHECK(cam_ev_passo(&e, 5000, 1, 0) && e.fase == CAM_OLHANDO && cam_ev_prazo(&e) == 5000 + CAM_OLHAR_MS);
+    CHECK(!cam_ev_precisa_timer(&e));
+    cam_ev_passo(&e, 5000 + CAM_OLHAR_MS - 1, 1, 0);
+    CHECK(e.fase == CAM_OLHANDO);
+    cam_ev_passo(&e, 25000, 1, 0);
+    CHECK(e.fase == CAM_FECHANDO && e.abertura == 1000 && cam_ev_precisa_timer(&e) && cam_ev_prazo(&e) == 0);
+    cam_ev_passo(&e, 25600, 0, 0);
+    CHECK(e.fase == CAM_FECHANDO && e.abertura == 500);
+    cam_ev_passo(&e, 26200, 0, 0);
+    CHECK(e.fase == CAM_SAINDO && e.abertura == 0 && e.alpha == 255);
+    cam_ev_passo(&e, 26350, 0, 0);
+    CHECK(e.alpha > 100 && e.alpha < 150);
+    cam_ev_passo(&e, 26500, 0, 0);
+    CHECK(e.fase == CAM_INATIVO && e.alpha == 0 && !cam_ev_precisa_timer(&e));
+    CHECK(!cam_ev_passo(&e, 30000, 0, 1)); /* acabou: sair não faz nada */
+
+    /* o pet não chegou em 10 s: fecha */
+    cam_ev_iniciar(&e, 0);
+    cam_ev_passo(&e, 300, 0, 0);
+    cam_ev_passo(&e, 1500, 0, 0);
+    CHECK(e.fase == CAM_ABERTA);
+    cam_ev_passo(&e, 1500 + CAM_CHEGAR_MS, 0, 0);
+    CHECK(e.fase == CAM_FECHANDO);
+    /* saiu com a cortina pela metade: fecha dali, no mesmo passo (0,6 s) */
+    cam_ev_iniciar(&e, 0);
+    cam_ev_passo(&e, 300, 0, 0);
+    cam_ev_passo(&e, 900, 0, 0);
+    CHECK(e.fase == CAM_ABRINDO && e.abertura == 500);
+    cam_ev_passo(&e, 1000, 0, 1);
+    CHECK(e.fase == CAM_FECHANDO && e.de == 500);
+    cam_ev_passo(&e, 1300, 0, 0);
+    CHECK(e.abertura == 250);
+    cam_ev_passo(&e, 1600, 0, 0);
+    CHECK(e.fase == CAM_SAINDO && e.abertura == 0);
+    /* saiu olhando: fecha; saiu ainda aparecendo (fechada): some direto */
+    cam_ev_iniciar(&e, 0);
+    cam_ev_passo(&e, 300, 0, 0);
+    cam_ev_passo(&e, 1500, 0, 0);
+    cam_ev_passo(&e, 2000, 1, 0);
+    cam_ev_passo(&e, 3000, 1, 1);
+    CHECK(e.fase == CAM_FECHANDO && e.abertura == 1000);
+    cam_ev_iniciar(&e, 0);
+    cam_ev_passo(&e, 150, 0, 0);
+    int a = e.alpha;
+    cam_ev_passo(&e, 160, 0, 1);
+    CHECK(e.fase == CAM_SAINDO && e.de == a);
+    cam_ev_passo(&e, 160 + CAM_FADE_MS, 0, 0);
+    CHECK(e.fase == CAM_INATIVO);
+}
+
+static void test_cam_sorteio(void) {
+    CamCtx base = { .ligada = 1, .livre = 1, .presente = 1 };
+    CHECK(cam_pode_sortear(&base));
+    /* o Claude trabalhando não impede mais: não há mais campo pra ele */
+    int *campos[] = { &base.evento, &base.oculto, &base.pergunta, &base.resposta, &base.arrasto,
+                      &base.jogo, &base.esperando, &base.sentar_fixo, &base.tabua, &base.escada };
+    for (int i = 0; i < NQ(campos); i++) {
+        *campos[i] = 1;
+        CHECK(!cam_pode_sortear(&base));
+        *campos[i] = 0;
+    }
+    int *precisa[] = { &base.ligada, &base.livre, &base.presente };
+    for (int i = 0; i < NQ(precisa); i++) {
+        *precisa[i] = 0;
+        CHECK(!cam_pode_sortear(&base));
+        *precisa[i] = 1;
+    }
+    /* 5 a 40 min, uniforme; falha dobra até 2 h */
+    CHECK(cam_intervalo_s(0, 0) == 300 && cam_intervalo_s(2100, 0) == 2400 && cam_intervalo_s(2101, 0) == 300);
+    int ok = 1;
+    for (unsigned r = 0; r < 100000; r += 7) ok &= cam_intervalo_s(r, 0) >= 300 && cam_intervalo_s(r, 0) <= 2400;
+    CHECK(ok);
+    CHECK(cam_intervalo_s(0, 1) == 600 && cam_intervalo_s(0, 2) == 1200 && cam_intervalo_s(2100, 1) == 4800);
+    CHECK(cam_intervalo_s(2100, 2) == 7200 && cam_intervalo_s(0, 30) == 7200 && cam_intervalo_s(0xFFFFFFFFu, 5) == 7200);
+}
+
+/* as câmeras da Windy (link fixo), o rodízio da janela de casa e a redução da foto HD */
+static void test_cam_windy(void) {
+    /* a tabela: a ordem do menu e do rodízio, os links fixos, as seções do config */
+    CHECK(N_CAMERAS == 3 && CAMERAS[0].id == CAM_VITORIA && CAMERAS[1].id == CAM_NOROESTE && CAMERAS[2].id == CAM_JABOUR);
+    CHECK(!strcmp(CAMERAS[CAM_VITORIA].nome, "Vit\xc3\xb3ria - Enseada"));
+    CHECK(!strcmp(CAMERAS[CAM_NOROESTE].nome, "Vit\xc3\xb3ria - Noroeste"));
+    CHECK(!strcmp(CAMERAS[CAM_JABOUR].nome, "Vit\xc3\xb3ria - Jabour"));
+    CHECK(!strcmp(CAMERAS[CAM_NOROESTE].curto, "Vit\xc3\xb3ria - Noroeste") && !strcmp(CAMERAS[CAM_JABOUR].curto, "Jabour"));
+    CHECK(CAMERAS[CAM_VITORIA].pagina && !CAMERAS[CAM_VITORIA].foto && !CAMERAS[CAM_VITORIA].credito);
+    CHECK(!strcmp(CAMERAS[CAM_VITORIA].secao, "camera") && CAMERAS[CAM_VITORIA].atualiza_s == 60);
+    for (int k = CAM_NOROESTE; k <= CAM_JABOUR; k++) {
+        CHECK(!CAMERAS[k].pagina && !strncmp(CAMERAS[k].foto, "https://imgproxy.windy.com/", 27));
+        CHECK(!strcmp(CAMERAS[k].credito, "Windy.com") && CAMERAS[k].atualiza_s == 600);
+        CHECK(CAMERAS[k].larg_max == CAM_HD_W && CAMERAS[k].larg_min <= CAMERAS[k].larg_padrao);
+    }
+    CHECK(strstr(CAMERAS[CAM_NOROESTE].foto, "/1793918391/") && strstr(CAMERAS[CAM_JABOUR].foto, "/1793906941/"));
+    CHECK(!strcmp(CAMERAS[CAM_NOROESTE].secao, "camera_noroeste") && !strcmp(CAMERAS[CAM_JABOUR].secao, "camera_jabour"));
+
+    /* rodízio: Enseada, Noroeste, Jabour, Enseada...; a que falhou é pulada; todas falharam = -1 */
+    CHECK(cam_rodizio(0, 0) == 0 && cam_rodizio(1, 0) == 1 && cam_rodizio(2, 0) == 2);
+    CHECK(cam_rodizio((2 + 1) % N_CAMERAS, 0) == 0); /* depois da Jabour volta pra Enseada */
+    CHECK(cam_rodizio(0, 1u << 0) == 1);             /* Enseada falhou: Noroeste */
+    CHECK(cam_rodizio(1, 1u << 1) == 2 && cam_rodizio(2, 1u << 2) == 0);
+    CHECK(cam_rodizio(1, 1u << 1 | 1u << 2) == 0);   /* Noroeste e Jabour falharam: dá a volta */
+    CHECK(cam_rodizio(0, 7) == -1 && cam_rodizio(2, 7) == -1);
+    CHECK(cam_rodizio(-1, 0) == 0 && cam_rodizio(9, 1) == 1); /* início inválido: do começo */
+    /* um evento inteiro: a da vez é a Noroeste, falha; a Jabour vem e o próximo evento começa da Enseada */
+    int rod = 1, cam = cam_rodizio(rod, 0);
+    unsigned tent = 1u << cam;
+    cam = cam_rodizio(cam, tent);
+    rod = (cam + 1) % N_CAMERAS;
+    CHECK(cam == CAM_JABOUR && rod == CAM_VITORIA);
+
+    /* a HD reduzida pra caber, sem mudar a proporção e sem aumentar */
+    int rw = 0, rh = 0;
+    CHECK(cam_reduzir(1920, 1080, CAM_HD_W, CAM_HD_H, &rw, &rh) && rw == 1280 && rh == 720);
+    CHECK(cam_reduzir(384, 216, CAM_HD_W, CAM_HD_H, &rw, &rh) && rw == 384 && rh == 216);
+    CHECK(cam_reduzir(1920, 1440, CAM_HD_W, CAM_HD_H, &rw, &rh) && rw == 960 && rh == 720); /* 4:3: a altura manda */
+    CHECK(cam_reduzir(3000, 1000, CAM_HD_W, CAM_HD_H, &rw, &rh) && rw == 1280 && rh == 427);
+    CHECK(cam_reduzir(1280, 720, CAM_HD_W, CAM_HD_H, &rw, &rh) && rw == 1280 && rh == 720);
+    CHECK(cam_reduzir(5000, 1, 100, 100, &rw, &rh) && rw == 100 && rh == 1);
+    CHECK(!cam_reduzir(0, 1080, CAM_HD_W, CAM_HD_H, &rw, &rh) && !cam_reduzir(1920, 1080, 0, 720, &rw, &rh));
+
+    /* o Last-Modified da Windy (como veio em 14/12/2026) e a hora local de Vitória (UTC-3) */
+    long long lm = cam_last_modified("Mon, 14 Dec 2026 23:42:08 GMT");
+    CHECK(lm == 1797291728LL);
+    long long loc = lm - 3 * 3600;
+    CHECK((loc / 3600) % 24 == 20 && (loc / 60) % 60 == 42);
+    /* "câmera parada": a Enseada depois de 10 min, as da Windy (que mudam a cada ~10) só depois de 30 */
+    CHECK(cam_parada(CAM_VITORIA, lm, lm + 601) && !cam_parada(CAM_VITORIA, lm, lm + 600));
+    CHECK(!cam_parada(CAM_NOROESTE, lm, lm + 1200) && !cam_parada(CAM_JABOUR, lm, lm + 1800));
+    CHECK(cam_parada(CAM_JABOUR, lm, lm + 1801) && !cam_parada(CAM_NOROESTE, 0, lm));
+
+    /* o widget da Windy: os mesmos 16:9 e margens, outros limites (288 a 1280) */
+    CamWidgetGeo n = cam_widget_geo_cam(CAM_NOROESTE, 96, 384);
+    CHECK(n.foto.r - n.foto.l == 384 && n.foto.b - n.foto.t == 216 && n.w == 396 && n.h == 6 + 216 + 22);
+    CHECK(cam_widget_geo_cam(CAM_NOROESTE, 96, 100).larg == 288);
+    CamWidgetGeo nx = cam_widget_geo_cam(CAM_JABOUR, 96, 5000);
+    CHECK(nx.larg == 1280 && nx.foto.r - nx.foto.l == 1280 && nx.foto.b - nx.foto.t == 720);
+    CHECK(cam_widget_geo_cam(CAM_VITORIA, 96, 5000).larg == CAM_LARG_MAX); /* a Enseada segue até 832 */
+    CHECK(cam_widget_geo_cam(-1, 96, 5000).larg == CAM_LARG_MAX);
+    Ret area = { 0, 0, 1920, 1040 };
+    int x, y;
+    CHECK(cam_widget_redim_cam(CAM_NOROESTE, 96, 384, 0, 0, CAM_LADO_DIR, 5000, 0, area, &x, &y) == 1280);
+    CHECK(cam_widget_redim_cam(CAM_NOROESTE, 96, 384, 0, 0, CAM_LADO_DIR, -500, 0, area, &x, &y) == 288);
+    CHECK(cam_widget_redim(96, 208, 0, 0, CAM_LADO_DIR, 5000, 0, area, &x, &y) == 832); /* a de antes não mudou */
+    Ret note = { 0, 0, 1366, 728 }; /* notebook: a altura da área útil limita */
+    int l = cam_widget_redim_cam(CAM_JABOUR, 96, 384, 0, 0, CAM_LADO_DIR, 5000, 0, note, &x, &y);
+    CHECK(l < 1280 && cam_widget_geo_cam(CAM_JABOUR, 96, l).h <= 728 && cam_widget_geo_cam(CAM_JABOUR, 96, l + 1).h > 728);
+    CHECK(cam_widget_redim_cam(CAM_JABOUR, 144, 1280, 0, 0, 0, 0, 0, area, &x, &y) < 1280); /* 1920+ não cabe */
+}
+
+static void test_cam_widget(void) {
+    CamWidgetGeo g = cam_widget_geo(96, CAM_LARG_MIN);
+    CHECK(g.foto.r - g.foto.l == 208 && g.foto.b - g.foto.t == 117 && g.raio == 4);
+    CHECK(g.w == 220 && g.h == 6 + 117 + 22 && g.larg == 208 && g.borda == 6);
+    CHECK(g.linha.t == g.foto.b && g.linha.b == g.h);
+    CHECK(g.xis.l >= g.foto.l && g.xis.r <= g.foto.r && g.xis.t >= g.foto.t && g.xis.b <= g.foto.b);
+    int cx = (g.xis.l + g.xis.r) / 2, cy = (g.xis.t + g.xis.b) / 2;
+    CHECK(cam_widget_em(&g, cx, cy, 1) == CAM_W_FECHAR);
+    CHECK(cam_widget_em(&g, cx, cy, 0) == CAM_W_CORPO); /* sem hover o ✕ não existe: arrasta */
+    CHECK(cam_widget_em(&g, 10, 10, 1) == CAM_W_CORPO && cam_widget_em(&g, 100, g.h - 7, 1) == CAM_W_CORPO);
+    CHECK(cam_widget_em(&g, -1, 5, 1) == CAM_W_FORA && cam_widget_em(&g, g.w, 5, 1) == CAM_W_FORA);
+    CHECK(cam_widget_em(&g, 5, g.h, 1) == CAM_W_FORA);
+    CamWidgetGeo h = cam_widget_geo(144, CAM_LARG_MIN);
+    CHECK(h.foto.r - h.foto.l == 312 && h.foto.b - h.foto.t == 175 && h.raio == 6 && h.w == 312 + 18 && h.borda == 9);
+    CHECK(cam_widget_geo(0, CAM_LARG_MIN).w == g.w); /* dpi inválida: 96 */
+
+    /* largura variável: a foto em 16:9, a linha de baixo e as margens iguais; fora dos limites, no limite */
+    CamWidgetGeo m = cam_widget_geo(96, 416);
+    CHECK(m.foto.r - m.foto.l == 416 && m.foto.b - m.foto.t == 234 && m.w == 428 && m.h == 6 + 234 + 22);
+    CHECK(m.linha.b - m.linha.t == g.linha.b - g.linha.t && m.xis.r - m.xis.l == g.xis.r - g.xis.l);
+    CHECK(m.xis.r == m.foto.r - 4 && m.linha.r == m.w - 6);
+    CHECK(cam_widget_geo(96, 100).larg == 208 && cam_widget_geo(96, 100).w == 220);
+    CamWidgetGeo gx = cam_widget_geo(96, 5000);
+    CHECK(gx.larg == 832 && gx.foto.r - gx.foto.l == 832 && gx.foto.b - gx.foto.t == 468);
+    CHECK(cam_widget_geo(144, 416).foto.r - cam_widget_geo(144, 416).foto.l == 624);
+
+    /* as bordas (faixa de 6 px a 96 dpi) e os cantos (12 px da ponta) */
+    CHECK(cam_widget_em(&g, 0, 70, 0) == (CAM_W_BORDA | CAM_LADO_ESQ));
+    CHECK(cam_widget_em(&g, g.w - 1, 70, 1) == (CAM_W_BORDA | CAM_LADO_DIR));
+    CHECK(cam_widget_em(&g, 110, 0, 1) == (CAM_W_BORDA | CAM_LADO_CIMA));
+    CHECK(cam_widget_em(&g, 110, g.h - 6, 0) == (CAM_W_BORDA | CAM_LADO_BAIXO));
+    CHECK(cam_widget_em(&g, 6, 70, 0) == CAM_W_CORPO && cam_widget_em(&g, g.w - 7, 70, 0) == CAM_W_CORPO);
+    CHECK(cam_widget_em(&g, 0, 0, 1) == (CAM_W_BORDA | CAM_LADO_ESQ | CAM_LADO_CIMA));
+    CHECK(cam_widget_em(&g, 0, g.h - 1, 1) == (CAM_W_BORDA | CAM_LADO_ESQ | CAM_LADO_BAIXO));
+    CHECK(cam_widget_em(&g, g.w - 1, 11, 0) == (CAM_W_BORDA | CAM_LADO_DIR | CAM_LADO_CIMA)); /* canto alongado */
+    CHECK(cam_widget_em(&g, g.w - 11, g.h - 2, 0) == (CAM_W_BORDA | CAM_LADO_DIR | CAM_LADO_BAIXO));
+    CHECK(cam_widget_em(&g, g.w - 1, 12, 0) == (CAM_W_BORDA | CAM_LADO_DIR));
+    CHECK(cam_widget_em(&g, 3, 3, 1) != CAM_W_FECHAR && cam_widget_em(&g, g.w - 3, 3, 1) != CAM_W_FECHAR);
+    CHECK(cam_widget_em(&h, 8, 70, 0) == (CAM_W_BORDA | CAM_LADO_ESQ) && cam_widget_em(&h, 9, 70, 0) == CAM_W_CORPO);
+
+    /* redimensionar: a largura da foto manda, 16:9, limites, o canto de cima/esquerda move a janela */
+    Ret area = { 0, 0, 1920, 1040 };
+    int nx, ny;
+    CHECK(cam_widget_redim(96, 208, 100, 200, CAM_LADO_DIR, 100, 37, area, &nx, &ny) == 308 && nx == 100 && ny == 200);
+    CHECK(cam_widget_redim(96, 208, 100, 200, CAM_LADO_ESQ, -100, 0, area, &nx, &ny) == 308);
+    CHECK(nx == 100 - (cam_widget_geo(96, 308).w - g.w) && ny == 200);
+    /* de baixo: +45 px de altura = +80 de largura */
+    CHECK(cam_widget_redim(96, 208, 100, 200, CAM_LADO_BAIXO, 999, 45, area, &nx, &ny) == 288 && nx == 100 && ny == 200);
+    CHECK(cam_widget_redim(96, 288, 100, 200, CAM_LADO_CIMA, 0, 45, area, &nx, &ny) == 208);
+    CHECK(nx == 100 && ny == 200 + (cam_widget_geo(96, 288).h - g.h)); /* de cima pra baixo: encolhe, o fundo fica */
+    /* canto: a que mudou mais */
+    CHECK(cam_widget_redim(96, 208, 100, 200, CAM_LADO_DIR | CAM_LADO_BAIXO, 50, 90, area, &nx, &ny) == 368);
+    CHECK(cam_widget_redim(96, 208, 100, 200, CAM_LADO_DIR | CAM_LADO_BAIXO, 150, 9, area, &nx, &ny) == 358);
+    CamWidgetGeo a0 = cam_widget_geo(96, 208), a1 = cam_widget_geo(96, 358);
+    cam_widget_redim(96, 208, 500, 500, CAM_LADO_ESQ | CAM_LADO_CIMA, -150, 0, area, &nx, &ny);
+    CHECK(nx == 500 - (a1.w - a0.w) && ny == 500 - (a1.h - a0.h)); /* o canto de baixo/direita fica parado */
+    /* limites: mínimo, 4x, a área útil */
+    CHECK(cam_widget_redim(96, 208, 100, 200, CAM_LADO_DIR, -300, 0, area, &nx, &ny) == 208);
+    CHECK(cam_widget_redim(96, 208, 100, 200, CAM_LADO_ESQ, 999, 0, area, &nx, &ny) == 208 && nx == 100);
+    CHECK(cam_widget_redim(96, 208, 0, 0, CAM_LADO_DIR, 5000, 0, area, &nx, &ny) == 832);
+    Ret peq = { 0, 0, 1366, 400 }; /* área baixa: a altura limita */
+    int lp = cam_widget_redim(96, 208, 0, 0, CAM_LADO_DIR, 5000, 0, peq, &nx, &ny);
+    CamWidgetGeo gp = cam_widget_geo(96, lp), gp1 = cam_widget_geo(96, lp + 1);
+    CHECK(lp > 208 && lp < 832 && gp.h <= 400 && gp1.h > 400);
+    CHECK(cam_widget_redim(144, 832, 0, 0, 0, 0, 0, area, &nx, &ny) == 832); /* 1266x744 cabe em 1920x1040 */
+    Ret note = { 0, 0, 1280, 680 };                                           /* não cabe: encolhe até caber */
+    int ln = cam_widget_redim(144, 832, 0, 0, 0, 0, 0, note, &nx, &ny);
+    CHECK(ln < 832 && cam_widget_geo(144, ln).h <= 680 && cam_widget_geo(144, ln + 1).h > 680);
+    CHECK(cam_widget_redim(96, 416, 7, 9, 0, 0, 0, area, &nx, &ny) == 416 && nx == 7 && ny == 9); /* só limites */
+    CHECK(cam_widget_redim(96, 3000, 7, 9, 0, 0, 0, area, &nx, &ny) == 832);
+    Ret vazia = { 0, 0, 0, 0 }; /* sem área: só 208..832 */
+    CHECK(cam_widget_redim(96, 208, 0, 0, CAM_LADO_DIR, 5000, 0, vazia, &nx, &ny) == 832);
+    /* 144 dpi: o arrasto em px vira largura lógica */
+    CHECK(cam_widget_redim(144, 208, 0, 0, CAM_LADO_DIR, 150, 0, area, &nx, &ny) == 308);
+    /* posição gravada: vale se o centro está numa tela */
+    CHECK(cam_pos_valida(&UMA, 100, 100, 220, 145));
+    CHECK(cam_pos_valida(&UMA, -100, -50, 220, 145)); /* centro dentro */
+    CHECK(!cam_pos_valida(&UMA, 5000, 100, 220, 145));
+    CHECK(!cam_pos_valida(&UMA, 100, 100, 0, 145));
+    CHECK(cam_pos_valida(&AB, 2500, 0, 220, 145) && !cam_pos_valida(&UMA, 2500, 0, 220, 145)); /* o monitor sumiu */
+    int x = 1800, y = 1000;
+    cam_prender(&UMA, &x, &y, 220, 145);
+    CHECK(x == 1700 && y == 895);
+    x = -50; y = -20;
+    cam_prender(&UMA, &x, &y, 220, 145);
+    CHECK(x == 0 && y == 0);
+    x = 5000; y = 500; /* fora de tudo: a tela mais perto */
+    cam_prender(&AB, &x, &y, 220, 145);
+    CHECK(x == 3200 - 220 && y == 500);
+    x = 1900; y = -150; /* centro na segunda tela (mais alta) */
+    cam_prender(&AB, &x, &y, 220, 145);
+    CHECK(x == 1920 && y == -150);
+}
+
+/* "Olhar a janela" do menu: só o que impede de fato */
+static void test_cam_manual(void) {
+    CamCtx base = { 0 }; /* desligada, rotina de noite, ausente: a manual ignora */
+    CHECK(cam_pode_manual(&base) && !cam_pode_sortear(&base));
+    int *ignora[] = { &base.pergunta, &base.resposta, &base.jogo, &base.esperando, &base.sentar_fixo };
+    for (int i = 0; i < NQ(ignora); i++) {
+        *ignora[i] = 1;
+        CHECK(cam_pode_manual(&base));
+        *ignora[i] = 0;
+    }
+    int *impede[] = { &base.evento, &base.oculto, &base.arrasto, &base.tabua, &base.escada };
+    for (int i = 0; i < NQ(impede); i++) {
+        *impede[i] = 1;
+        CHECK(!cam_pode_manual(&base));
+        *impede[i] = 0;
+    }
+}
+
+static void test_posicao_balao(void) {
+    Ret tela = { 0, 0, 1920, 1040 };
+    /* no meio: à direita do corpo */
+    Ret corpo = { 800, 900, 880, 964 };
+    Ret b = posicao_balao(corpo, 320, 120, 8, tela);
+    CHECK(b.l == corpo.r + 8);
+    CHECK(b.r - b.l == 320 && b.b - b.t == 120);
+    CHECK(b.b == corpo.t + 24); /* base na altura do topo da cabeça, nuvem acima */
+    /* perto da borda direita: vai pra esquerda */
+    Ret dir = { 1800, 900, 1880, 964 };
+    b = posicao_balao(dir, 320, 120, 8, tela);
+    CHECK(b.r <= dir.l);
+    CHECK(b.l >= tela.l);
+    /* tela estreita: não passa da borda esquerda */
+    Ret estreita = { 0, 0, 300, 1040 };
+    b = posicao_balao((Ret){ 100, 500, 180, 564 }, 320, 120, 8, estreita);
+    CHECK(b.l >= estreita.l);
+    /* pet no topo: balão não sobe além da tela */
+    b = posicao_balao((Ret){ 800, 0, 880, 64 }, 320, 120, 8, tela);
+    CHECK(b.t == tela.t);
+    /* pet no chão: balão não desce além da tela */
+    b = posicao_balao((Ret){ 800, 976, 880, 1040 }, 320, 300, 8, tela);
+    CHECK(b.b <= tela.b);
+    CHECK(b.t >= tela.t);
+    /* segundo monitor à esquerda (coordenadas negativas) */
+    Ret esq = { -1920, 0, 0, 1040 };
+    b = posicao_balao((Ret){ -80, 500, 0, 564 }, 320, 120, 8, esq);
+    CHECK(b.l >= esq.l && b.r <= esq.r);
+    CHECK(b.t >= esq.t && b.b <= esq.b);
+    b = posicao_balao((Ret){ -1920, 500, -1840, 564 }, 320, 120, 8, esq);
+    CHECK(b.l == -1840 + 8);
+}
+
+/* no main.c de verdade: abrir e fechar pelo menu, a foto na tela, falha mantém a última, Desligar fecha */
+static void test_cam_sim(void) {
+    sim_montar(4242, 900, 0, 0);
+    sim_rodar(500);
+    CHECK(sim_cameras_abertas() == 0 && sim_cameras_pedidos() == 0);
+    sim_menu(sim_id_camera(CAM_NOROESTE));
+    CHECK(sim_cameras_abertas() == 1 && sim_cameras_pedidos() == 1);
+    sim_camera_foto(CAM_NOROESTE, 1, 0xFF3366CCu);
+    CHECK(sim_camera_meio(CAM_NOROESTE) == 0xFF3366CCu);
+    sim_camera_foto(CAM_NOROESTE, 0, 0);
+    CHECK(sim_camera_meio(CAM_NOROESTE) == 0xFF3366CCu);
+    sim_menu(sim_id_camera(CAM_VITORIA));
+    CHECK(sim_cameras_abertas() == 2);
+    sim_menu(sim_id_camera(CAM_NOROESTE));
+    CHECK(sim_cameras_abertas() == 1);
+    sim_camera_foto(CAM_NOROESTE, 1, 0xFF000000u); /* chegou depois de fechar */
+    sim_menu(sim_id_ligar());
+    CHECK(sim_cameras_abertas() == 0);
+    sim_menu(sim_id_ligar());
+    CHECK(sim_violacoes() == 0);
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -7050,6 +7515,15 @@ int main(void) {
     test_rede_selo();
     test_rede_vel_bola();
     test_hd_shih_tzu();
+    test_posicao_balao();
+    test_cam_url();
+    test_cam_janela();
+    test_cam_evento();
+    test_cam_sorteio();
+    test_cam_windy();
+    test_cam_widget();
+    test_cam_manual();
+    test_cam_sim();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

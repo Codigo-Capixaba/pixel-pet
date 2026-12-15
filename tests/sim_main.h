@@ -125,4 +125,12 @@ void   sim_fuzz_martelo(unsigned semente, double ms); /* o sim_fuzz começando p
    na área l, t, w, h da tela: devolve w x h pixels 0xAARRGGBB (o chamador libera com free) */
 unsigned *sim_quadro_rgba(int l, int t, int w, int h);
 
+
+/* câmeras: a foto chega por sim_camera_foto (px = a cor dela inteira); meio = o pixel do centro do widget */
+int      sim_id_camera(int k);
+int      sim_cameras_pedidos(void);
+int      sim_cameras_abertas(void);
+void     sim_camera_foto(int k, int ok, unsigned px);
+unsigned sim_camera_meio(int k);
+
 #endif

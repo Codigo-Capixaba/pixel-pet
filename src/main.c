@@ -21,13 +21,15 @@
 _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H && HD_P_PARADO == P_PARADO, "hd.h dessincronizado");
 #include "versao.h"
 #include "atualizar.h"
+#include "camera.h"
+#include "camera_net.h"
 
 #ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 #define DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ((DPI_AWARENESS_CONTEXT)-4)
 #endif
 
 /* ID_SENSORES: 1x por segundo, música e digitação (era o timer só do áudio) */
-enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6 };
+enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7 };
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
        IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_JOGO, IDM_SOLO, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR,
        IDM_ARREMESSAR, IDM_LIGAR,
@@ -35,10 +37,12 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_WAKANDA = 125, /* Chegada em Wakanda: idem */
        IDM_MARTELO = 126, /* Cena do martelo: idem */
        IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO,
+       IDM_CAM0 = 300, /* + índice em CAMERAS */
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define WM_REDE         (WM_APP + 2)
+#define WM_CAMERA       (WM_APP + 3) /* wParam = ok, lParam = CamFoto * (quem recebe libera) */
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
 #define OCIOSO_MS       (5 * 60 * 1000)
@@ -1213,6 +1217,8 @@ static void tick_lento(void) {
     if (precisa_timer()) ligar_rapido();
 }
 
+#include "camera_tela.c" /* widgets das câmeras */
+
 #include "menu.c" /* bandeja e menu */
 
 /* ---------- janela ---------- */
@@ -1227,12 +1233,16 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (w == ID_REDE) tick_rede();
         else if (w == ID_JOGO) tick_jogo();
         else if (w == ID_SOLO) solo_tick();
+        else if (w == ID_CAMERA) tick_cameras();
         return 0;
     case WM_REDE: {
         RedeEvento ev;
         while (rede_cli_ler(&ev)) rede_receber(&ev);
         return 0;
     }
+    case WM_CAMERA:
+        cam_chegou((int)w, (CamFoto *)l);
+        return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_LBUTTONDOWN:
@@ -1379,6 +1389,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (h == g_wnd && m == WM_SETTINGCHANGE && l && lstrcmpW((LPCWSTR)l, L"ImmersiveColorSet") == 0) tema_mudou();
         if (h == g_wnd && (m == WM_DISPLAYCHANGE || w == SPI_SETWORKAREA)) {
             atualizar_telas();
+            cam_telas_mudaram();
             if (!g_ligado) return 0; /* o Ligar solta ele nas telas de então */
             pet_soltar(&g_pet, &g_telas, 0, 0);
             sincronizar_trovao(); /* a cena acabou com a queda: as janelas dela saem já, não no próximo tick */
@@ -1577,6 +1588,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     wc.lpszClassName = L"pixel-pet-feixe";
     RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet-martelo";
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-camera";
+    wc.lpfnWndProc = cam_proc;
     RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet";
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,

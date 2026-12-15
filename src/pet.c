@@ -1776,3 +1776,14 @@ int sessao_claude_ler(const char *json, SessaoClaude *s) {
     s->inicio = ini && *ini == '"' ? strtoull(ini + 1, NULL, 10) : 0;
     return s->pid != 0;
 }
+
+Ret posicao_balao(Ret corpo, int bw, int bh, int folga, Ret tela) {
+    int x = corpo.r + folga;
+    if (x + bw > tela.r) x = corpo.l - folga - bw;
+    if (x > tela.r - bw) x = tela.r - bw;
+    if (x < tela.l) x = tela.l;
+    int y = corpo.t + (corpo.b - corpo.t) * 3 / 8 - bh;
+    if (y > tela.b - bh) y = tela.b - bh;
+    if (y < tela.t) y = tela.t;
+    return (Ret){ x, y, x + bw, y + bh };
+}

@@ -306,6 +306,11 @@ static HRESULT WINAPI f_CoCreateInstance(REFCLSID c, LPUNKNOWN o, DWORD x, REFII
 #define QueryPerformanceFrequency f_QueryPerformanceFrequency
 #define QueryPerformanceCounter f_QueryPerformanceCounter
 
+/* a rede das câmeras não roda nos testes: só conta os pedidos */
+static int g_cam_pedidos;
+int f_cam_net_pedir(HWND h, UINT msg, int camera) { (void)h; (void)msg; (void)camera; g_cam_pedidos++; return 1; }
+#define cam_net_pedir f_cam_net_pedir
+
 #define WinMain pixel_pet_WinMain_original
 #include "../src/main.c"
 #undef WinMain
@@ -695,6 +700,8 @@ static void zerar(void) {
     memset(&M, 0, sizeof M);
     M.janela_sem_cena_desde = M.sem_domm_desde = M.trovao_fora_desde = M.wk_sem_cena_desde = M.mt_sem_cena_desde = -1;
     nev = iev = 0;
+    for (int k = 0; k < N_CAMERAS; k++) g_cams[k].wnd = NULL;
+    g_cam_pedidos = 0;
     g_wtrovao = NULL; /* as janelas falsas já sumiram: só a DIB, o DC e as grades */
     soltar_trovao();
     g_trovao_falhou = 0;
@@ -1362,4 +1369,24 @@ unsigned *sim_quadro_rgba(int l, int t, int w, int h) {
         }
     }
     return out;
+}
+
+int sim_id_camera(int k) { return IDM_CAM0 + k; }
+int sim_cameras_pedidos(void) { return g_cam_pedidos; }
+int sim_cameras_abertas(void) {
+    int n = 0;
+    for (int i = 1; i < MAXJ; i++) n += S.j[i].vivo && S.j[i].visivel && !lstrcmpW(S.j[i].cls, L"pixel-pet-camera");
+    return n;
+}
+void sim_camera_foto(int k, int ok, unsigned px) {
+    CamFoto *f = calloc(1, sizeof *f);
+    f->camera = k;
+    f->w = 384;
+    f->h = 216;
+    if (ok && (f->px = malloc(384 * 216 * 4))) for (int i = 0; i < 384 * 216; i++) f->px[i] = px;
+    wndproc(g_wnd, WM_CAMERA, (WPARAM)ok, (LPARAM)f);
+}
+unsigned sim_camera_meio(int k) {
+    int i = idx_de(g_cams[k].wnd);
+    return i < 0 || !S.j[i].px ? 0 : S.j[i].px[S.j[i].ph / 2 * S.j[i].pw + S.j[i].pw / 2];
 }

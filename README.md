@@ -219,6 +219,11 @@ esquerdo abre o mesmo menu):
 - **Tamanho:** pequeno, médio ou grande
 - **Bichinho:** o original ou um dos 9 bichos novos; troca na hora (no meio da cesta, do raio ou
   da luta, ele cai de onde está e recomeça com a ação do bicho novo)
+- **Câmeras:** abre (ou fecha) um cartão com a foto de agora de uma câmera pública de Vitória: Enseada
+  (Clima ao Vivo, a cada minuto), Noroeste e Jabour (Windy, a cada 10 min). Arraste pra mover, puxe a
+  borda pra redimensionar e feche no ✕; posição e tamanho ficam salvos. Sem internet, fica a última
+  foto com "sem conexão"; sem uso do PC por 5 min, não baixa nada. Só o pet principal tem esse menu, e
+  **Desligar** fecha os cartões
 - **Ações automáticas:** liga/desliga cada coisa que ele faz sozinho: andar, escalar a borda,
   plataformas, bola, dançar com música, dormir sozinho, reagir ao Claude Code, reagir a música e
   **arremessar enquanto digito** (ligado de fábrica; desligado, a digitação não muda nada). Com o
@@ -329,8 +334,10 @@ Wakanda e da luta.
 |---|---|
 | `src/pet.c`, `src/pet.h` | Lógica pura, sem Win32: estados, física, escolha de superfície, telas, detectores de música e de digitação, arremesso, raio (inclusive o desenho dele em grade de letras) e a quebra de linha dos balões |
 | `src/cenas.c` | Lógica pura das cenas do Dr. Domm: luta com o Tór, raios do céu, Chegada em Wakanda, Cena do martelo e o Lutar agora (fases, caminhos da travessia e da investida, desenho dos raios e do feixe em grades de letras). `src/pet_interno.h` é o que ele divide com o `pet.c` |
-| `src/main.c` | Janela layered, render, timers, mouse, bandeja (Ligar/Desligar), hooks, leitura do pico de áudio e da digitação, janelas da cesta e do raio, balões |
+| `src/main.c` | Janela layered, render, timers, mouse, leitura do pico de áudio e da digitação, janelas da cesta e do raio, balões |
 | `src/cenas_tela.c` | Janelas das cenas do Dr. Domm (luta, raios do céu, feixe, atores da Wakanda e do martelo). É incluído pelo `main.c` (usa os `static` dele), não compila sozinho |
+| `src/claude_sinal.c`, `src/rede_tela.c`, `src/menu.c`, `src/camera_tela.c` | Pedaços do `main.c`, incluídos por ele do mesmo jeito: hook e sinal do Claude Code; pets em dupla, vizinhos e bombinha; bandeja e menu; widgets das câmeras |
+| `src/camera.c`, `src/camera_net.c` | Câmeras: a lógica pura (URL da foto, validade, geometria do widget) e o download numa thread (WinHTTP, JPEG pelo WIC) |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
 | `src/versao.c`, `src/atualizar.c` | Versão gravada no build e atualização automática (WinHTTP, SHA-256, troca do exe) |
 | `tools/gerar_bichos.mjs` | Gera `src/bichos.h` (commitado; o build não roda Node) com as regras comuns: as poses derivadas de cada bicho, fone, notebook, vôlei, ação de digitação, balão do clique e bordões |

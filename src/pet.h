@@ -714,4 +714,8 @@ int  pet_fugir(Pet *p);
 int  pet_cacando(const Pet *p);
 int  pet_sacando(const Pet *p); /* do pegar ao fim do salto: o main roda o pet a 30 fps */
 
+/* onde abrir um cartão bw x bh: à direita do corpo, ou à esquerda se não couber; sempre dentro da tela. A base fica na
+   altura do topo da cabeça (3/8 do corpo) */
+Ret  posicao_balao(Ret corpo, int bw, int bh, int folga, Ret tela);
+
 #endif

@@ -269,6 +269,7 @@ static void desligar(void) {
         ReleaseCapture();
     }
     mostrar_bola(0);
+    cam_fechar_todas();
     rede_desligar(); /* sai da dupla: desligado, os timers da rede e do jogo não rodam */
     g_ligado = 0;
     salvar_config();
@@ -443,6 +444,13 @@ static void abrir_menu(void) {
     if (!g_extra) AppendMenuW(m, MF_POPUP, (UINT_PTR)dupla, L"Pets em dupla");
     else DestroyMenu(dupla);
     if (!g_extra) {
+        HMENU cams = CreatePopupMenu();
+        for (int k = 0; k < N_CAMERAS; k++) {
+            WCHAR nome[48];
+            MultiByteToWideChar(CP_UTF8, 0, CAMERAS[k].nome, -1, nome, NQ(nome));
+            AppendMenuW(cams, MF_STRING | (g_cams[k].wnd ? MF_CHECKED : 0), IDM_CAM0 + k, nome);
+        }
+        AppendMenuW(m, MF_POPUP, (UINT_PTR)cams, L"C\x00e2meras");
         HMENU extras = CreatePopupMenu();
         for (int s = 1; s <= 2; s++) {
             HMENU sub = CreatePopupMenu();
@@ -562,7 +570,10 @@ fim:
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
     default:
         if (id >= IDM_BICHO0 && id < IDM_BICHO0 + N_BICHOS) trocar_bicho(id - IDM_BICHO0);
-        else if (id >= IDM_EXTRA0 && id < IDM_EXTRA0 + 64) extra_definir((id - IDM_EXTRA0) / 32 + 1, (id - IDM_EXTRA0) % 32);
+        else if (id >= IDM_CAM0 && id < IDM_CAM0 + N_CAMERAS) {
+            if (g_cams[id - IDM_CAM0].wnd) cam_fechar(id - IDM_CAM0);
+            else cam_abrir(id - IDM_CAM0);
+        } else if (id >= IDM_EXTRA0 && id < IDM_EXTRA0 + 64) extra_definir((id - IDM_EXTRA0) / 32 + 1, (id - IDM_EXTRA0) % 32);
         break;
     }
 }
