@@ -2,13 +2,14 @@
    camera_tela.c) e não compila sozinho. Só o pet principal avisa. A fila e os textos ficam no avisos.c. */
 
 #define AVISOS_TICK_MS 2000
-enum { AO_FIM, AO_PAUSA, AO_RECADOS, AO_CHUVA, AO_AR, N_AO };
+enum { AO_FIM, AO_PAUSA, AO_RECADOS, AO_CHUVA, AO_AR, AO_LEMBRETES, N_AO };
 static const struct { const WCHAR *chave, *rotulo; } AVISOS_OPC[N_AO] = {
     { L"fim", L"Sess\x00e3o do Claude terminou" },
     { L"pausa", L"Pausa a cada 1h30 de uso" },
     { L"recados", L"Recados de outros programas" },
     { L"chuva", L"Vai chover (pede chave do Google)" },
     { L"ar", L"O ar piorou (pede chave do Google)" },
+    { L"lembretes", L"Meus lembretes" },
 };
 static int g_ao[N_AO]; /* [avisos] no config.ini; tudo desligado de fábrica */
 
@@ -119,7 +120,11 @@ static void balao_fechar(void) {
     dib_soltar(&g_balao.dc, &g_balao.dib, g_balao.orig);
 }
 
-static void avisos_mostrou(const Aviso *a) { (void)a; }
+static void lembretes_mostrou(void);
+
+static void avisos_mostrou(const Aviso *a) {
+    if (a->tipo == AV_LEMBRETE) lembretes_mostrou();
+}
 
 /* o próximo aviso que pode aparecer; reunião começando tira do balão um menos importante, que volta pra fila */
 static void avisos_despachar(void) {
@@ -254,6 +259,8 @@ static void avisos_desligar(void) {
 }
 
 static void clima_configurar(void);
+static void lembretes_preparar(void);
+static void avaliar_lembretes(long long agora);
 
 static void avisos_alternar(int i) {
     g_ao[i] = !g_ao[i];
@@ -263,6 +270,7 @@ static void avisos_alternar(int i) {
         wsprintfW(dir, L"%s\\recados", g_dir_cfg);
         CreateDirectoryW(dir, NULL);
     }
+    if (i == AO_LEMBRETES && g_ao[i]) lembretes_preparar();
     avisos_configurar();
     if (i == AO_CHUVA || i == AO_AR) clima_configurar();
 }
@@ -273,5 +281,6 @@ static void tick_avisos(void) {
     avaliar_fins(agora);
     avaliar_pausa(rotina_agora());
     avaliar_recados(agora);
+    avaliar_lembretes(agora);
     avisos_despachar();
 }

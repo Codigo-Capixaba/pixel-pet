@@ -244,6 +244,14 @@ esquerdo abre o mesmo menu):
     ```powershell
     "Backup", "Terminou sem falhas" | Set-Content -Encoding utf8 "$env:LOCALAPPDATA\pixel-pet\recados\backup.txt"
     ```
+  - **Meus lembretes:** você escreve no `%LOCALAPPDATA%\pixel-pet\lembretes.md` (**Avisos > Editar meus lembretes...**),
+    um por linha, e o balão fica até o clique. Só com a data, avisa de manhã; sem data, nunca; `[x]` é feito. O pet
+    só lê o arquivo, e um lembrete que venceu com ele fechado aparece quando abrir:
+
+    ```markdown
+    - [ ] 2026-12-31 10:00 — ligar pro dentista
+    - [ ] 2026-12-31 — renovar o seguro
+    ```
   - **Vai chover** e **O ar piorou:** tempo e qualidade do ar de Vitória, do Google, com a mesma chave do trânsito da
     ponte (ou outra em `[clima] chave_arquivo=`). Um aviso por chuva e um quando o ar piora de cor; nada de noite. A
     chave também libera **Câmeras > Tempo e ar no rodapé**. Só as coordenadas fixas da cidade saem daqui, com teto de

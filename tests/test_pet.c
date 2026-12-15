@@ -13,6 +13,7 @@
 #include "../src/camera.h"
 #include "../src/ponte.h"
 #include "../src/avisos.h"
+#include "../src/lembretes_md.h"
 #include "../src/clima.h"
 #include "sim_main.h"
 
@@ -8490,6 +8491,84 @@ static void test_clima_sim(void) {
     CHECK(sim_clima_pedidos() == 0);
 }
 
+static void test_lmd_ler(void) {
+    static LembreteMd l[16];
+    const char *t = "# Lembretes\n\nNota \xc3\xa0 m\xc3\xa3o\n- [ ] 2026-12-08 10:00 \xe2\x80\x94 cobrar o frete da GA\n"
+                    "- [x] 2026-12-01 \xe2\x80\x94 pagar boleto\n  * [ ] ligar pro Jo\xc3\xa3o\n"
+                    "- [ ] 2026-12-09 \xe2\x80\x93 revisar contrato\n- [] n\xc3\xa3o \xc3\xa9 caixa\n- [ ]colado\n"
+                    "- [ ] 2026-02-30 data inv\xc3\xa1lida\n- [ ] 2026-12-10 07:30: com dois pontos\n";
+    CHECK(lmd_ler(t, l, 16) == 6);
+    CHECK(!l[0].feito && l[0].dia == dias_civis(2026, 12, 8) && l[0].hora == 600 &&
+          !strcmp(l[0].texto, "cobrar o frete da GA"));
+    CHECK(l[1].feito && l[1].dia == dias_civis(2026, 12, 1) && l[1].hora == -1 && !strcmp(l[1].texto, "pagar boleto"));
+    CHECK(!l[2].feito && l[2].dia == -1 && !strcmp(l[2].texto, "ligar pro Jo\xc3\xa3o"));
+    CHECK(l[3].dia == dias_civis(2026, 12, 9) && l[3].hora == -1 && !strcmp(l[3].texto, "revisar contrato"));
+    CHECK(l[4].dia == -1 && !strcmp(l[4].texto, "2026-02-30 data inv\xc3\xa1lida"));
+    CHECK(l[5].hora == 450 && !strcmp(l[5].texto, "com dois pontos"));
+    CHECK(lmd_ler(t, l, 2) == 2);
+    /* BOM, CRLF, hora com um dígito, [X] */
+    const char *c = "\xef\xbb\xbf- [ ] 2026-12-08 9:05 \xe2\x80\x94 a\r\n- [X] b\r\n";
+    CHECK(lmd_ler(c, l, 16) == 2 && l[0].hora == 545 && !strcmp(l[0].texto, "a") && l[1].feito &&
+          !strcmp(l[1].texto, "b"));
+    CHECK(lmd_ler("", l, 16) == 0 && lmd_ler("texto solto\n- item sem caixa\n", l, 16) == 0);
+}
+
+static void test_lmd_devidos(void) {
+    static LembreteMd l[16];
+    const char *t = "- [ ] 2026-12-08 10:00 \xe2\x80\x94 a\n- [ ] 2026-12-08 \xe2\x80\x94 b\n"
+                    "- [ ] 2026-12-07 15:00 \xe2\x80\x94 c\n- [ ] sem data\n- [x] 2026-12-01 09:00 \xe2\x80\x94 feito\n"
+                    "- [ ] 2026-12-09 08:00 \xe2\x80\x94 amanh\xc3\xa3\n";
+    int n = lmd_ler(t, l, 16), idx[8];
+    long long hoje = dias_civis(2026, 12, 8);
+    CHECK(n == 6);
+    CHECK(lmd_devidos(l, n, hoje, 300, NULL, 0, idx, 8) == 1 && idx[0] == 2); /* 05:00: só o atrasado com hora */
+    CHECK(lmd_devidos(l, n, hoje, 599, NULL, 0, idx, 8) == 2 && idx[0] == 2 && idx[1] == 1);
+    CHECK(lmd_devidos(l, n, hoje, 600, NULL, 0, idx, 8) == 3 && idx[0] == 2 && idx[1] == 1 && idx[2] == 0);
+    CHECK(lmd_devidos(l, n, hoje, 600, NULL, 0, idx, 1) == 3 && idx[0] == 2);
+    /* aviso uma vez só: o que já apareceu sai */
+    unsigned av[3] = { lmd_chave(&l[2]), lmd_chave(&l[1]), 0 };
+    CHECK(lmd_devidos(l, n, hoje, 600, av, 2, idx, 8) == 1 && idx[0] == 0);
+    av[2] = lmd_chave(&l[0]);
+    CHECK(lmd_devidos(l, n, hoje, 1439, av, 3, idx, 8) == 0);
+    CHECK(lmd_devidos(l, n, hoje + 1, 480, av, 3, idx, 8) == 1 && idx[0] == 5);
+    /* a chave muda com o texto, a data ou a hora */
+    LembreteMd x = l[0];
+    CHECK(lmd_chave(&x) == lmd_chave(&l[0]));
+    x.hora = 601;
+    CHECK(lmd_chave(&x) != lmd_chave(&l[0]));
+    x = l[0];
+    strcpy(x.texto, "a!");
+    CHECK(lmd_chave(&x) != lmd_chave(&l[0]));
+    char b[512];
+    int i3[3] = { 2, 1, 0 };
+    texto_lmd_aviso(l, i3, 3, hoje, b, sizeof b);
+    CHECK(!strcmp(b, "Lembrete de 07/12 \xc3\xa0s 15:00: c\nLembrete de hoje: b\nLembrete das 10:00: a"));
+    int i4[4] = { 2, 1, 0, 5 };
+    texto_lmd_aviso(l, i4, 4, hoje, b, sizeof b);
+    CHECK(!strcmp(b, "Lembrete de 07/12 \xc3\xa0s 15:00: c\nLembrete de hoje: b\n+2 lembretes"));
+    int i1[1] = { 1 };
+    texto_lmd_aviso(l, i1, 1, hoje + 1, b, sizeof b);
+    CHECK(!strcmp(b, "Lembrete de 08/12: b"));
+}
+
+static void test_lembretes_sim(void) {
+    sim_montar(4242, 900, 0, 0);
+    sim_rodar(2000);
+    sim_mexeu();
+    sim_menu(sim_id_aviso(5)); /* cria o arquivo; o exemplo dele não vale como lembrete */
+    sim_rodar(2500);
+    CHECK(sim_balao() == 0);
+    sim_lembretes("- [ ] 2020-01-02 10:00 \xe2\x80\x94 antigo\n- [x] 2020-01-02 feito\n");
+    for (int i = 0; i < 100 && !sim_balao(); i++) { sim_mexeu(); sim_rodar(500); } /* voando, espera */
+    CHECK(sim_balao() == 1 && sim_balao_tipo() == AV_LEMBRETE);
+    sim_balao_clique();
+    sim_lembretes(NULL); /* relê: já avisado, não volta */
+    sim_rodar(2500);
+    CHECK(sim_balao() == 0);
+    sim_menu(sim_id_aviso(5));
+    CHECK(sim_violacoes() == 0);
+}
+
 int main(void) {
     test_superficie();
     test_queda();
@@ -8728,11 +8807,14 @@ int main(void) {
     test_clima_cota();
     test_clima_agenda();
     test_clima_sim();
+    test_lmd_ler();
+    test_lmd_devidos();
     test_rotina_horario();
     test_rotina_estados();
     test_rotina_dormir_do_menu();
     test_rotina_espera();
     test_casa_sim();
+    test_lembretes_sim();
     printf("%d/%d checks ok\n", total - falhas, total);
     return falhas ? 1 : 0;
 }

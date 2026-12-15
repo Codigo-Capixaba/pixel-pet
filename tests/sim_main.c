@@ -692,9 +692,9 @@ static WCHAR g_dir_teste[MAX_PATH];
 
 /* a pasta é de cada execução (duas rodando juntas não apagam o log uma da outra) e sai no fim */
 static void apagar_dir_teste(void) {
-    static const WCHAR *const ARQS[] = { L"config.ini", L"luta-trava.log" };
+    static const WCHAR *const ARQS[] = { L"config.ini", L"luta-trava.log", L"lembretes.md", L"lembretes.ini" };
     WCHAR cam[MAX_PATH];
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < NQ(ARQS); i++) {
         swprintf(cam, MAX_PATH, L"%ls\\%ls", g_dir_teste, ARQS[i]);
         DeleteFileW(cam);
     }
@@ -1457,6 +1457,15 @@ int sim_balao_junto(void) {
     return i >= 0 && S.j[i].x == r.l && S.j[i].y == r.t;
 }
 void sim_balao_clique(void) { balao_proc(g_balao.wnd, WM_LBUTTONUP, 0, 0); }
+void sim_lembretes(const char *txt) {
+    WCHAR arq[MAX_PATH];
+    arq_dados(arq, L"lembretes.md");
+    if (txt) {
+        DeleteFileW(arq);
+        arq_criar(arq, txt);
+    }
+    g_lemb.minuto = -1;
+}
 int sim_clima_pedidos(void) {
     int p = g_clima_pedidos;
     g_clima_pedidos = 0;

@@ -26,6 +26,7 @@ _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H &
 #include "camera_net.h"
 #include "ponte_net.h"
 #include "avisos.h"
+#include "lembretes_md.h"
 #include "clima_net.h"
 
 #ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
@@ -42,7 +43,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_MARTELO = 126, /* Cena do martelo: idem */
        IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA,
        IDM_CAM0 = 300, /* + índice em CAMERAS */
-       IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330,
+       IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345,
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
@@ -1289,6 +1290,7 @@ static void tick_lento(void) {
 #include "casa_tela.c" /* janela de casa */
 #include "ponte_tela.c" /* widget da Terceira Ponte */
 #include "avisos_tela.c" /* balão de avisos */
+#include "lembretes_tela.c" /* lembretes do usuário */
 #include "clima_tela.c" /* tempo e ar */
 
 #include "menu.c" /* bandeja e menu */

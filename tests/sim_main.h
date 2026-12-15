@@ -147,6 +147,7 @@ int  sim_id_aviso(int i);
 void sim_aviso(int tipo, const char *txt);
 int  sim_balao(void), sim_balao_tipo(void), sim_balao_junto(void); /* aberto; AV_*; colado no pet */
 void sim_balao_clique(void);
+void sim_lembretes(const char *txt); /* grava o lembretes.md (NULL = deixa como está) e relê já */
 void sim_mexeu(void);         /* alguém usou o PC agora */
 
 #endif
