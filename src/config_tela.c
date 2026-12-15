@@ -38,6 +38,8 @@ static int cfg_ligado(int id) {
     case IDM_DORMIR_SOZINHO: return g_dormir_sozinho;
     case IDM_ROTINA: return g_usar_rotina;
     case IDM_JANELA: return g_usar_janela;
+    case IDM_AG_LIGAR: return g_ag.ligado;
+    case IDM_AG_EMAIL: return agente_quer_email();
     }
     return 0;
 }
@@ -91,6 +93,9 @@ static void cfg_montar(void) {
         for (int i = 0; i < N_AO; i++) { ia[i] = IDM_AVISO0 + i; av[i] = AVISOS_OPC[i].rotulo; }
         cfg_secao(L"Avisos");
         cfg_grade(CF_LIGA, ia, av, N_AO, 1);
+        cfg_secao(L"Agente de IA");
+        cfg_grade(CF_LIGA, (const int[]){ IDM_AG_LIGAR, IDM_AG_EMAIL },
+                  (const WCHAR *const[]){ L"Dois cliques pergunta ao Claude", L"Resumir e-mails novos com o Claude" }, 2, 1);
     }
     g_cfg.h = g_cfg.y + cfg_px(12);
 }

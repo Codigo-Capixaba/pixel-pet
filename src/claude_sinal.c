@@ -81,7 +81,7 @@ static int ler_sessao_claude(const WCHAR *arq, SessaoClaude *out) {
     CloseHandle(f);
     if (!ok) return 0;
     txt[lidos] = 0;
-    return sessao_claude_ler(txt, out);
+    return !ag_sessao_do_pet(txt, g_dir_agente8) && sessao_claude_ler(txt, out);
 }
 
 /* estado que o próprio Claude Code grava: 1 ocupado, 0 ocioso, -1 sem registro de processo vivo (aí vale o hook) */

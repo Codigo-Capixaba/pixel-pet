@@ -31,6 +31,8 @@ _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H &
 #include "versiculos.h"
 #include "biblia.h"
 #include "outlook_net.h"
+#include "agente.h"
+#include "cli_proc.h"
 #include "clima_net.h"
 
 #ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
@@ -49,7 +51,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA, IDM_SENTAR, IDM_ESCALAR_AGORA, IDM_TAM_MINI,
        IDM_CAM0 = 300, /* + índice em CAMERAS */
        IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345, IDM_VERSICULOS_EDITAR, IDM_VERSICULO_AGORA,
-       IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS, IDM_CONFIG,
+       IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS, IDM_CONFIG, IDM_AG_PERGUNTAR, IDM_AG_LIGAR, IDM_AG_EMAIL,
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
@@ -59,6 +61,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
 #define WM_PONTE_ROTA   (WM_APP + 5) /* lParam = PonteRotas * */
 #define WM_CLIMA        (WM_APP + 6) /* wParam = trabalhos; lParam = ClimaRes * */
 #define WM_OUTLOOK      (WM_APP + 7) /* lParam = OutlookRes * */
+#define WM_CLI          (WM_APP + 8) /* wParam = canal; lParam = CliRes * */
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
 #define OCIOSO_MS       (5 * 60 * 1000)
@@ -190,7 +193,8 @@ static HGDIOBJ g_plat_orig;
 static unsigned *g_plat_px;
 static UINT g_msg_taskbar;
 static NOTIFYICONDATAW g_nid;
-static WCHAR g_dir_cfg[MAX_PATH], g_ini[MAX_PATH], g_dir_ativo[MAX_PATH], g_dir_sessoes[MAX_PATH];
+static WCHAR g_dir_cfg[MAX_PATH], g_ini[MAX_PATH], g_dir_ativo[MAX_PATH], g_dir_sessoes[MAX_PATH], g_dir_agente[MAX_PATH];
+static char g_dir_agente8[MAX_PATH * 3];
 #define N_AMOSTRAS 8
 static struct {
     int ativo, arrastando, n, na_bola; /* na_bola: o arrasto é da bola, não do pet */
@@ -263,6 +267,8 @@ static void montar_caminhos(void) {
     if (g_extra) wsprintfW(g_ini, L"%s\\config-%d.ini", g_dir_cfg, g_extra);
     else wsprintfW(g_ini, L"%s\\config.ini", g_dir_cfg);
     wsprintfW(g_dir_ativo, L"%s\\ativo", g_dir_cfg);
+    wsprintfW(g_dir_agente, L"%s\\agente", g_dir_cfg);
+    WideCharToMultiByte(CP_UTF8, 0, g_dir_agente, -1, g_dir_agente8, sizeof g_dir_agente8, NULL, NULL);
     CreateDirectoryW(g_dir_cfg, NULL);
     CreateDirectoryW(g_dir_ativo, NULL);
 
@@ -1357,12 +1363,24 @@ static void tick_lento(void) {
 #include "lembretes_tela.c" /* lembretes do usuário */
 #include "versiculos_tela.c" /* versículos do dia */
 #include "outlook_tela.c" /* reuniões e e-mails do Outlook */
+#include "agente_tela.c" /* perguntas ao Claude Code e resumo de e-mail */
 #include "clima_tela.c" /* tempo e ar */
 
 #include "menu.c" /* bandeja e menu */
 #include "config_tela.c" /* janela de configurações */
 
 /* ---------- janela ---------- */
+
+/* só com o agente ligado: sem ele, dois cliques são dois cliques */
+static int duplo_clique(void) {
+    static DWORD ant;
+    static int teve;
+    DWORD agora = GetTickCount();
+    int duplo = g_ag.ligado && teve && agora - ant <= GetDoubleClickTime();
+    ant = agora;
+    teve = !duplo;
+    return duplo;
+}
 
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
@@ -1391,6 +1409,12 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_PONTE_FOTO:
         ponte_foto_chegou(w, (CamFoto *)l);
+        return 0;
+    case WM_CLI:
+        agente_chegou((int)w, (CliRes *)l);
+        return 0;
+    case WM_HOTKEY:
+        if (w == AG_ATALHO) agente_abrir();
         return 0;
     case WM_OUTLOOK:
         outlook_chegou((OutlookRes *)l);
@@ -1520,7 +1544,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 render_bola();
             } else {
                 if (arrastou) pet_soltar_arrasto(&g_pet, &g_telas, vx, vy, rnd); /* o Domm paira; os outros caem */
-                else if (m == WM_LBUTTONUP) { g_dormiu_manual = 0;
+                else if (m == WM_LBUTTONUP && duplo_clique()) agente_abrir();
+                else if (m == WM_LBUTTONUP) {
+                    g_dormiu_manual = 0;
                     pet_clique(&g_pet, rnd);
                     g_troca = 0;
                     if (hd_tem(HD_SOCO) && (rnd() & 1)) trocar_aceno(HD_SOCO, 14);
@@ -1732,6 +1758,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     ler_config();
     ponte_net_config(g_ini);
     avisos_ler_config();
+    agente_ler_config();
     clima_net_config(g_ini);
     clima_ler_config();
     atualizar_telas();
@@ -1771,6 +1798,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     wc.lpszClassName = L"pixel-pet-aviso";
     wc.lpfnWndProc = balao_proc;
     RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-pergunta";
+    wc.lpfnWndProc = ag_proc;
+    RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet-config";
     wc.lpfnWndProc = cfg_proc;
     RegisterClassW(&wc);
@@ -1799,7 +1829,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     seguir_tema_do_windows();
     if (!g_extra) adicionar_bandeja();
     if (g_ligado) acordar_tudo();
-    else avisos_configurar(); /* desligado, os avisos ainda se guardam */
+    agente_configurar(); /* e o timer dos avisos: desligado, eles ainda se guardam */
     if (!g_extra) atualizacao_iniciar();
 
     /* hooks do pet e registro de sessões do Claude Code: qualquer mudança reavalia o sinal */

@@ -10,6 +10,7 @@
 typedef enum {
     AV_REUNIAO_0,  /* "Começou: X" */
     AV_REUNIAO_3,  /* "Em 3 min: X" */
+    AV_RESPOSTA,   /* do agente de IA; ref != 0: o clique abre a resposta inteira */
     AV_LEMBRETE,
     AV_EMAIL,
     AV_RECADO,     /* arquivo deixado em recados\ por outro programa */

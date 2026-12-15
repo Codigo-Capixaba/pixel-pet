@@ -6,8 +6,8 @@
 int aviso_pode(TipoAviso t, const CtxAviso *c) {
     if (c->ocupado || c->tela_cheia) return 0;
     switch (t) {
-    case AV_REUNIAO_0: case AV_REUNIAO_3: case AV_REUNIAO_60: case AV_LEMBRETE:
-        return 1; /* têm hora: aparecem mesmo com o usuário parado */
+    case AV_REUNIAO_0: case AV_REUNIAO_3: case AV_REUNIAO_60: case AV_LEMBRETE: case AV_RESPOSTA:
+        return 1; /* têm hora ou foram pedidos: aparecem mesmo com o usuário parado */
     case AV_EMAIL: case AV_RECADO: case AV_FIM:
         return c->presente;
     default:
@@ -16,7 +16,7 @@ int aviso_pode(TipoAviso t, const CtxAviso *c) {
 }
 
 int aviso_preempta(TipoAviso novo, TipoAviso exibido) {
-    return novo <= AV_REUNIAO_3 && novo < exibido;
+    return novo <= AV_RESPOSTA && novo < exibido;
 }
 
 static void juntar_nome(Aviso *d, const char *nome) {

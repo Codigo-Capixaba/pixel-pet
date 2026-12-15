@@ -1,5 +1,5 @@
 /* Avisos de reunião e de e-mail do Outlook. Incluído pelo main.c depois do avisos_tela.c: usa os static de lá e não
-   compila sozinho. Tudo fica só na memória. */
+   compila sozinho. Tudo fica só na memória, fora o texto que vai pro resumo (agente_tela.c), se ele foi ligado. */
 
 #define OUTLOOK_AGENDA_MS 120000
 #define OUTLOOK_EMAILS_MS 60000
@@ -11,6 +11,9 @@ static struct {
     Reuniao r[OUTLOOK_REUNIOES];
 } g_out;
 
+static int agente_quer_email(void);
+static int agente_resumir(const EmailNovo *e);
+
 static int outlook_em_reuniao(void) { return g_ao[AO_REUNIOES] && reuniao_agora(g_out.r, g_out.n, relogio()); }
 
 static void outlook_agendar(void) {
@@ -20,11 +23,12 @@ static void outlook_agendar(void) {
     if (g_ao[AO_EMAILS] && (o || !g_out.t_emails || t - g_out.t_emails >= OUTLOOK_EMAILS_MS))
         o |= OUTLOOK_EMAILS; /* junto com a agenda: pedido sem ele zera o ponto de onde os e-mails continuam */
     if (!o) return;
+    int corpo = o & OUTLOOK_EMAILS && agente_quer_email() ? OUTLOOK_CORPO : 0;
     WCHAR w[OUTLOOK_IGNORAR / 2];
     char ign[OUTLOOK_IGNORAR];
     GetPrivateProfileStringW(L"avisos", L"ignorar_remetentes", L"", w, NQ(w), g_ini);
     if (!WideCharToMultiByte(CP_UTF8, 0, w, -1, ign, sizeof ign, NULL, NULL)) ign[0] = 0;
-    if (!outlook_net_pedir(g_wnd, WM_OUTLOOK, o, ign)) return; /* o anterior ainda roda */
+    if (!outlook_net_pedir(g_wnd, WM_OUTLOOK, o | corpo, ign)) return; /* o anterior ainda roda */
     if (o & OUTLOOK_EMAILS) g_out.t_emails = t;
     if (o & OUTLOOK_AGENDA) g_out.t_agenda = t;
 }
@@ -41,7 +45,7 @@ static void outlook_chegou(OutlookRes *r) {
         g_out.n = r->nr;
         g_out.lida = relogio();
     }
-    if (r->ne && g_ao[AO_EMAILS]) {
+    if (r->ne && g_ao[AO_EMAILS] && !(r->ne == 1 && agente_resumir(&r->e[0]))) {
         Aviso a = { .tipo = AV_EMAIL, .expira = relogio() + 4 * 3600 };
         char nomes[AVISO_NOMES][AVISO_NOME];
         if (r->ne == 1) texto_email(r->e[0].de, r->e[0].assunto[0] ? r->e[0].assunto : "(sem assunto)", a.texto, AVISO_TXT);
@@ -51,6 +55,7 @@ static void outlook_chegou(OutlookRes *r) {
         }
         fila_por(&g_fila, &a);
     }
+    SecureZeroMemory(r, sizeof *r);
     free(r);
 }
 

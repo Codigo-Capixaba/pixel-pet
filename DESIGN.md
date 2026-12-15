@@ -117,6 +117,12 @@ leve possível em RAM e CPU**.
   ignoradas (`passo`, `toques`, `trecho`, `balao*`...). O relógio é o do quadro (fps da skin), não o do passo. Cada PNG
   é lido na primeira vez que aparece, recortado e guardado na escala; passou de 48 MB, o cache recomeça. Nome de
   pasta e de arquivo só aceita letra, número, `_`, `-` e `.`, então o manifesto não sai da pasta da skin.
+- **Agente de IA** (`agente.c`, `cli_proc.c`, `agente_tela.c`): `claude -p` com `--safe-mode --restricted`, `dontAsk` e
+  `--tools ""`, com o texto pelo stdin. O `--setting-sources` sozinho não bastava: a sessão ainda lia o `CLAUDE.md`
+  global da pessoa. Só com `pastas=` entram Read, Grep e Glob, presos a elas. O e-mail é texto de estranho: vai entre
+  marcadores que ele não consegue fechar, numa sessão sem ferramenta e sem histórico, e o que volta é só uma frase. O
+  processo nasce suspenso, entra num Job e só então roda, pra morrer junto com o pet. A sessão dele é reconhecida pela
+  pasta, e por isso não põe o pet no notebook.
 - **Dr. Domm:** vilão caricato (paródia genérica de vilão de quadrinho, sem nome, logo ou arte de
   terceiros): máscara de metal com rebites e grade na boca, olhos nas fendas, capuz e capa verdes,
   manoplas de metal e cinto. Letras próprias na paleta (`M H h b B E e Q q`, fora das globais).
@@ -352,7 +358,7 @@ leve possível em RAM e CPU**.
 - Avisos: cada fonte (`lembretes_tela.c`, `versiculos_tela.c`, `outlook_tela.c`, `clima_tela.c`) só põe na fila;
   quem decide a hora e desenha é o `avisos_tela.c`. A ordem do enum em `avisos.h` é a prioridade. O que já foi
   avisado só é marcado quando o balão aparece, e tudo vem desligado de fábrica. Os arquivos do usuário
-  (`lembretes.md`, `versiculos.txt`) são só lidos; do Outlook nada vai pra disco. Sem versículo do usuário, sai um do
+  (`lembretes.md`, `versiculos.txt`) são só lidos, fora a linha que o agente de IA acrescenta a pedido; do Outlook nada vai pra disco. Sem versículo do usuário, sai um do
   `biblia.bin` (LZMS do `cabinet.dll`), descomprimido só na hora de sortear; no disco ficam só a semente e a posição.
 - Sprites desenhados em código (matriz de pixels por quadro, paleta pequena), escalados ×3–4 em
   bitmap 32-bit com alpha e exibidos via `UpdateLayeredWindow` (per-pixel alpha → clique passa

@@ -1453,6 +1453,16 @@ void sim_aviso(int tipo, const char *txt) {
     lstrcpynA(a.texto, txt, AVISO_TXT);
     fila_por(&g_fila, &a);
 }
+int sim_resumo_email(void) {
+    g_ag.email = 1;
+    g_ao[AO_EMAILS] = 1;
+    if (!agente_quer_email()) return -1;
+    avisos_alternar(AO_EMAILS);
+    avisos_alternar(AO_EMAILS);
+    int r = g_ao[AO_EMAILS] ? agente_quer_email() : -2;
+    avisos_alternar(AO_EMAILS);
+    return r;
+}
 int sim_avisos_guardados(void) { return g_fila.n; }
 const WCHAR *sim_dica(void) { return g_nid.szTip; }
 int sim_balao(void) {

@@ -324,7 +324,7 @@ static void acordar_tudo(void) {
     if (g_casa.estado == CASA_NADA) casa_agendar();
     if (g_usar_bola && !g_wbola) mostrar_bola(1);
     rotina_configurar();
-    avisos_configurar();
+    agente_configurar();
     clima_configurar();
     agendar_lento();
     ligar_rapido();
@@ -353,6 +353,7 @@ static void desligar(void) {
     KillTimer(g_wnd, ID_CASA);
     KillTimer(g_wnd, ID_ROTINA);
     balao_guardar();
+    UnregisterHotKey(g_wnd, AG_ATALHO);
     KillTimer(g_wnd, ID_CLIMA);
     g_rapido = 0;
     g_cacos = (Cacos){ 0 };
@@ -550,6 +551,7 @@ static void abrir_menu(void) {
         AppendMenuW(av, MF_STRING, IDM_VERSICULOS_EDITAR, L"Usar os meus vers\x00ed" L"culos...");
         AppendMenuW(av, MF_STRING | MF_GRAYED, 0, L"Vers\x00ed" L"culos: B\x00ed" L"blia Livre, CC BY 3.0 BR"); /* crédito que a licença pede */
         AppendMenuW(m, MF_POPUP, (UINT_PTR)av, L"Avisos");
+        agente_menu(m);
         HMENU extras = CreatePopupMenu();
         for (int s = 1; s <= MAX_EXTRA; s++) {
             HMENU sub = CreatePopupMenu();
@@ -707,6 +709,9 @@ static void executar_comando(int id, POINT pt) {
     case IDM_SOLO: if (g_solo) { jogo_parar(); render(); } else solo_iniciar(); break;
     case IDM_REDE_SAIR: rede_desligar(); break;
     case IDM_CONFIG: config_abrir(); break;
+    case IDM_AG_PERGUNTAR: agente_abrir(); break;
+    case IDM_AG_LIGAR: agente_alternar(); break;
+    case IDM_AG_EMAIL: agente_alternar_email(); break;
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
     default:
         if (id >= IDM_SKIN0 && id < IDM_SKIN0 + MAX_SKINS) trocar_skin(g_skins[id - IDM_SKIN0]);

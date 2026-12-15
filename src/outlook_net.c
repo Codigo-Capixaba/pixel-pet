@@ -10,6 +10,7 @@
 #include <objbase.h>
 #include <oleauto.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define PARADO_S  1800 /* sem conferir há mais que isso: os e-mails acumulados não viram aviso */
 #define ITENS_MAX 100
@@ -71,6 +72,7 @@ static void texto(IDispatch *d, const WCHAR *nome, char *out, int max) {
             for (char *p = b; *p; p++)
                 if ((unsigned char)*p < 0x20) *p = ' ';
             truncar_cp(b, max, out, max);
+            SecureZeroMemory(b, (size_t)n);
         }
         free(b);
     }
@@ -155,7 +157,14 @@ static int ja_visto(OutlookEstado *e, unsigned id) {
     return 0;
 }
 
-static void ler_emails(IDispatch *app, const char *ignorar, long long agora, OutlookEstado *e, OutlookRes *r) {
+/* particular, pessoal, confidencial ou com restrição de uso: o texto não sai daqui; na dúvida, também não */
+static int reservado(IDispatch *it) {
+    char classe[64];
+    texto(it, L"MessageClass", classe, sizeof classe); /* cifrado ou assinado é IPM.Note.SMIME... */
+    return strcmp(classe, "IPM.Note") || numero(it, L"Sensitivity", -1) != 0 || numero(it, L"Permission", -1) != 0;
+}
+
+static void ler_emails(IDispatch *app, int com_corpo, const char *ignorar, long long agora, OutlookEstado *e, OutlookRes *r) {
     if (!e->visto || agora - e->visto > PARADO_S || agora < e->visto) *e = (OutlookEstado){ .visto = agora, .inicio = agora };
     WCHAR a[140], f[200];
     data_filtro(e->visto - 60, a);
@@ -169,12 +178,13 @@ static void ler_emails(IDispatch *app, const char *ignorar, long long agora, Out
         for (int n = 0; it && n < ITENS_MAX; n++) {
             if (numero(it, L"Class", 0) == 43 && data(it, L"ReceivedTime") >= e->inicio && /* olMail */
                 !ja_visto(e, id_item(it)) && numero(it, L"UnRead", 0)) {
-                EmailNovo x;
+                EmailNovo x = { 0 };
                 char ender[256] = "";
                 texto(it, L"SenderName", x.de, sizeof x.de);
                 texto(it, L"Subject", x.assunto, sizeof x.assunto);
                 if (ignorar[0]) texto(it, L"SenderEmailAddress", ender, sizeof ender);
                 if (!remetente_ignorado(x.de, ender, ignorar)) {
+                    if (com_corpo && !r->ne && !reservado(it)) texto(it, L"Body", x.corpo, sizeof x.corpo); /* só o primeiro vira resumo */
                     if (r->ne < AVISO_NOMES) r->e[r->ne] = x;
                     r->ne++;
                 }
@@ -191,7 +201,7 @@ static void ler_emails(IDispatch *app, const char *ignorar, long long agora, Out
 
 void outlook_ler(IDispatch *app, int o_que, const char *ignorar, long long agora, OutlookEstado *e, OutlookRes *r) {
     if (o_que & OUTLOOK_AGENDA) ler_agenda(app, agora, r);
-    if (o_que & OUTLOOK_EMAILS) ler_emails(app, ignorar, agora, e, r);
+    if (o_que & OUTLOOK_EMAILS) ler_emails(app, o_que & OUTLOOK_CORPO, ignorar, agora, e, r);
     else e->visto = 0; /* desligado: religar começa de agora */
 }
 

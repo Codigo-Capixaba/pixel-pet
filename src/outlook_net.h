@@ -1,5 +1,5 @@
 /* Leitura do Outlook clássico por COM, numa thread própria. Só leitura: nunca abre o Outlook, nem envia, move, marca
-   ou apaga. Do e-mail só saem o remetente e o assunto, e nada é gravado em disco nem mandado pra fora. */
+   ou apaga. Do e-mail saem o remetente e o assunto e, só com o resumo ligado, o começo do texto; nada é gravado em disco. */
 #ifndef OUTLOOK_NET_H
 #define OUTLOOK_NET_H
 
@@ -7,12 +7,13 @@
 #include <oaidl.h>
 #include "outlook.h"
 
-enum { OUTLOOK_AGENDA = 1, OUTLOOK_EMAILS = 2 };
+enum { OUTLOOK_AGENDA = 1, OUTLOOK_EMAILS = 2, OUTLOOK_CORPO = 4 }; /* CORPO: só com o resumo de e-mail ligado */
 #define OUTLOOK_REUNIOES 64
 #define OUTLOOK_IGNORAR  512 /* bytes da lista de remetentes ignorados */
 #define OUTLOOK_VISTOS   256
+#define OUTLOOK_CORPO_MAX 4096 /* bytes do começo do texto */
 
-typedef struct { char de[AVISO_NOME], assunto[256]; } EmailNovo;
+typedef struct { char de[AVISO_NOME], assunto[256], corpo[OUTLOOK_CORPO_MAX]; } EmailNovo; /* corpo: vazio sem OUTLOOK_CORPO ou se for reservado */
 typedef struct {
     int agenda_ok, nr; /* agenda_ok = 0: não deu pra ler, vale a anterior */
     Reuniao r[OUTLOOK_REUNIOES];

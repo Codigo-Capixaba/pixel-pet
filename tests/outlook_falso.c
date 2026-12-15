@@ -11,22 +11,24 @@
 typedef struct {
     int classe, lido, dia_todo, status, resposta;
     long long ini, fim;
-    const WCHAR *id, *de, *ender, *assunto;
+    const WCHAR *id, *de, *ender, *assunto, *corpo, *tipo;
+    int sensivel, restrito;
 } Item;
 
 enum { APP, SESSAO, PASTA, ITENS, ITEM };
 typedef struct { const IDispatchVtbl *lpVtbl; int tipo, i; } Obj;
 
 static Item g_cal[4], g_cx[6];
-static int g_ncal, g_ncx, g_pasta, g_vivos, g_repeticoes, g_proibido;
+static int g_ncal, g_ncx, g_pasta, g_vivos, g_repeticoes, g_proibido, g_corpos;
 static WCHAR g_filtro[400];
 
 enum { GETNS, GETFOLDER, ITEMS, SORT, RECUR, RESTRICT, FIRST, NEXT, STATUS, ALLDAY, RESP, START, END, SUBJ, CLASSE, RECV, ID,
-       UNREAD, DE, ENDER, N_NOMES };
+       UNREAD, DE, ENDER, CORPO, SENSIVEL, RESTRITO, TIPO, N_NOMES };
 static const WCHAR *const NOMES[N_NOMES] = {
     L"GetNamespace", L"GetDefaultFolder", L"Items", L"Sort", L"IncludeRecurrences", L"Restrict", L"GetFirst", L"GetNext",
     L"MeetingStatus", L"AllDayEvent", L"ResponseStatus", L"Start", L"End", L"Subject", L"Class", L"ReceivedTime",
-    L"EntryID", L"UnRead", L"SenderName", L"SenderEmailAddress" };
+    L"EntryID", L"UnRead", L"SenderName", L"SenderEmailAddress",
+    L"Body", L"Sensitivity", L"Permission", L"MessageClass" };
 
 static HRESULT novo(int tipo, int i, VARIANT *r);
 static HRESULT WINAPI f_qi(IDispatch *d, REFIID id, void **p) { (void)id; *p = d; return S_OK; }
@@ -43,7 +45,7 @@ static HRESULT WINAPI f_ids(IDispatch *d, REFIID id, LPOLESTR *n, UINT k, LCID l
     (void)d; (void)id; (void)k; (void)l;
     for (int i = 0; i < N_NOMES; i++)
         if (!lstrcmpW(*n, NOMES[i])) { *out = i; return S_OK; }
-    g_proibido++; /* a lista só tem leitura: nada de Send, Delete, Move, Body... */
+    g_proibido++; /* a lista só tem leitura: nada de Send, Delete, Move... */
     return DISP_E_UNKNOWNNAME;
 }
 
@@ -89,6 +91,10 @@ static HRESULT WINAPI f_inv(IDispatch *d, DISPID id, REFIID x, LCID l, WORD tipo
     case UNREAD: return logico(r, !it->lido);
     case DE: return txt(r, it->de);
     case ENDER: return txt(r, it->ender);
+    case CORPO: g_corpos++; return txt(r, it->corpo ? it->corpo : L"");
+    case SENSIVEL: return num(r, it->sensivel);
+    case TIPO: return txt(r, it->tipo ? it->tipo : L"IPM.Note");
+    case RESTRITO: return num(r, it->restrito);
     }
     return E_FAIL;
 }
@@ -145,6 +151,28 @@ int outlook_falso_rodar(void) {
     g_ncx = 6;
     outlook_ler(a, OUTLOOK_EMAILS, "", T + 9000, &e, &r);
     OK(r.ne == 0);
+    OK(g_corpos == 0); /* sem o resumo ligado, o texto do e-mail nem é lido */
+
+    /* com ele: só o primeiro, e nunca o reservado */
+    static WCHAR longo[6000];
+    for (int i = 0; i < 5999; i++) longo[i] = 0xE7;
+    static const struct { int sensivel, restrito; const WCHAR *corpo; int leu; const WCHAR *tipo; } C[] = {
+        { 0, 0, L"Manda a\r\nplanilha", 1, NULL }, { 1, 0, L"x", 0, NULL }, { 2, 0, L"x", 0, NULL }, { 3, 0, L"x", 0, NULL }, { 0, 1, L"x", 0, NULL }, { 0, 0, longo, 1, NULL },
+        { .corpo = L"x", .tipo = L"IPM.Note.SMIME" } };
+    for (int i = 0; i < 7; i++) {
+        WCHAR id[8];
+        wsprintfW(id, L"c%d", i);
+        e = (OutlookEstado){ .visto = T, .inicio = T };
+        g_cx[0] = (Item){ .classe = 43, .ini = T + 10, .id = id, .de = L"Ana", .ender = L"", .assunto = L"x", .corpo = C[i].corpo,
+                          .sensivel = C[i].sensivel, .restrito = C[i].restrito, .tipo = C[i].tipo };
+        g_ncx = 1;
+        g_corpos = 0;
+        memset(&r, 0, sizeof r);
+        outlook_ler(a, OUTLOOK_EMAILS | OUTLOOK_CORPO, "", T + 60, &e, &r);
+        OK(r.ne == 1 && g_corpos == C[i].leu && !r.e[0].corpo[0] == !C[i].leu);
+        if (!i) OK(!strcmp(r.e[0].corpo, "Manda a  planilha"));
+        if (i == 5) OK(strlen(r.e[0].corpo) > 4000 && utf8_valido(r.e[0].corpo, (int)strlen(r.e[0].corpo)));
+    }
     OK(g_vivos == 0 && g_proibido == 0);
     return 0;
 }

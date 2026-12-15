@@ -18,6 +18,9 @@ static int g_ao[N_AO]; /* [avisos] no config.ini; tudo desligado de fábrica */
 
 static Fila g_fila;
 static void dica_da_bandeja(void);
+static void ag_abrir_resposta(int k);
+static int agente_ligado(void);
+static void agente_sem_email(void);
 static struct {
     HWND wnd; /* NULL = sem balão */
     HDC dc;
@@ -148,7 +151,7 @@ static void avisos_guardados(void) {
     int novo = -1;
     for (int i = 0; i < g_fila.n && novo < 0; i++) {
         const Aviso *a = &g_fila.a[i];
-        if (a->tipo > AV_LEMBRETE) continue;
+        if (a->tipo > AV_LEMBRETE || a->tipo == AV_RESPOSTA) continue; /* a resposta pode ter trecho de arquivo: só conta */
         unsigned h = hash_texto(a->texto, lstrlenA(a->texto)) ^ (unsigned)a->ref;
         int ja = 0;
         for (int k = 0; k < FILA_MAX; k++) ja |= vistos[k] == h;
@@ -193,7 +196,9 @@ static void avisos_despachar(void) {
 static LRESULT CALLBACK balao_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     if (m == WM_LBUTTONUP) {
+        int abre = g_balao.a.tipo == AV_RESPOSTA ? (int)g_balao.a.ref : 0;
         balao_fechar();
+        if (abre) ag_abrir_resposta(abre);
         avisos_despachar();
         return 0;
     }
@@ -231,7 +236,7 @@ static void avaliar_fins(long long agora) {
     do {
         SessaoClaude sc;
         wsprintfW(arq, L"%s\\%s", g_dir_sessoes, fd.cFileName);
-        if (ler_pequeno(arq, json, sizeof json) < 0 || !sessao_claude_ler(json, &sc) || json_texto(json, "status", estado, sizeof estado) < 0)
+        if (ler_pequeno(arq, json, sizeof json) < 0 || ag_sessao_do_pet(json, g_dir_agente8) || !sessao_claude_ler(json, &sc) || json_texto(json, "status", estado, sizeof estado) < 0)
             continue;
         int i = 0;
         while (i < n && s[i].pid != sc.pid) i++;
@@ -291,7 +296,7 @@ static void avaliar_recados(long long agora) {
 /* ---------- liga, desliga e tick ---------- */
 
 static void avisos_configurar(void) {
-    int algum = 0;
+    int algum = agente_ligado();
     for (int i = 0; i < N_AO; i++) algum |= g_ao[i];
     if (algum && !g_extra) SetTimer(g_wnd, ID_AVISOS, AVISOS_TICK_MS, NULL);
     else KillTimer(g_wnd, ID_AVISOS);
@@ -323,6 +328,7 @@ static void avisos_alternar(int i) {
         CreateDirectoryW(dir, NULL);
     }
     if (i == AO_LEMBRETES && g_ao[i]) lembretes_preparar();
+    if (i == AO_EMAILS && !g_ao[i]) agente_sem_email();
     avisos_configurar();
     if (i == AO_CHUVA || i == AO_AR) clima_configurar();
 }

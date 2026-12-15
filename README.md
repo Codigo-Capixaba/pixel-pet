@@ -231,23 +231,49 @@ esquerdo abre o mesmo menu):
   ```ini
   [skin]
   nome=Meu bicho
-  altura_px=290       ; altura do personagem em pé no PNG
-  fps=10              ; 10 ou 20
-  ritmo=8             ; opcional: de cada 10 decisões, quantas são de agir
-  [parado]            ; o único obrigatório
+  altura_px=290
+  fps=10
+  ritmo=8
+  [parado]
   pasta=parado
   arquivo=parado_%03d.png
   quadros=4
   largura=366
   altura=305
-  chao=304            ; opcional: linha dos pés (padrão, a última)
+  chao=304
   loop=1
   ```
 
+  `altura_px=` é a altura do personagem em pé no PNG, `fps=` é 10 ou 20, `ritmo=` (opcional) é quantas de cada 10 decisões
+  são de agir, e `chao=` (opcional) é a linha dos pés, por padrão a última. Só o `parado` é obrigatório.
   Os outros papéis são `piscar`, `andar`, `correndo`, `sentado`, `espreguicar`, `pensando`, `trabalhando`, `pego`,
   `caindo`, `pouso`, `pulo`, `dormindo`, `cama`, `almoco`, `escalando`, `chutando`, `aceno`, `carta`, `soco`, `ouvindo` e
   `costas`; o que faltar usa outro parecido. `espelha=1` vira com a direção, `inicio=` é o número do primeiro arquivo e
   `fone_pasta=`/`fone_arquivo=` são a mesma pose de fone. PNG de até 2048 px e 8 MB, nomes sem acento nem espaço
+- **Agente de IA:** perguntas respondidas pelo [Claude Code](https://claude.com/claude-code) que você já tem instalado e
+  logado; o pet não traz IA nenhuma nem guarda chave. Vem desligado. Cada pergunta gasta do seu plano do Claude
+  - **Dois cliques pergunta ao Claude:** dois cliques no pet (ou Ctrl+Alt+J) abrem uma caixinha; Enter envia e a resposta
+    vem no balão. As perguntas do mesmo dia continuam a conversa. "Me lembra amanhã às 10h de..." vira uma linha no
+    seu `lembretes.md` e liga o aviso de lembretes. Resposta longa abre inteira no Bloco de Notas com um clique no balão
+  - **Resumir e-mails novos com o Claude:** no lugar do assunto, uma frase com o que a pessoa quer. O remetente, o assunto
+    e até 4 KB do texto vão pra Anthropic, então o pet pergunta antes de ligar; e-mail de empresa, veja se ela permite.
+    O marcado como particular, pessoal ou confidencial, cifrado ou com restrição de uso, nunca vai; chegando vários juntos,
+    sai só a lista de nomes
+  - A IA só responde: não roda comando, não grava arquivo, não abre a internet e não lê o seu `CLAUDE.md`. Pra ela consultar
+    arquivos, diga quais pastas. No `config.ini`, tudo opcional:
+
+    ```ini
+    [agente]
+    pastas=C:\notas;D:\manuais
+    nome=Claude
+    modelo=sonnet
+    modelo_email=haiku
+    timeout_s=120
+    claude=C:\outro\claude.exe
+    ```
+
+    `pastas=` é o que as perguntas podem ler (sem ela, nada), `nome=` aparece na caixinha, e `claude=` só se ele não estiver
+    em `~\.local\bin` nem no PATH (tem que ser `.exe`)
 - **Pets simultâneos:** até mais 3 bichos na tela, 4 com o principal, cada um com o seu menu. Cada um é um processo
   separado, e fechar o principal fecha todos
 - **Câmeras:** abre (ou fecha) um cartão com a foto de agora de uma câmera pública de Vitória: Enseada
@@ -277,7 +303,7 @@ esquerdo abre o mesmo menu):
     ```
   - **Meus lembretes:** você escreve no `%LOCALAPPDATA%\pixel-pet\lembretes.md` (**Avisos > Editar meus lembretes...**),
     um por linha, e o balão fica até o clique. Só com a data, avisa de manhã; sem data, nunca; `[x]` é feito. O pet
-    só lê o arquivo, e um lembrete que venceu com ele fechado aparece quando abrir:
+    só lê o arquivo (quem anota nele é você, ou o **Agente de IA** quando você pede), e um lembrete que venceu com ele fechado aparece quando abrir:
 
     ```markdown
     - [ ] 2026-12-31 10:00 — ligar pro dentista
@@ -293,7 +319,7 @@ esquerdo abre o mesmo menu):
     **Versículo de agora** mostra o próximo na hora
   - **Reuniões do Outlook** (1 h antes, 3 min antes e na hora) e **E-mails novos do Outlook** (remetente e assunto):
     só com o Outlook clássico aberto; o novo Outlook não deixa outro programa ler. O pet só lê, não grava nada disso em
-    disco nem manda pra fora. `[avisos] ignorar_remetentes=boletim,noreply@` no `config.ini` pula remetentes
+    disco nem manda pra fora, a não ser que você ligue o resumo do **Agente de IA**. `[avisos] ignorar_remetentes=boletim,noreply@` no `config.ini` pula remetentes
   - **Vai chover** e **O ar piorou:** tempo e qualidade do ar de Vitória, do Google, com a mesma chave do trânsito da
     ponte (ou outra em `[clima] chave_arquivo=`). Um aviso por chuva e um quando o ar piora de cor; nada de noite. A
     chave também libera **Câmeras > Tempo e ar no rodapé**. Só as coordenadas fixas da cidade saem daqui, com teto de
@@ -418,6 +444,7 @@ Wakanda e da luta.
 | `src/ponte.c`, `src/ponte_net.c` | Terceira Ponte: a lógica pura (resposta do Google, trechos, cota, agenda, geometria) e a rede numa thread; a chave é lida na hora e apagada da memória depois |
 | `src/avisos.c`, `src/lembretes_md.c`, `src/versiculos.c`, `src/outlook.c`, `src/clima.c` | Avisos, só a lógica pura: fila e prioridade, textos, e o que cada fonte avisa. O balão fica no `src/avisos_tela.c`, e cada fonte tem o seu `*_tela.c` |
 | `src/biblia.c`, `src/biblia.bin` | Versículos que vêm com o pet e o sorteio deles; o `.bin` sai do `tools/gerar_biblia.py` (o build não roda Python) |
+| `src/agente.c`, `src/cli_proc.c` | Agente de IA: linha de comando, prompts e leitura da resposta (lógica pura), e o processo escondido do `claude.exe`. A caixinha e o balão ficam no `src/agente_tela.c` |
 | `src/outlook_net.c` | Leitura do Outlook por COM, numa thread; `tests/outlook_falso.c` é um Outlook de mentira pros testes |
 | `src/camera.c`, `src/camera_net.c` | Câmeras: a lógica pura (URL da foto, validade, geometria do widget e da janela de casa, fases e sorteio dela) e o download numa thread (WinHTTP, JPEG pelo WIC) |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
