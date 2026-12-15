@@ -52,6 +52,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_CAM0 = 300, /* + índice em CAMERAS */
        IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345, IDM_VERSICULOS_EDITAR, IDM_VERSICULO_AGORA,
        IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS, IDM_CONFIG, IDM_AG_PERGUNTAR, IDM_AG_LIGAR, IDM_AG_EMAIL,
+       IDM_AG_MOTOR0 = 390, /* + AgMotor */
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
@@ -1366,7 +1367,7 @@ static void tick_lento(void) {
 #include "lembretes_tela.c" /* lembretes do usuário */
 #include "versiculos_tela.c" /* versículos do dia */
 #include "outlook_tela.c" /* reuniões e e-mails do Outlook */
-#include "agente_tela.c" /* perguntas ao Claude Code e resumo de e-mail */
+#include "agente_tela.c" /* perguntas à IA e resumo de e-mail */
 #include "clima_tela.c" /* tempo e ar */
 
 #include "menu.c" /* bandeja e menu */

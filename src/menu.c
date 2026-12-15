@@ -719,7 +719,8 @@ static void executar_comando(int id, POINT pt) {
         else if (id >= IDM_CAM0 && id < IDM_CAM0 + N_CAMERAS) {
             if (g_cams[id - IDM_CAM0].wnd) cam_fechar(id - IDM_CAM0);
             else cam_abrir(id - IDM_CAM0);
-        } else if (id >= IDM_AVISO0 && id < IDM_AVISO0 + N_AO) avisos_alternar(id - IDM_AVISO0);
+        } else if (id >= IDM_AG_MOTOR0 && id < IDM_AG_MOTOR0 + N_AG_MOTOR) agente_trocar_motor((AgMotor)(id - IDM_AG_MOTOR0));
+        else if (id >= IDM_AVISO0 && id < IDM_AVISO0 + N_AO) avisos_alternar(id - IDM_AVISO0);
         else if (id >= IDM_EXTRA0 && id < IDM_EXTRA0 + 32 * MAX_EXTRA) extra_definir((id - IDM_EXTRA0) / 32 + 1, (id - IDM_EXTRA0) % 32);
         break;
     }

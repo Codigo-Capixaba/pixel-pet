@@ -10,12 +10,15 @@ enum { CLI_PERGUNTA, CLI_EMAIL, N_CLI };
 
 typedef struct { int canal, ok; char saida[]; } CliRes; /* ok = saiu com 0 dentro do tempo */
 
-/* um por canal. O resultado chega por PostMessage(h, msg, canal, (LPARAM)CliRes *, ou NULL sem memória), com o
+/* um por canal. env = "NOME=valor" a mais, no formato do ag_ambiente, no lugar dos que já existirem; NULL = nenhum.
+   erro = texto que, se aparecer na saída (aí com a de erro junto), dá só mais uns segundos ao programa; NULL = não olha. O resultado chega por PostMessage(h, msg, canal, (LPARAM)CliRes *, ou NULL sem memória), com o
    canal no wParam; quem recebe chama cli_liberar e dá free. 0 = não começou */
-int cli_rodar(int canal, HWND h, UINT msg, const WCHAR *exe, const char *cmd, const char *entrada, const WCHAR *pasta, int limite_s);
+int cli_rodar(int canal, HWND h, UINT msg, const WCHAR *exe, const char *cmd, const char *entrada, const WCHAR *pasta,
+             const char *env, const char *erro, int limite_s);
 int cli_ocupado(int canal); /* até o cli_liberar, pra um pedido novo não passar na frente do resultado do anterior */
 void cli_liberar(int canal);
-/* claude.exe: o do config, se houver (só ele vale), senão ~\.local\bin e as pastas do PATH. 0 = não achou */
-int cli_achar_claude(const WCHAR *config, WCHAR *out);
+/* o exe do motor (AgMotor): o do config, se houver (só ele vale), senão a pasta do instalador, as do PATH e a do npm
+   dentro delas. 0 = não achou */
+int cli_achar(int motor, const WCHAR *config, WCHAR *out);
 
 #endif

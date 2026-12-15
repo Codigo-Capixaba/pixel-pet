@@ -272,13 +272,19 @@ esquerdo abre o mesmo menu):
     família vai em `balao_fonte=`) e `fala=` é o ponto da boca no PNG do parado, onde encosta a ponta do balão
 - **Agente de IA:** perguntas respondidas pelo [Claude Code](https://claude.com/claude-code) que você já tem instalado e
   logado; o pet não traz IA nenhuma nem guarda chave. Vem desligado. Cada pergunta gasta do seu plano do Claude
-  - **Dois cliques pergunta ao Claude:** dois cliques no pet (ou Ctrl+Alt+J) abrem uma caixinha; Enter envia e a resposta
+  - **Dois cliques pergunta à IA:** dois cliques no pet (ou Ctrl+Alt+J) abrem uma caixinha; Enter envia e a resposta
     vem no balão. As perguntas do mesmo dia continuam a conversa. "Me lembra amanhã às 10h de..." vira uma linha no
     seu `lembretes.md` e liga o aviso de lembretes. Resposta longa abre inteira no Bloco de Notas com um clique no balão
   - **Resumir e-mails novos com o Claude:** no lugar do assunto, uma frase com o que a pessoa quer. O remetente, o assunto
     e até 4 KB do texto vão pra Anthropic, então o pet pergunta antes de ligar; e-mail de empresa, veja se ela permite.
     O marcado como particular, pessoal ou confidencial, cifrado ou com restrição de uso, nunca vai; chegando vários juntos,
     sai só a lista de nomes
+  - **Responder com o OpenCode ou o Codex:** as perguntas vão pra ele em vez do Claude Code, se você já tiver um dos dois
+    instalado e logado; o resumo de e-mail continua no Claude. O que você pergunta vai pro provedor do modelo, que pode
+    guardar ou usar o que recebe, então o pet confirma antes de trocar. Cada um tem a sua conversa do dia. Nenhum dos dois
+    lê as `pastas=`. O Codex precisa ser uma versão recente (testado com a 0.177) e ainda lê o seu `AGENTS.md` global, se
+    existir. O OpenCode roda sem a sua configuração dele (só o login vale) e, na primeira vez, baixa uns 40 MB pra
+    `%LOCALAPPDATA%\pixel-pet\agente`
   - A IA só responde: não roda comando, não grava arquivo, não abre a internet e não lê o seu `CLAUDE.md`. Pra ela consultar
     arquivos, diga quais pastas. No `config.ini`, tudo opcional:
 
@@ -290,10 +296,16 @@ esquerdo abre o mesmo menu):
     modelo_email=haiku
     timeout_s=120
     claude=C:\outro\claude.exe
+    motor=claude
+    modelo_opencode=provedor/modelo
+    modelo_codex=
+    opencode=C:\outro\opencode.exe
+    codex=C:\outro\codex.exe
     ```
 
     `pastas=` é o que as perguntas podem ler (sem ela, nada), `nome=` aparece na caixinha, e `claude=` só se ele não estiver
-    em `~\.local\bin` nem no PATH (tem que ser `.exe`)
+    em `~\.local\bin` nem no PATH (tem que ser `.exe`). `motor=` é `claude`, `opencode` ou `codex`; sem `modelo_*=`, vale o
+    padrão de cada um. `opencode=` e `codex=` só se eles não estiverem no PATH nem na pasta do npm
 - **Pets simultâneos:** até mais 3 bichos na tela, 4 com o principal, cada um com o seu menu. Cada um é um processo
   separado, e fechar o principal fecha todos
 - **Câmeras:** abre (ou fecha) um cartão com a foto de agora de uma câmera pública de Vitória: Enseada
@@ -464,7 +476,7 @@ Wakanda e da luta.
 | `src/ponte.c`, `src/ponte_net.c` | Terceira Ponte: a lógica pura (resposta do Google, trechos, cota, agenda, geometria) e a rede numa thread; a chave é lida na hora e apagada da memória depois |
 | `src/avisos.c`, `src/lembretes_md.c`, `src/versiculos.c`, `src/outlook.c`, `src/clima.c` | Avisos, só a lógica pura: fila e prioridade, textos, e o que cada fonte avisa. O balão fica no `src/avisos_tela.c`, e cada fonte tem o seu `*_tela.c` |
 | `src/biblia.c`, `src/biblia.bin` | Versículos que vêm com o pet e o sorteio deles; o `.bin` sai do `tools/gerar_biblia.py` (o build não roda Python) |
-| `src/agente.c`, `src/cli_proc.c` | Agente de IA: linha de comando, prompts e leitura da resposta (lógica pura), e o processo escondido do `claude.exe`. A caixinha e o balão ficam no `src/agente_tela.c` |
+| `src/agente.c`, `src/cli_proc.c` | Agente de IA: linha de comando, prompts e leitura da resposta (lógica pura), e o processo escondido do `claude.exe`, `opencode.exe` ou `codex.exe`. A caixinha e o balão ficam no `src/agente_tela.c` |
 | `src/outlook_net.c` | Leitura do Outlook por COM, numa thread; `tests/outlook_falso.c` é um Outlook de mentira pros testes |
 | `src/camera.c`, `src/camera_net.c` | Câmeras: a lógica pura (URL da foto, validade, geometria do widget e da janela de casa, fases e sorteio dela) e o download numa thread (WinHTTP, JPEG pelo WIC) |
 | `src/skin.c`, `src/balao.c` | Skins em PNG do usuário: o `skin.ini`, os quadros e o balão arredondado (a parte com janela fica no `src/balao_tela.c`) |

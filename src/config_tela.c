@@ -20,6 +20,7 @@ static int cfg_px(int v) { return MulDiv(v, g_cfg.dpi, 96); }
 static int cfg_ligado(int id) {
     if (id >= IDM_BICHO0 && id < IDM_BICHO0 + N_BICHOS) return !g_skin && g_bicho == id - IDM_BICHO0;
     if (id >= IDM_SKIN0 && id < IDM_SKIN0 + MAX_SKINS) return g_skin && !lstrcmpiW(g_skin_pasta, g_skins[id - IDM_SKIN0]);
+    if (id >= IDM_AG_MOTOR0 && id < IDM_AG_MOTOR0 + N_AG_MOTOR) return (int)g_ag.motor == id - IDM_AG_MOTOR0;
     if (id >= IDM_AVISO0 && id < IDM_AVISO0 + N_AO) return g_ao[id - IDM_AVISO0];
     switch (id) {
     case IDM_TAM_MINI: return g_tamanho == 2;
@@ -95,7 +96,9 @@ static void cfg_montar(void) {
         cfg_grade(CF_LIGA, ia, av, N_AO, 1);
         cfg_secao(L"Agente de IA");
         cfg_grade(CF_LIGA, (const int[]){ IDM_AG_LIGAR, IDM_AG_EMAIL },
-                  (const WCHAR *const[]){ L"Dois cliques pergunta ao Claude", L"Resumir e-mails novos com o Claude" }, 2, 1);
+                  (const WCHAR *const[]){ L"Dois cliques pergunta \x00e0 IA", L"Resumir e-mails novos com o Claude" }, 2, 1);
+        cfg_grade(CF_ESCOLHA, (const int[]){ IDM_AG_MOTOR0, IDM_AG_MOTOR0 + 1, IDM_AG_MOTOR0 + 2 },
+                  (const WCHAR *const[]){ L"Claude Code", L"OpenCode", L"Codex" }, 3, 3);
     }
     g_cfg.h = g_cfg.y + cfg_px(12);
 }

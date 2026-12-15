@@ -9153,7 +9153,7 @@ static int tem(const char *cmd, const char *s) { return strstr(cmd, s) != NULL; 
 
 static void test_agente_cmd(void) {
     static char cmd[AG_CMD];
-    AgCmd c = { "C:\\x y\\claude.exe", "sonnet", "Zeca", "", NULL };
+    AgCmd c = { AG_CLAUDE, "C:\\x y\\claude.exe", "sonnet", "Zeca", "", NULL, "" };
     CHECK(ag_cmd_pergunta(&c, cmd, sizeof cmd));
     CHECK(!strncmp(cmd, "\"C:\\x y\\claude.exe\" \"-p\"", 24) && tem(cmd, "Zeca"));
     CHECK(tem(cmd, "\"--permission-mode\" \"dontAsk\" \"--safe-mode\" \"--restricted\" \"--strict-mcp-config\""));
@@ -9186,7 +9186,7 @@ static void test_agente_resposta(void) {
     static AgResposta r;
     char m[600];
 #define SAI(res) "lixo {\"type\":\"result\",\"is_error\":false,\"session_id\":\"67f5b30c-10a9-499f-a7ba-81ae9d8822dd\",\"result\":\"" res "\"}"
-    CHECK(ag_ler_pergunta(SAI("{\\\"resposta\\\":\\\"S\xc3\xa3o 144.\\\\nCerto?\\\"}"), &r));
+    CHECK(ag_ler_pergunta(AG_CLAUDE, SAI("{\\\"resposta\\\":\\\"S\xc3\xa3o 144.\\\\nCerto?\\\"}"), &r));
     CHECK(!strcmp(r.texto, "S\xc3\xa3o 144.\nCerto?") && !strcmp(r.sessao, "67f5b30c-10a9-499f-a7ba-81ae9d8822dd") && !r.lembrete[0]);
     static const struct { const char *quando, *txt, *linha; } L[] = {
         { "2026-12-16 10:00", "cobrar o frete", "- [ ] 2026-12-16 10:00 \xe2\x80\x94 cobrar o frete" },
@@ -9196,22 +9196,95 @@ static void test_agente_resposta(void) {
     };
     for (int i = 0; i < NQ(L); i++) {
         snprintf(m, sizeof m, SAI("{\\\"resposta\\\":\\\"ok\\\",\\\"lembrete_quando\\\":\\\"%s\\\",\\\"lembrete_texto\\\":\\\"%s\\\"}"), L[i].quando, L[i].txt);
-        CHECK(ag_ler_pergunta(m, &r) && !strcmp(r.lembrete, L[i].linha));
+        CHECK(ag_ler_pergunta(AG_CLAUDE, m, &r) && !strcmp(r.lembrete, L[i].linha));
         if (strcmp(r.lembrete, L[i].linha)) printf("  %d: %s\n", i, r.lembrete);
     }
     static const char *const RUIM[] = { "", "{", "erro de login", "{\"is_error\":true,\"result\":\"{\\\"resposta\\\":\\\"x\\\"}\"}", "{\"is_error\":false}",
         "{\"is_error\":false,\"result\":\"texto solto\"}", "{\"is_error\":false,\"result\":\"{\\\"outra\\\":\\\"x\\\"}\"}", "{\"is_error\":false,\"result\":\"{\\\"resposta\\\":\\\"\\\"}\"}" };
-    for (int i = 0; i < NQ(RUIM); i++) CHECK(!ag_ler_pergunta(RUIM[i], &r) && !ag_ler_resumo(RUIM[i], m, sizeof m));
+    for (int i = 0; i < NQ(RUIM); i++) CHECK(!ag_ler_pergunta(AG_CLAUDE, RUIM[i], &r) && !ag_ler_resumo(RUIM[i], m, sizeof m));
     CHECK(ag_ler_resumo(SAI("{\\\"resumo\\\":\\\"Pede a\\\\nplanilha\\\"}"), m, sizeof m) && !strcmp(m, "Pede a planilha"));
     char longo[900] = "";
     for (int i = 0; i < 300; i++) strcat(longo, "\xc3\xa7");
     static char g[2000];
     snprintf(g, sizeof g, SAI("{\\\"resumo\\\":\\\"%s\\\"}"), longo);
     CHECK(ag_ler_resumo(g, m, sizeof m) && contar_codepoints(m) == AG_RESUMO);
-    CHECK(!ag_sessao_valida("") && !ag_sessao_valida("67f5b30c-10a9-499f-a7ba-81ae9d8822d") && !ag_sessao_valida("67f5b30c-10a9-499f-a7ba-81ae9d8822ddd")
-          && !ag_sessao_valida("67f5b30c_10a9-499f-a7ba-81ae9d8822dd") && !ag_sessao_valida("--dangerously-skip-permissions-abcde"));
+    CHECK(!ag_sessao_valida(AG_CLAUDE, "") && !ag_sessao_valida(AG_CLAUDE, "67f5b30c-10a9-499f-a7ba-81ae9d8822d") && !ag_sessao_valida(AG_CLAUDE, "67f5b30c-10a9-499f-a7ba-81ae9d8822ddd")
+          && !ag_sessao_valida(AG_CLAUDE, "67f5b30c_10a9-499f-a7ba-81ae9d8822dd") && !ag_sessao_valida(AG_CLAUDE, "--dangerously-skip-permissions-abcde"));
     CHECK(ag_sessao_do_pet("{\"pid\":1,\"cwd\":\"C:\\\\Users\\\\x\\\\pixel-pet\\\\agente\"}", "c:\\users\\X\\pixel-pet\\agente"));
     CHECK(!ag_sessao_do_pet("{\"cwd\":\"C:\\\\x\\\\agente2\"}", "C:\\x\\agente") && !ag_sessao_do_pet("{\"pid\":1}", "C:\\x"));
+}
+
+static const char *var_env(const char *env, const char *nome) {
+    for (const char *v = env; *v; v += strlen(v) + 1) if (!strncmp(v, nome, strlen(nome))) return v + strlen(nome);
+    return NULL;
+}
+
+static void test_agente_motores(void) {
+    static char cmd[AG_CMD], env[AG_CMD];
+    static AgResposta r;
+    CHECK(ag_motor("codex") == AG_CODEX && ag_motor("opencode") == AG_OPENCODE && ag_motor("") == AG_CLAUDE && ag_motor("x") == AG_CLAUDE);
+    AgCmd c = { AG_OPENCODE, "C:\\o\\opencode.exe", "", "Ze\"ca\\", "C:\\notas", NULL, "C:\\e.json" };
+    CHECK(ag_cmd_pergunta(&c, cmd, sizeof cmd));
+    CHECK(!strcmp(cmd, "\"C:\\o\\opencode.exe\" \"run\" \"--format\" \"json\" \"--pure\" \"--print-logs\" \"--log-level\" \"ERROR\" \"--agent\" \"pet\" \"--title\" \"Pixel Pet\""));
+    c.modelo = "x/y";
+    c.retomar = "ses_abcDEF123456";
+    CHECK(ag_cmd_pergunta(&c, cmd, sizeof cmd) && tem(cmd, " \"-m\" \"x/y\" \"-s\" \"ses_abcDEF123456\"") && !tem(cmd, "notas") && !tem(cmd, "--auto"));
+    /* o OpenCode recebe tudo negado pelo ambiente, e a configuração da pessoa fica de fora */
+    CHECK(ag_ambiente(AG_OPENCODE, c.nome, "C:\\vazia", env, sizeof env));
+    const char *cfg = var_env(env, "OPENCODE_CONFIG_CONTENT="), *xdg = var_env(env, "XDG_CONFIG_HOME=");
+    CHECK(cfg && xdg && !strcmp(xdg, "C:\\vazia") && var_env(env, "OPENCODE_DISABLE_CLAUDE_CODE=1") && var_env(env, "OPENCODE_PERMISSION="));
+    CHECK(cfg && tem(cfg, "\"permission\":{\"*\":\"deny\"},\"agent\"") && tem(cfg, "\"mode\":\"primary\",\"permission\":{\"*\":\"deny\"}") && !tem(cfg, "allow"));
+    char p[4096];
+    CHECK(cfg && json_texto(cfg, "prompt", p, sizeof p) > 0 && tem(p, "Você é Ze\"ca\\, um") && tem(p, "{\"resposta\":\"...\"") && !strcmp(cfg + strlen(cfg) - 3, "}}}"));
+    for (int max = 2; max < 2600; max += 37) { /* nunca estoura, e o que não coube fica vazio */
+        memset(env, '#', sizeof env);
+        int ok = ag_ambiente(AG_OPENCODE, c.nome, "C:\\vazia", env, max);
+        CHECK(env[max] == '#' && (ok || !env[0]));
+    }
+    CHECK(ag_ambiente(AG_CLAUDE, "x", "y", env, sizeof env) && !env[0] && ag_ambiente(AG_CODEX, "x", "y", env, sizeof env) && !env[0]);
+
+    c.motor = AG_CODEX;
+    c.modelo = "";
+    c.retomar = NULL;
+    CHECK(ag_cmd_pergunta(&c, cmd, sizeof cmd));
+    static const char *const PEDE[] = { "\"exec\" \"--json\" \"--ignore-user-config\" \"--ignore-rules\"", "\"--sandbox\" \"read-only\"",
+        "\"-c\" \"approval_policy=\\\"never\\\"\"", "\"-c\" \"web_search=\\\"disabled\\\"\"", "\"--disable\" \"shell_tool\"", "\"--disable\" \"unified_exec\"",
+        "\"--disable\" \"code_mode_host\"", "\"--disable\" \"computer_use\"", "\"--disable\" \"hooks\"", "\"--output-schema\" \"C:\\e.json\"" };
+    for (int i = 0; i < NQ(PEDE); i++) CHECK(tem(cmd, PEDE[i]));
+    CHECK(tem(cmd, "developer_instructions=\\\"Você é Ze\\\\\\\"ca\\\\, um") && !tem(cmd, "notas") && !tem(cmd, "resume") && !tem(cmd, "danger"));
+    CHECK(!strcmp(cmd + strlen(cmd) - 4, " \"-\""));
+    c.retomar = "67f5b30c-10a9-499f-a7ba-81ae9d8822dd";
+    CHECK(ag_cmd_pergunta(&c, cmd, sizeof cmd) && tem(cmd, " \"resume\" \"67f5b30c-10a9-499f-a7ba-81ae9d8822dd\" \"-\"") && !ag_cmd_pergunta(&c, cmd, 900));
+
+    CHECK(ag_sessao_valida(AG_OPENCODE, "ses_d85e3b227ffegB84NRIgKMtroh") && !ag_sessao_valida(AG_OPENCODE, "ses_") && !ag_sessao_valida(AG_OPENCODE, "ses_abc --auto x")
+          && !ag_sessao_valida(AG_OPENCODE, "67f5b30c-10a9-499f-a7ba-81ae9d8822dd") && !ag_sessao_valida(AG_CODEX, "ses_d85e3b227ffegB84NRIgKMtroh"));
+
+#define OC(txt) "{\"type\":\"step_start\",\"sessionID\":\"ses_d85e3b227ffegB84\",\"part\":{\"type\":\"step-start\"}}\n" \
+                "{\"type\":\"text\",\"sessionID\":\"ses_d85e3b227ffegB84\",\"part\":{\"id\":\"p\",\"type\":\"text\",\"text\":\"" txt "\"}}\n"
+    CHECK(ag_ler_pergunta(AG_OPENCODE, OC("{\\\"resposta\\\":\\\"quatro\\\",\\\"lembrete_quando\\\":\\\"2026-12-16\\\",\\\"lembrete_texto\\\":\\\"x\\\"}"), &r));
+    CHECK(!strcmp(r.texto, "quatro") && !strcmp(r.sessao, "ses_d85e3b227ffegB84") && !strcmp(r.lembrete, "- [ ] 2026-12-16 \xe2\x80\x94 x"));
+    CHECK(ag_ler_pergunta(AG_OPENCODE, OC("```json\\n{\\\"resposta\\\":\\\"oi\\\"}\\n```"), &r) && !strcmp(r.texto, "oi") && !r.lembrete[0]);
+    CHECK(ag_ler_pergunta(AG_OPENCODE, OC("S\xc3\xa3o quatro."), &r) && !strcmp(r.texto, "S\xc3\xa3o quatro.")); /* respondeu sem o JSON */
+    CHECK(!ag_ler_pergunta(AG_OPENCODE, OC("{\\\"outra\\\":1}"), &r));
+    CHECK(!ag_ler_pergunta(AG_OPENCODE, OC("oi") "{\"type\":\"error\",\"error\":{\"name\":\"x\"}}\n", &r) && !ag_ler_pergunta(AG_OPENCODE, "", &r));
+
+#define OC_LOG "timestamp=1 level=ERROR run=a message=\"stream error\" agent=pet error.error=\"AI_APICallError: Free \\\"usage\\\" limit\"\n"
+    char e[900];
+    CHECK(ag_ler_erro(AG_OPENCODE, OC_LOG, e, sizeof e) && !strcmp(e, "Free \"usage\" limit") && strstr(OC_LOG, ag_sinal_de_erro(AG_OPENCODE)));
+    CHECK(ag_ler_pergunta(AG_OPENCODE, OC_LOG OC("{\\\"resposta\\\":\\\"oi\\\"}"), &r) && !strcmp(r.texto, "oi")); /* erro passageiro */
+    CHECK(!ag_ler_erro(AG_OPENCODE, OC("oi"), e, sizeof e) && !ag_ler_erro(AG_OPENCODE, "message=\"stream error\" error.error=\"", e, sizeof e));
+    CHECK(ag_ler_erro(AG_CODEX, "{\"type\":\"x\"}\n{\"type\":\"turn.failed\",\"error\":{\"message\":\"sem\\nlogin\"}}\n", e, sizeof e) && !strcmp(e, "sem login"));
+    CHECK(!ag_ler_erro(AG_CODEX, "", e, sizeof e) && !ag_ler_erro(AG_CLAUDE, "{\"message\":\"x\"}", e, sizeof e) && !ag_sinal_de_erro(AG_CODEX));
+
+#define CX(txt) "{\"type\":\"thread.started\",\"thread_id\":\"67f5b30c-10a9-499f-a7ba-81ae9d8822dd\"}\r\n{\"type\":\"turn.started\"}\r\n" \
+                "{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"error\",\"message\":\"aviso que n\xc3\xa3o para\"}}\r\n" \
+                "{\"type\":\"item.completed\",\"item\":{\"id\":\"item_1\",\"type\":\"agent_message\",\"text\":\"" txt "\"}}\r\n"
+#define CX_FIM  "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1}}\r\n"
+    CHECK(ag_ler_pergunta(AG_CODEX, CX("{\\\"resposta\\\":\\\"quatro\\\",\\\"lembrete_quando\\\":\\\"\\\",\\\"lembrete_texto\\\":\\\"\\\"}") CX_FIM, &r));
+    CHECK(!strcmp(r.texto, "quatro") && !strcmp(r.sessao, "67f5b30c-10a9-499f-a7ba-81ae9d8822dd") && !r.lembrete[0]);
+    CHECK(!ag_ler_pergunta(AG_CODEX, CX("{\\\"resposta\\\":\\\"quatro\\\"}"), &r));            /* não terminou */
+    CHECK(!ag_ler_pergunta(AG_CODEX, CX("solto") CX_FIM, &r) && !ag_ler_pergunta(AG_CODEX, CX_FIM, &r));
+    CHECK(!ag_ler_pergunta(AG_CODEX, CX("{\\\"resposta\\\":\\\"x\\\"}") "{\"type\":\"turn.failed\",\"error\":{}}\n", &r));
 }
 
 static void test_cli_proc(void) {
@@ -9608,6 +9681,7 @@ int main(void) {
     test_agente_cmd();
     test_agente_entrada();
     test_agente_resposta();
+    test_agente_motores();
     test_cli_proc();
     test_sentar();
     test_pet_escalar_menu();

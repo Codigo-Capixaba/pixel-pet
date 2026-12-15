@@ -1,10 +1,11 @@
-/* Agente de IA no pet: a janelinha da pergunta, a resposta no balão e o resumo de e-mail. Desligado de fábrica.
+/* Agente de IA no pet (Claude Code, ou OpenCode e Codex nas perguntas): a janelinha da pergunta, a resposta no balão e o resumo de e-mail. Desligado de fábrica.
    Incluído pelo main.c depois do outlook_tela.c: usa os static de lá e não compila sozinho. */
 
 #define AG_ATALHO 1 /* id do Ctrl+Alt+J */
 static struct {
     int ligado, email;
-    WCHAR exe[MAX_PATH];
+    AgMotor motor; /* quem responde as perguntas; o resumo de e-mail é sempre do Claude */
+    WCHAR exe[N_AG_MOTOR][MAX_PATH];
     char nome[64];
     HWND wnd, edit;
     WNDPROC edit_proc;
@@ -24,11 +25,33 @@ static void ag_ini(const WCHAR *chave, const WCHAR *padrao, char *out, int max) 
     if (!WideCharToMultiByte(CP_UTF8, 0, w, -1, out, max, NULL, NULL)) out[0] = 0;
 }
 
-static int agente_achar(void) {
-    WCHAR c[MAX_PATH];
-    GetPrivateProfileStringW(L"agente", L"claude", L"", c, NQ(c), g_ini);
-    if (!c[0] && g_ag.exe[0] && GetFileAttributesW(g_ag.exe) != INVALID_FILE_ATTRIBUTES) return 1; /* não varre o PATH de novo */
-    return cli_achar_claude(c, g_ag.exe);
+static int agente_achar(AgMotor m) {
+    WCHAR c[MAX_PATH], chave[16];
+    wsprintfW(chave, L"%S", AG_ID[m]);
+    GetPrivateProfileStringW(L"agente", chave, L"", c, NQ(c), g_ini);
+    if (!c[0] && g_ag.exe[m][0] && GetFileAttributesW(g_ag.exe[m]) != INVALID_FILE_ATTRIBUTES) return 1; /* não varre o PATH de novo */
+    return cli_achar(m, c, g_ag.exe[m]);
+}
+
+static void agente_nao_achei(AgMotor m) {
+    static const WCHAR *const TXT[N_AG_MOTOR] = { L"N\x00e3o achei o Claude Code aqui", L"N\x00e3o achei o OpenCode aqui",
+                                                  L"N\x00e3o achei o Codex aqui" };
+    g_aviso_pend = TXT[m];
+}
+
+/* a conversa do dia é de cada motor: sessao, sessao_opencode, sessao_codex */
+static const WCHAR *ag_chave(const WCHAR *base) {
+    static WCHAR k[32];
+    wsprintfW(k, g_ag.motor == AG_CLAUDE ? L"%s" : L"%s_%S", base, AG_ID[g_ag.motor]);
+    return k;
+}
+
+static void agente_ler_motor(void) {
+    char id[16];
+    ag_ini(L"motor", L"claude", id, sizeof id);
+    g_ag.motor = ag_motor(id);
+    ag_ini(L"nome", L"", g_ag.nome, sizeof g_ag.nome);
+    if (!g_ag.nome[0]) lstrcpyA(g_ag.nome, g_ag.motor == AG_CLAUDE ? "Claude" : AG_NOME[g_ag.motor]);
 }
 
 static void agente_configurar(void) {
@@ -41,7 +64,7 @@ static void agente_ler_config(void) {
     if (g_extra) return;
     g_ag.ligado = GetPrivateProfileIntW(L"agente", L"ligado", 0, g_ini) != 0;
     g_ag.email = GetPrivateProfileIntW(L"agente", L"resumir_email", 0, g_ini) != 0;
-    ag_ini(L"nome", L"Claude", g_ag.nome, sizeof g_ag.nome);
+    agente_ler_motor();
 }
 
 static void agente_salvar(void) {
@@ -52,8 +75,28 @@ static void agente_salvar(void) {
 
 static void agente_alternar(void) {
     g_ag.ligado = !g_ag.ligado;
-    if (g_ag.ligado && !agente_achar()) { g_ag.ligado = 0; g_aviso_pend = L"N\x00e3o achei o Claude Code aqui"; }
+    if (g_ag.ligado && !agente_achar(g_ag.motor)) { g_ag.ligado = 0; agente_nao_achei(g_ag.motor); }
     agente_salvar();
+}
+
+static void agente_trocar_motor(AgMotor m) {
+    static int perguntando;
+    if (m == g_ag.motor || perguntando) return;
+    if (cli_ocupado(CLI_PERGUNTA)) { g_aviso_pend = L"Ainda estou pensando na outra\x2026"; return; }
+    if (!agente_achar(m)) { agente_nao_achei(m); return; }
+    if (m != AG_CLAUDE) {
+        WCHAR t[512];
+        perguntando = 1;
+        wsprintfW(t, L"Com o %S, o que voc\x00ea perguntar vai pro provedor do modelo configurado nele, que pode guardar ou usar o que recebe. "
+                     L"Modelo gratuito costuma fazer isso.\n\nUsar o %S nas perguntas?", AG_NOME[m], AG_NOME[m]);
+        int sim = MessageBoxW(g_wnd, t, L"Pixel Pet", MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST) == IDYES;
+        perguntando = 0;
+        if (!sim) return;
+    }
+    WCHAR w[16];
+    wsprintfW(w, L"%S", AG_ID[m]);
+    WritePrivateProfileStringW(L"agente", L"motor", w, g_ini);
+    agente_ler_motor();
 }
 
 /* desligou o aviso de e-mail: religar ele não traz o resumo de volta sem perguntar */
@@ -67,7 +110,7 @@ static void agente_alternar_email(void) {
     if (perguntando) return;
     int liga = !agente_quer_email();
     if (liga) {
-        if (!agente_achar()) { g_aviso_pend = L"N\x00e3o achei o Claude Code aqui"; return; }
+        if (!agente_achar(AG_CLAUDE)) { agente_nao_achei(AG_CLAUDE); return; }
         perguntando = 1;
         int sim = MessageBoxW(g_wnd, L"O remetente, o assunto e o come\x00e7o do texto de cada e-mail novo v\x00e3o pra Anthropic, pela sua conta do "
                                L"Claude Code, pra virar um resumo no bal\x00e3o.\n\nE-mail marcado como particular ou confidencial nunca vai. "
@@ -90,32 +133,56 @@ static void ag_avisar(const char *txt, int abre) {
     avisos_despachar();
 }
 
+/* o esquema da resposta, num arquivo: o Codex só lê assim */
+static int ag_gravar_esquema(char *arq8, int max) {
+    WCHAR arq[MAX_PATH];
+    DWORD n, t = (DWORD)strlen(ag_esquema());
+    wsprintfW(arq, L"%s\\esquema.json", g_dir_agente);
+    HANDLE f = CreateFileW(arq, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    int ok = WriteFile(f, ag_esquema(), t, &n, NULL) && n == t;
+    CloseHandle(f);
+    return ok && WideCharToMultiByte(CP_UTF8, 0, arq, -1, arq8, max, NULL, NULL) > 0;
+}
+
 static int agente_enviar(void) {
-    static char cmd[AG_CMD], entrada[AG_PERGUNTA * 3 + 128];
-    char exe[MAX_PATH * 3], modelo[64], pastas[2048], dia[24], hoje[24], sessao[40];
+    static char cmd[AG_CMD], entrada[AG_PERGUNTA * 3 + 128], env[AG_CMD];
+    char exe[MAX_PATH * 3], modelo[64], pastas[2048], dia[24], hoje[24], sessao[64], esquema[MAX_PATH * 3] = "", config[MAX_PATH * 3 + 16];
+    WCHAR vazia[MAX_PATH];
     int a, m, d;
-    if (!agente_achar()) return 0;
-    WideCharToMultiByte(CP_UTF8, 0, g_ag.exe, -1, exe, sizeof exe, NULL, NULL);
-    ag_ini(L"modelo", L"sonnet", modelo, sizeof modelo);
+    if (!agente_achar(g_ag.motor)) return 0;
+    WideCharToMultiByte(CP_UTF8, 0, g_ag.exe[g_ag.motor], -1, exe, sizeof exe, NULL, NULL);
+    ag_ini(ag_chave(L"modelo"), g_ag.motor == AG_CLAUDE ? L"sonnet" : L"", modelo, sizeof modelo);
     ag_ini(L"pastas", L"", pastas, sizeof pastas);
-    ag_ini(L"dia", L"", dia, sizeof dia);
-    ag_ini(L"sessao", L"", sessao, sizeof sessao);
+    ag_ini(ag_chave(L"dia"), L"", dia, sizeof dia);
+    ag_ini(ag_chave(L"sessao"), L"", sessao, sizeof sessao);
     civil_de_dias(relogio() / 86400, &a, &m, &d);
     wsprintfA(hoje, "%04d-%02d-%02d", a, m, d);
-    int retoma = !g_ag.sem_retomar && !strcmp(dia, hoje) && ag_sessao_valida(sessao);
-    AgCmd c = { exe, modelo, g_ag.nome, pastas, retoma ? sessao : NULL };
+    int retoma = !g_ag.sem_retomar && !strcmp(dia, hoje) && ag_sessao_valida(g_ag.motor, sessao);
     if (!retoma) g_ag.sem_retomar = 1;
     CreateDirectoryW(g_dir_agente, NULL);
+    if (g_ag.motor == AG_CODEX && !ag_gravar_esquema(esquema, sizeof esquema)) return 0;
+    wsprintfW(vazia, L"%s\\config-opencode", g_dir_agente);
+    if (g_ag.motor == AG_OPENCODE) CreateDirectoryW(vazia, NULL);
+    WideCharToMultiByte(CP_UTF8, 0, vazia, -1, config, sizeof config, NULL, NULL);
+    AgCmd c = { g_ag.motor, exe, modelo, g_ag.nome, pastas, retoma ? sessao : NULL, esquema };
     return ag_cmd_pergunta(&c, cmd, sizeof cmd) && ag_entrada_pergunta(g_ag.pergunta, relogio(), entrada, sizeof entrada) &&
-           cli_rodar(CLI_PERGUNTA, g_wnd, WM_CLI, g_ag.exe, cmd, entrada, g_dir_agente,
+           ag_ambiente(g_ag.motor, g_ag.nome, config, env, sizeof env) &&
+           cli_rodar(CLI_PERGUNTA, g_wnd, WM_CLI, g_ag.exe[g_ag.motor], cmd, entrada, g_dir_agente, env, ag_sinal_de_erro(g_ag.motor),
                      GetPrivateProfileIntW(L"agente", L"timeout_s", 120, g_ini));
+}
+
+static void ag_avisar_falha(const char *inicio, const char *fim) {
+    char t[256];
+    snprintf(t, sizeof t, "%s %s%s", inicio, AG_NOME[g_ag.motor], fim);
+    ag_avisar(t, 0);
 }
 
 static void agente_perguntar(const WCHAR *txt) {
     if (!WideCharToMultiByte(CP_UTF8, 0, txt, -1, g_ag.pergunta, sizeof g_ag.pergunta, NULL, NULL)) return;
     g_ag.sem_retomar = 0;
     if (agente_enviar()) g_aviso_pend = L"Pensando na resposta\x2026";
-    else ag_avisar("N\xc3\xa3o consegui chamar o Claude Code", 0);
+    else ag_avisar_falha("N\xc3\xa3o consegui chamar o", "");
 }
 
 /* o pet só lê os LMD_MAX primeiros: depois deles a linha nunca avisaria */
@@ -176,22 +243,28 @@ static void ag_abrir_resposta(int k) {
 static void ag_pergunta_chegou(const CliRes *r) {
     static AgResposta p;
     char balao[AVISO_TXT], anotou[600] = "";
-    if (!r->ok || !ag_ler_pergunta(r->saida, &p)) {
+    if (!r->ok || !ag_ler_pergunta(g_ag.motor, r->saida, &p)) {
+        char motivo[900], t[1100];
+        if (ag_ler_erro(g_ag.motor, r->saida, motivo, sizeof motivo)) { /* numa sessão nova daria o mesmo */
+            snprintf(t, sizeof t, "O %s n\xc3\xa3o respondeu: %s", AG_NOME[g_ag.motor], motivo);
+            ag_avisar(t, 0);
+            return;
+        }
         if (!g_ag.sem_retomar) { /* a sessão de hoje pode ter sumido: tenta uma vez numa nova */
             g_ag.sem_retomar = 1;
             if (agente_enviar()) return;
         }
-        ag_avisar("N\xc3\xa3o consegui responder agora. Abra o Claude Code e veja se o login est\xc3\xa1 em dia", 0);
+        ag_avisar_falha("N\xc3\xa3o consegui responder agora. Abra o", " e veja se o login e a vers\xc3\xa3o est\xc3\xa3o em dia");
         return;
     }
     if (p.sessao[0]) {
-        WCHAR w[40];
+        WCHAR w[64];
         int a, m, d;
         MultiByteToWideChar(CP_UTF8, 0, p.sessao, -1, w, NQ(w));
-        WritePrivateProfileStringW(L"agente", L"sessao", w, g_ini);
+        WritePrivateProfileStringW(L"agente", ag_chave(L"sessao"), w, g_ini);
         civil_de_dias(relogio() / 86400, &a, &m, &d);
         wsprintfW(w, L"%04d-%02d-%02d", a, m, d);
-        WritePrivateProfileStringW(L"agente", L"dia", w, g_ini);
+        WritePrivateProfileStringW(L"agente", ag_chave(L"dia"), w, g_ini);
     }
     if (p.lembrete[0]) {
         char curto[480];
@@ -217,15 +290,15 @@ static void ag_por_email(const EmailNovo *e, const char *txt) {
 static int agente_resumir(const EmailNovo *e) {
     static char cmd[AG_CMD], entrada[AG_CORPO + 1024];
     char exe[MAX_PATH * 3], modelo[64];
-    if (!agente_quer_email() || !e->corpo[0] || cli_ocupado(CLI_EMAIL) || !agente_achar()) return 0;
-    WideCharToMultiByte(CP_UTF8, 0, g_ag.exe, -1, exe, sizeof exe, NULL, NULL);
+    if (!agente_quer_email() || !e->corpo[0] || cli_ocupado(CLI_EMAIL) || !agente_achar(AG_CLAUDE)) return 0;
+    WideCharToMultiByte(CP_UTF8, 0, g_ag.exe[AG_CLAUDE], -1, exe, sizeof exe, NULL, NULL);
     ag_ini(L"modelo_email", L"haiku", modelo, sizeof modelo);
-    AgCmd c = { exe, modelo, g_ag.nome, "", NULL };
+    AgCmd c = { AG_CLAUDE, exe, modelo, g_ag.nome, "", NULL, "" };
     CreateDirectoryW(g_dir_agente, NULL);
     if (!ag_cmd_email(&c, cmd, sizeof cmd) || !ag_entrada_email(e->de, e->assunto, e->corpo, entrada, sizeof entrada)) return 0;
     g_ag.do_email = *e;
     g_ag.do_email.corpo[0] = 0;
-    int ok = cli_rodar(CLI_EMAIL, g_wnd, WM_CLI, g_ag.exe, cmd, entrada, g_dir_agente, 90);
+    int ok = cli_rodar(CLI_EMAIL, g_wnd, WM_CLI, g_ag.exe[AG_CLAUDE], cmd, entrada, g_dir_agente, NULL, NULL, 90);
     SecureZeroMemory(entrada, sizeof entrada);
     return ok;
 }
@@ -336,7 +409,13 @@ static void agente_menu(HMENU m) {
         AppendMenuW(s, MF_STRING, IDM_AG_PERGUNTAR, t);
         AppendMenuW(s, MF_SEPARATOR, 0, NULL);
     }
-    AppendMenuW(s, MF_STRING | (g_ag.ligado ? MF_CHECKED : 0), IDM_AG_LIGAR, L"Dois cliques pergunta ao Claude");
+    AppendMenuW(s, MF_STRING | (g_ag.ligado ? MF_CHECKED : 0), IDM_AG_LIGAR, L"Dois cliques pergunta \x00e0 IA");
+    for (int i = 0; i < N_AG_MOTOR; i++) {
+        WCHAR t[32];
+        wsprintfW(t, L"Responder com o %S", AG_NOME[i]);
+        AppendMenuW(s, MF_STRING | (g_ag.motor == (AgMotor)i ? MF_CHECKED : 0), IDM_AG_MOTOR0 + i, t);
+    }
+    AppendMenuW(s, MF_SEPARATOR, 0, NULL);
     AppendMenuW(s, MF_STRING | (agente_quer_email() ? MF_CHECKED : 0), IDM_AG_EMAIL, L"Resumir e-mails novos com o Claude");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)s, L"Agente de IA");
 }

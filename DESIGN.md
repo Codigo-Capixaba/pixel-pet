@@ -123,6 +123,12 @@ leve possível em RAM e CPU**.
   marcadores que ele não consegue fechar, numa sessão sem ferramenta e sem histórico, e o que volta é só uma frase. O
   processo nasce suspenso, entra num Job e só então roda, pra morrer junto com o pet. A sessão dele é reconhecida pela
   pasta, e por isso não põe o pet no notebook.
+- **OpenCode e Codex** (só nas perguntas): as travas foram conferidas olhando o que cada um manda pro modelo, com um servidor
+  local no lugar do provedor. OpenCode: agente próprio com `"*": "deny"` e `XDG_CONFIG_HOME` numa pasta vazia; sai sem
+  ferramenta nenhuma. Codex: sandbox só leitura, aprovação `never`, web desligada e onze recursos desligados; sobra o
+  `exec` de JavaScript, que falha sem o `code_mode_host`. Nome de recurso desconhecido derruba o Codex, por isso versão antiga
+  não serve. O OpenCode fica tentando de novo quando o provedor recusa e só conta no stderr: o `cli_proc.c` junta as duas
+  saídas e dá mais 12 s depois do primeiro erro
 - **Dr. Domm:** vilão caricato (paródia genérica de vilão de quadrinho, sem nome, logo ou arte de
   terceiros): máscara de metal com rebites e grade na boca, olhos nas fendas, capuz e capa verdes,
   manoplas de metal e cinto. Letras próprias na paleta (`M H h b B E e Q q`, fora das globais).
