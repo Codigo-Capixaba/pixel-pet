@@ -1,7 +1,7 @@
 /* A janela do pet: tudo o que ele faz e tem, num lugar só. É o que o botão direito nele e o ícone da bandeja abrem.
    Incluído pelo main.c depois do menu.c: usa os static de lá e não compila sozinho. */
 
-enum { CF_SECAO, CF_ESCOLHA, CF_LIGA, CF_BOTAO, CF_NOTA }; /* botão fecha a janela; escolha e chave deixam aberta */
+enum { CF_SECAO, CF_ESCOLHA, CF_LIGA, CF_BOTAO, CF_PASSO, CF_NOTA }; /* só o botão fecha a janela; o passo é um botão que deixa aberta */
 typedef struct { int tipo, id, off; RECT r; WCHAR txt[64]; } CfgItem;
 
 #define CFG_LARG   400 /* cada coluna, em px a 96 dpi, como todas as medidas daqui */
@@ -127,6 +127,11 @@ static void cfg_bichos(void) {
     cfg_item(CF_ESCOLHA, IDM_TAM_P, L"Pequeno", 0, 4);
     cfg_item(CF_ESCOLHA, IDM_TAM_M, L"M\x00e9" L"dio", 0, 4);
     cfg_item(CF_ESCOLHA, IDM_TAM_G, L"Grande", 0, 4);
+    if (!g_skin) return;
+    wsprintfW(t, L"Skin: %d%%", g_skin_pct);
+    cfg_item(CF_NOTA, 0, t, 0, 4);
+    cfg_item(CF_PASSO, IDM_SKIN_MENOS, L"\x2212", g_skin_pct <= SKIN_PCT_MIN, 4);
+    cfg_item(CF_PASSO, IDM_SKIN_MAIS, L"+", g_skin_pct >= SKIN_PCT_MAX, 4);
 }
 
 static void cfg_acoes(void) {
@@ -279,7 +284,7 @@ static void cfg_pintar(HDC dc) {
         if (c->tipo == CF_SECAO) { cfg_texto(dc, c->txt, r, 0xE09070, 0); continue; }
         int lig = cfg_ligado(c->id), u = cfg_px(1) > 0 ? cfg_px(1) : 1;
         if (c->tipo == CF_NOTA) { r.left += cfg_px(8); cfg_texto(dc, c->txt, r, 0x7D8590, 0); continue; }
-        if (c->tipo == CF_BOTAO) {
+        if (c->tipo == CF_BOTAO || c->tipo == CF_PASSO) {
             int b = k == g_cfg.foco ? 0x8B949E : 0x30363D, f = c->off ? 0x0D1117 : k == g_cfg.hover ? 0x30363D : 0x1C2128;
             cfg_ret(dc, r.left + 2 * u, r.top + 2 * u, r.right - 2 * u, r.bottom - 2 * u, (unsigned)b);
             cfg_ret(dc, r.left + 3 * u, r.top + 3 * u, r.right - 3 * u, r.bottom - 3 * u, (unsigned)f);
@@ -435,7 +440,7 @@ static void config_abrir(int bandeja) {
     if (!g_extra) extra_sincronizar();
     if (!(g_cfg.i = calloc(CFG_MAX, sizeof *g_cfg.i))) return;
     GetCursorPos(&g_cfg.pt);
-    Ret corpo = { (int)g_pet.x, (int)g_pet.y, (int)g_pet.x + g_pet.w, (int)g_pet.y + g_pet.h };
+    Ret corpo = { (int)g_pet.x, (int)g_pet.y - g_alto, (int)g_pet.x + g_pet.w, (int)g_pet.y + g_pet.h };
     Ret tela = tela_do_ponto(bandeja ? g_cfg.pt : (POINT){ (corpo.l + corpo.r) / 2, (corpo.t + corpo.b) / 2 });
     g_cfg.alvo = 0;
     g_cfg.hover = g_cfg.foco = -1;

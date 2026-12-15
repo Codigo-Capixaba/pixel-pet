@@ -379,7 +379,7 @@ static void agente_abrir(void) {
     if (!g_ag.ligado || g_extra) return;
     if (g_ag.wnd) { SetForegroundWindow(g_ag.wnd); return; }
     if (cli_ocupado(CLI_PERGUNTA)) { g_aviso_pend = L"Ainda estou pensando na outra\x2026"; return; }
-    Ret corpo = { (int)g_pet.x, (int)g_pet.y, (int)g_pet.x + g_pet.w, (int)g_pet.y + g_pet.h };
+    Ret corpo = { (int)g_pet.x, (int)g_pet.y - g_alto, (int)g_pet.x + g_pet.w, (int)g_pet.y + g_pet.h };
     POINT c = { (corpo.l + corpo.r) / 2, (corpo.t + corpo.b) / 2 };
     g_ag.dpi = (int)GetDpiForWindow(g_wnd);
     if (g_ag.dpi < 96) g_ag.dpi = 96;
