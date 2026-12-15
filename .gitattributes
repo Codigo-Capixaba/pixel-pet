@@ -1,5 +1,8 @@
 # Gerado por tools/gerar_bichos.mjs: no PR aparece recolhido e, em conflito de merge, o git não tenta
 # misturar as versões. Resolva rodando `node tools/gerar_bichos.mjs` depois de resolver os .mjs.
 src/bichos.h linguist-generated=true -merge
-# Gerado por tools/empacotar_hd.py (PNGs embutidos do Shih Tzu HD).
+# Gerado por tools/empacotar_hd.py (PNGs embutidos dos bichos HD).
 src/shih_tzu_hd.h linguist-generated=true -merge
+src/jinbe_hd.h linguist-generated=true -merge
+# Gerado por tools/gerar_biblia.py (versículos comprimidos).
+src/biblia.bin binary linguist-generated=true

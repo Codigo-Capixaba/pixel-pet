@@ -1,0 +1,17 @@
+{
+  "error": {
+    "code": 429,
+    "message": "Quota exceeded for quota metric 'Weather requests' and limit 'Weather requests per minute' of service 'weather.googleapis.com'.",
+    "status": "RESOURCE_EXHAUSTED",
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "RATE_LIMIT_EXCEEDED",
+        "domain": "googleapis.com",
+        "metadata": {
+          "service": "weather.googleapis.com"
+        }
+      }
+    ]
+  }
+}

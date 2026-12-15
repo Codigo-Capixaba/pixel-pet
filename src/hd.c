@@ -56,9 +56,7 @@ static struct {
     FnGpDispose dispose;
 } g_gp;
 
-static int gp_iniciar(void) {
-    if (g_gp.tentou) return g_gp.ok;
-    g_gp.tentou = 1;
+static int gp_carregar(void) {
     g_gp.dll = LoadLibraryExW(L"gdiplus.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!g_gp.dll) return 0;
     g_gp.startup     = (FnGpStartup)(void *)GetProcAddress(g_gp.dll, "GdiplusStartup");
@@ -73,12 +71,21 @@ static int gp_iniciar(void) {
         || !g_gp.lock || !g_gp.unlock || !g_gp.dispose) return 0;
     GpStartupInput in = { 1, NULL, FALSE, FALSE };
     if (g_gp.startup(&g_gp.token, &in, NULL) != 0) return 0;
-    g_gp.ok = 1;
     return 1;
 }
 
+static int gp_iniciar(void) {
+    static SRWLOCK trava = SRWLOCK_INIT;
+    AcquireSRWLockExclusive(&trava);
+    if (!g_gp.tentou) g_gp.ok = gp_carregar();
+    g_gp.tentou = 1;
+    int ok = g_gp.ok;
+    ReleaseSRWLockExclusive(&trava);
+    return ok;
+}
+
 /* Decodifica um PNG da memória em pixels BGRA pré-multiplicados (malloc; o chamador dá free). */
-static unsigned *decodificar_png(const unsigned char *dados, unsigned len, int *ow, int *oh) {
+unsigned *hd_decodificar(const unsigned char *dados, unsigned len, int *ow, int *oh) {
     if (!dados || !len || !gp_iniciar()) return NULL;
     HGLOBAL hg = GlobalAlloc(GMEM_MOVEABLE, len);
     if (!hg) return NULL;
@@ -94,7 +101,7 @@ static unsigned *decodificar_png(const unsigned char *dados, unsigned len, int *
     if (r != 0 || !bmp) return NULL;
     UINT w = 0, h = 0;
     unsigned *px = NULL;
-    if (g_gp.get_w(bmp, &w) == 0 && g_gp.get_h(bmp, &h) == 0 && w > 0 && h > 0 && w <= 2048 && h <= 2048) {
+    if (g_gp.get_w(bmp, &w) == 0 && g_gp.get_h(bmp, &h) == 0 && w > 0 && h > 0 && w <= HD_PNG_MAX && h <= HD_PNG_MAX) {
         GpRect rc = { 0, 0, (INT)w, (INT)h };
         GpBitmapData bd = { 0 };
         if (g_gp.lock(bmp, &rc, GP_LOCK_READ, GP_FMT_32BPP_PARGB, &bd) == 0) {
@@ -116,7 +123,7 @@ static unsigned *decodificar_png(const unsigned char *dados, unsigned len, int *
 
 /* Redimensiona BGRA pré-multiplicado: média exata por área ao reduzir (nítido sem serrilhado)
    e bilinear ao ampliar (telas com DPI muito alto). */
-static unsigned *redimensionar(const unsigned *src, int sw, int sh, int dw, int dh) {
+unsigned *hd_redimensionar(const unsigned *src, int sw, int sh, int dw, int dh) {
     unsigned *dst = (unsigned *)calloc((size_t)dw * dh, 4);
     if (!dst) return NULL;
     if (dw == sw && dh == sh) {
@@ -201,7 +208,7 @@ static unsigned *redimensionar(const unsigned *src, int sw, int sh, int dw, int 
     return dst;
 }
 
-static unsigned misturar(unsigned dst, unsigned src) {
+unsigned hd_misturar(unsigned dst, unsigned src) {
     unsigned sa = src >> 24;
     if (sa == 0) return dst;
     if (sa == 255 || dst == 0) return src;
@@ -242,13 +249,15 @@ typedef struct {
     int nquadros;
     const HdPng *fones;
     int nfones;
-    HdPose pose[HD_N_POSES], fone[HD_N_POSES];
+    HdPose pose[HD_N_TODAS], fone[HD_N_TODAS];
 } HdBicho;
 
 #include "shih_tzu_hd.h"
+#include "jinbe_hd.h"
 
 static const HdBicho HD_BICHOS[] = {
     HD_BICHO_SHIH_TZU,
+    HD_BICHO_JINBE,
 };
 #define N_HD_BICHOS ((int)(sizeof(HD_BICHOS) / sizeof(HD_BICHOS[0])))
 
@@ -259,7 +268,7 @@ typedef struct {
     unsigned **com_fone; /* [nquadros] */
 } HdCache;
 
-static HdCache g_cache[N_HD_BICHOS];
+static _Thread_local HdCache g_cache[N_HD_BICHOS];
 
 static void cache_limpar(int id) {
     HdCache *c = &g_cache[id];
@@ -292,9 +301,9 @@ static unsigned *obter_quadro(int id, int qi, int com_fone, int esc) {
     const HdQuadro *q = &b->quadros[qi];
     if (!c->normal[qi]) {
         int sw = 0, sh = 0;
-        unsigned *raw = decodificar_png(q->png, q->len, &sw, &sh);
+        unsigned *raw = hd_decodificar(q->png, q->len, &sw, &sh);
         if (!raw) return NULL;
-        c->normal[qi] = redimensionar(raw, sw, sh, tw, th);
+        c->normal[qi] = hd_redimensionar(raw, sw, sh, tw, th);
         free(raw);
         if (!c->normal[qi]) return NULL;
     }
@@ -305,14 +314,14 @@ static unsigned *obter_quadro(int id, int qi, int com_fone, int esc) {
         memcpy(copia, c->normal[qi], (size_t)tw * th * 4);
         int fw0 = 0, fh0 = 0;
         const HdPng *fp = &b->fones[q->fone_tipo - 1];
-        unsigned *fraw = decodificar_png(fp->png, fp->len, &fw0, &fh0);
+        unsigned *fraw = hd_decodificar(fp->png, fp->len, &fw0, &fh0);
         if (fraw) {
             int dfw = (q->fw * tw + b->src_w / 2) / b->src_w;
             int dfh = (q->fh * th + b->src_h / 2) / b->src_h;
             int dfx = (q->fx * tw + b->src_w / 2) / b->src_w;
             int dfy = (q->fy * th + b->src_h / 2) / b->src_h;
             if (dfw > 0 && dfh > 0) {
-                unsigned *fesc = redimensionar(fraw, fw0, fh0, dfw, dfh);
+                unsigned *fesc = hd_redimensionar(fraw, fw0, fh0, dfw, dfh);
                 if (fesc) {
                     for (int y = 0; y < dfh; y++) {
                         int dy = dfy + y;
@@ -320,7 +329,7 @@ static unsigned *obter_quadro(int id, int qi, int com_fone, int esc) {
                         for (int x = 0; x < dfw; x++) {
                             int dx = dfx + x;
                             if (dx < 0 || dx >= tw) continue;
-                            copia[(size_t)dy * tw + dx] = misturar(copia[(size_t)dy * tw + dx], fesc[(size_t)y * dfw + x]);
+                            copia[(size_t)dy * tw + dx] = hd_misturar(copia[(size_t)dy * tw + dx], fesc[(size_t)y * dfw + x]);
                         }
                     }
                     free(fesc);
@@ -341,14 +350,14 @@ int hd_id_por_nome(const wchar_t *nome) {
 }
 
 int hd_nquadros(int id, int pose, int fone) {
-    if (id < 0 || id >= N_HD_BICHOS || pose < 0 || pose >= HD_N_POSES) return 0;
+    if (id < 0 || id >= N_HD_BICHOS || pose < 0 || pose >= HD_N_TODAS) return 0;
     const HdPose *p = fone ? &HD_BICHOS[id].fone[pose] : &HD_BICHOS[id].pose[pose];
     return p->n;
 }
 
 int hd_desenhar(int id, int pose, int idx, int fone, int giro, int espelhar,
                 unsigned *dst, int dw, int dh, int x0, int y0, int esc) {
-    if (id < 0 || id >= N_HD_BICHOS || pose < 0 || pose >= HD_N_POSES || !dst || esc < 1) return 0;
+    if (id < 0 || id >= N_HD_BICHOS || pose < 0 || pose >= HD_N_TODAS || !dst || esc < 1) return 0;
     const HdPose *p = fone ? &HD_BICHOS[id].fone[pose] : &HD_BICHOS[id].pose[pose];
     if (p->n <= 0) return 0;
     int qi = p->idx[(idx >= 0 ? idx : 0) % p->n];
@@ -373,7 +382,7 @@ int hd_desenhar(int id, int pose, int idx, int fone, int giro, int espelhar,
             else if (giro == 2) { sx = tw - 1 - d; sy = th - 1 - y; }
             else if (giro == 3) { sx = tw - 1 - y; sy = d; }
             unsigned px = src[(size_t)sy * tw + sx];
-            if (px >> 24) dst[(size_t)dy * dw + dx] = misturar(dst[(size_t)dy * dw + dx], px);
+            if (px >> 24) dst[(size_t)dy * dw + dx] = hd_misturar(dst[(size_t)dy * dw + dx], px);
         }
     }
     return 1;
@@ -394,9 +403,13 @@ int hd_desenhar_icone(int id, unsigned *dst, int s, int ligado) {
     if (b->pose[HD_P_PARADO].n <= 0) return 0;
     int qi = b->pose[HD_P_PARADO].idx[0];
     int sw = 0, sh = 0;
-    unsigned *raw = decodificar_png(b->quadros[qi].png, b->quadros[qi].len, &sw, &sh);
-    if (!raw) return 0;
+    unsigned *raw = hd_decodificar(b->quadros[qi].png, b->quadros[qi].len, &sw, &sh);
+    int ok = raw && hd_icone(raw, sw, sh, dst, s, ligado);
+    free(raw);
+    return ok;
+}
 
+int hd_icone(const unsigned *raw, int sw, int sh, unsigned *dst, int s, int ligado) {
     /* Recorta a caixa útil (não transparente) para o cachorrinho preencher bem o ícone 16x16/32x32 */
     int x0 = sw, y0 = sh, x1 = 0, y1 = 0;
     for (int y = 0; y < sh; y++)
@@ -407,16 +420,15 @@ int hd_desenhar_icone(int id, unsigned *dst, int s, int ligado) {
                 if (x > x1) x1 = x;
                 if (y > y1) y1 = y;
             }
-    if (x1 < x0 || y1 < y0) { free(raw); return 0; }
+    if (x1 < x0 || y1 < y0) return 0;
     int bw = x1 - x0 + 1, bh = y1 - y0 + 1, lado = bw > bh ? bw : bh;
     unsigned *quad = (unsigned *)calloc((size_t)lado * lado, 4);
-    if (!quad) { free(raw); return 0; }
+    if (!quad) return 0;
     int px0 = (lado - bw) / 2, py0 = (lado - bh) / 2;
     for (int y = 0; y < bh; y++)
         memcpy(quad + (size_t)(py0 + y) * lado + px0, raw + (size_t)(y0 + y) * sw + x0, (size_t)bw * 4);
-    free(raw);
 
-    unsigned *esc = redimensionar(quad, lado, lado, s, s);
+    unsigned *esc = hd_redimensionar(quad, lado, lado, s, s);
     free(quad);
     if (!esc) return 0;
     for (int i = 0; i < s * s; i++) {
@@ -436,8 +448,12 @@ int hd_desenhar_icone(int id, unsigned *dst, int s, int ligado) {
     return 1;
 }
 
-void hd_encerrar(void) {
+void hd_soltar(void) {
     for (int i = 0; i < N_HD_BICHOS; i++) cache_limpar(i);
+}
+
+void hd_encerrar(void) {
+    hd_soltar();
     if (g_gp.ok) {
         g_gp.shutdown(g_gp.token);
         g_gp.ok = 0;

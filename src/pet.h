@@ -17,7 +17,9 @@ typedef enum {
     E_CORRENDO, E_CHUTANDO, E_SALTO, E_ARREMESSO, E_VOANDO,
     /* vôlei: pega a bola, levanta, joga pro alto, corre e salta pro saque viagem */
     E_SEGURANDO, E_LANCANDO, E_APROXIMANDO, E_SAQUE,
-    E_IMPULSO /* agacha pra saltar: entre a corrida e o E_SAQUE */
+    E_IMPULSO, /* agacha pra saltar: entre a corrida e o E_SAQUE */
+    E_JANELA,  /* de costas na janela de casa, olhando a foto; fica até pet_sair_janela ou um clique */
+    E_ALMOCO   /* sentado comendo, até pet_rotina ou um clique */
 } Estado;
 
 /* o que cada bicho faz enquanto você digita (Bicho.acao no bichos.h); 0 = cesta, o padrão */
@@ -456,15 +458,23 @@ typedef struct {
     int andar, escalar, dancar; /* ações ligadas no menu (pet_init liga) */
     int amigo; float amigo_x; /* boneco de um colega na tela: x do centro dele (main atualiza) */
     int seguindo; /* só no E_ANDANDO que começou assim: 1 visita o colega e acena, 3 caça (pega-pega), 4 foge de quem caça */
-    int pega_pega; /* há outro pet nesta tela (processo vizinho): visitar pode virar pega-pega (o main liga) */
+    int pega_pega; /* há outro pet nesta tela (um vizinho): visitar pode virar pega-pega (o main liga) */
     int pegou;     /* alcançou quem caçava: o main avisa o vizinho e zera */
+    /* janela de casa: o main liga janela_pode no sorteio e a próxima decisão vira o pedido (pediu_janela);
+       indo_janela = andando até janela_x (centro do pet na chegada) */
+    int janela_pode, pediu_janela, indo_janela;
+    float janela_x;
+    int indo_escalar; float escalar_x; /* "Escalar" do menu: andando até escalar_x (o x do corpo na borda) */
+    int sentar_fixo;                   /* "Sentar" do menu: fica até o clique, o arrasto ou "Levantar" */
     int sono_pendente; /* mandaram dormir lá no alto: dorme ao pousar */
+    int cama;          /* E_DORMINDO na cama da rotina; qualquer mudar() zera */
     int na_tabua; Ret tabua; /* em cima de plataforma do usuário: não sai dela andando nem escala */
     Escada escada;
     int digitando, arremessar; /* você digitando; arremessar ligado no menu (pet_init liga) */
     int desligado;             /* Desligar na bandeja: escondido, ignora digitação, Claude e música */
     int acao;                  /* ACAO_*: do bicho escolhido (o main passa com pet_set_acao) */
     int luta_pedida;           /* CENA_*: cena pedida no menu no ar (voo, queda, pulo); começa ao pousar */
+    int ritmo;                 /* de cada 10 decisões, quantas são fazer alguma coisa; 0 = RITMO_PADRAO */
     int subida;                /* SUBIDA_*: do bicho escolhido (o main passa com pet_set_subida) */
     Voo voo;
     Arremesso arr;
@@ -497,6 +507,7 @@ typedef struct { int com_som, silencio, ativo; } DetectorMusica;
 #define QUIQUE      0.6f  /* fração do vx que sobra ao bater na borda */
 #define ATRITO_AR   0.99f
 #define VEL_ESCALAR 4.0f
+#define RITMO_PADRAO   8
 #define CHANCE_ESCALAR 80  /* % de vezes que encara a parede em vez de virar */
 #define EMPURRAO_PAREDE 4.0f
 #define VEL_CORRER  5.0f
@@ -574,6 +585,22 @@ void escada_encerrar(Pet *p);               /* acaba o evento de subir: as tábu
 void pet_plataforma_clicada(Pet *p, int i); /* some a i; se é a dele ou a próxima, acaba o evento */
 void pet_clique(Pet *p, unsigned (*rnd)(void));
 void pet_pegar(Pet *p);
+/* anda até alvo_cx por no máximo JANELA_TICKS e fica de costas (E_JANELA); parede ou tempo, desiste.
+   0 = ocupado, na escada ou na tábua */
+#define JANELA_TICKS 100
+/* rotina do dia: de noite vai pra cama (E_DORMINDO com Pet.cama) e ao meio-dia almoça (E_ALMOCO), depois de
+   ROTINA_OCIOSO_S sem ninguém mexer nele */
+typedef enum { ROT_LIVRE, ROT_NOITE, ROT_ALMOCO } Rotina;
+#define ROTINA_OCIOSO_S 60
+Rotina rotina_do_horario(int h, int m); /* hora inválida = livre */
+int  pet_rotina(Pet *p, Rotina r, int seg_sem_mexer, int dormiu_manual); /* 1 = mudou de estado */
+int  pet_ir_janela(Pet *p, float alvo_cx);
+void pet_sair_janela(Pet *p);
+void pet_parar(Pet *p); /* andando ou atrás da bola: para onde está */
+/* "Escalar" do menu: anda até a borda mais perto da tela em que está e sobe; 0 = no ar, ocupado ou numa tábua */
+int  pet_ir_escalar(Pet *p, const Telas *t);
+void pet_sentar(Pet *p, int ativo); /* "Sentar" / "Levantar" do menu */
+int  pet_avisar(Pet *p, int pulo); /* aceno (ou pulo) de um aviso; 0 = ocupado, só o balão */
 int  pet_pensar(Pet *p, int ticks); /* pensa à toa por ticks; 0 se está ocupado (não interrompe) */
 void pet_soltar(Pet *p, const Telas *t, float vx, float vy); /* velocidade do arremesso, px/tick */
 /* o usuário soltou o arrasto: quem voa (SUBIDA_VOO) desliza com o impulso, paira 3 a 10 s e desce flutuando
@@ -713,5 +740,9 @@ int  pet_cacar(Pet *p);
 int  pet_fugir(Pet *p);
 int  pet_cacando(const Pet *p);
 int  pet_sacando(const Pet *p); /* do pegar ao fim do salto: o main roda o pet a 30 fps */
+
+/* onde abrir um cartão bw x bh: à direita do corpo, ou à esquerda se não couber; sempre dentro da tela. A base fica na
+   altura do topo da cabeça (3/8 do corpo) */
+Ret  posicao_balao(Ret corpo, int bw, int bh, int folga, Ret tela);
 
 #endif

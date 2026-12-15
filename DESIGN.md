@@ -82,11 +82,11 @@ leve possível em RAM e CPU**.
   útil); com telas empilhadas ele atravessa pra de baixo; tela vizinha com chão mais alto ou vão
   sem monitor viram parede. Soltar fora de qualquer tela puxa pra mais próxima.
 - **Botão direito / ícone na bandeja:** enquanto o pet roda, fica um ícone (o próprio bicho) na área de
-  notificação. O menu tem: Dormir/Acordar, Chamar aqui (volta pro meio da tela), Criar plataforma, Tamanho
-  (P/M/G), Bichinho, Reagir ao Claude Code (liga/desliga) e Fechar. Config salva em
+  notificação. Os dois abrem a mesma janela (`config_tela.c`), com todos os comandos; não há menu do Windows.
+  Config salva em
   `%LOCALAPPDATA%\pixel-pet\config.ini`.
-- **Bichinhos:** submenu "Bichinho" troca o personagem (original + gato, sapo, fantasminha,
-  pinguim, robozinho, gotinha, Chico, Gemini, gatinho laranja, basquete, Dr. Domm, capivara, Shih Tzu); muda o visual e, por bicho, a ação de
+- **Bichinhos:** a grade "Bichinho" troca o personagem (original + gato, sapo, fantasminha,
+  pinguim, robozinho, gotinha, Chico, Gemini, gatinho laranja, basquete, Dr. Domm, capivara, Shih Tzu, Jinbe); muda o visual e, por bicho, a ação de
   digitação (`acao`: cesta, o padrão, ou raio), o balão do clique (`pensando`, NULL =
   "Cerebrando…") e os bordões. Novos bichos entram sempre no fim da tabela, para o índice salvo no
   `config.ini` continuar valendo. Cada bicho é um arquivo em `tools/bichos/` (desenho base, poses
@@ -101,16 +101,40 @@ leve possível em RAM e CPU**.
   conflito de merge, rode o gerador de novo em vez de resolver à mão). Cada bicho tem paleta própria; fone e notebook
   usam a `PALETA` global, por isso `P/p/G/g` são reservadas. Spec:
   [docs/superpowers/specs/2026-12-04-bichinhos-design.md](docs/superpowers/specs/2026-12-04-bichinhos-design.md).
-- **Sprites HD (`src/hd.c`, `src/hd.h`, Shih Tzu):** um bicho pode ter um pacote de quadros PNG em alta
-  definição (192×160, correspondendo a 24×20 unidades de sprite, centrado no pet e alinhado nos pés)
-  embutido em C (`tools/empacotar_hd.py` gera `src/shih_tzu_hd.h` a partir de `tools/hd/shih-tzu/`,
+- **Sprites HD (`src/hd.c`, `src/hd.h`, Shih Tzu e Jinbe):** um bicho pode ter um pacote de quadros PNG em alta
+  definição (Shih Tzu 192×160, Jinbe 366×305, sempre na proporção de 24×20 unidades de sprite, centrado no pet e alinhado nos pés)
+  embutido em C (`tools/empacotar_hd.py` gera `src/<bicho>_hd.h` a partir de `tools/hd/<bicho>/`,
   commitado para o build não depender de Python). O `hd.c` carrega `gdiplus.dll` sob demanda (como o
   `uxtheme.dll`), decodifica cada PNG na primeira vez que aparece, redimensiona por área exata na
   escala atual (`g_esc`) em BGRA pré-multiplicado (mesmo formato do `UpdateLayeredWindow`) e guarda no
   cache; quem não usa bicho HD não gasta RAM extra. Poses de música usam quadros dedicados (parado,
   dormindo, notebook, dancinha) ou sobrepõem fones finos (frente, perfil 3/4, costas) na âncora de
   cada quadro. O `Bicho` também continua com o desenho 20×16 em `tools/bichos/shih-tzu.mjs` como
-  fallback seguro. Funciona no pet principal, nos extras/remotos e no ícone da bandeja.
+  fallback seguro. O Jinbe é pixel art de 52×61 células, desenhada por `tools/gerar_jinbe.py` (grava os PNGs
+  e o `manifest.json`), e tem os quadros de fone inteiros, sem sobreposição. Ele traz poses que os outros não têm (`HD_CAMA` a
+  `HD_COSTAS`, depois das `N_POSES`); bicho sem elas usa as comuns, com a cama e a tigela de sprite. Funciona no pet principal, nos extras/remotos e no ícone da bandeja.
+- **Skins externas** (`skin.c`): o mesmo `skin.ini` da variante do Davi, com as chaves dos tempos do motor dele
+  ignoradas (`passo`, `toques`, `trecho`...). O relógio é o do quadro (fps da skin), não o do passo. Cada PNG
+  é lido na primeira vez que aparece, recortado e guardado na escala; passou de 48 MB, o cache recomeça. Nome de
+  pasta e de arquivo só aceita letra, número, `_`, `-` e `.`, então o manifesto não sai da pasta da skin.
+- **Agente de IA** (`agente.c`, `cli_proc.c`, `agente_tela.c`): `claude -p` com `--safe-mode --restricted`, `dontAsk` e
+  `--tools ""`, com o texto pelo stdin. O `--setting-sources` sozinho não bastava: a sessão ainda lia o `CLAUDE.md`
+  global da pessoa. Só com `pastas=` entram Read, Grep e Glob, presos a elas. O e-mail é texto de estranho: vai entre
+  marcadores que ele não consegue fechar, numa sessão sem ferramenta e sem histórico, e o que volta é só uma frase. O
+  processo nasce suspenso, entra num Job e só então roda, pra morrer junto com o pet. A sessão dele é reconhecida pela
+  pasta, e por isso não põe o pet no notebook.
+- **Vários pets, um processo:** cada pet é uma thread com as janelas, os timers e o estado dela. No `main.c` e nos pedaços
+  dele, o que é `DO_PET` (`_Thread_local`) existe uma vez por pet; o que é só `static` vale pro processo, e só o principal
+  mexe: bandeja, rede, avisos, agente e atualização. Os vizinhos se enxergam por uma tabela comum, cada um escrevendo na
+  sua linha. Pra fechar um extra o principal pede e espera, nunca mata a thread. Com 4 pets, a memória privada caiu de
+  13,4 MB (um processo cada) pra 4,8 MB; em troca, um erro fatal num pet derruba todos.
+- **OpenCode e Codex** (só nas perguntas): as travas foram conferidas olhando o que cada um manda pro modelo, com um servidor
+  local no lugar do provedor. OpenCode: agente próprio com `"*": "deny"` e `XDG_CONFIG_HOME` e `OPENCODE_TEST_HOME` numa pasta vazia (sem a
+  segunda ele lia o `~/.opencode` e subia os MCPs de lá); sai sem
+  ferramenta nenhuma. Codex: sandbox só leitura, aprovação `never`, web desligada e onze recursos desligados; sobra o
+  `exec` de JavaScript, que falha sem o `code_mode_host`. Nome de recurso desconhecido derruba o Codex, por isso versão antiga
+  não serve. O OpenCode fica tentando de novo quando o provedor recusa e só conta no stderr: o `cli_proc.c` junta as duas
+  saídas e dá mais 12 s depois do primeiro erro
 - **Dr. Domm:** vilão caricato (paródia genérica de vilão de quadrinho, sem nome, logo ou arte de
   terceiros): máscara de metal com rebites e grade na boca, olhos nas fendas, capuz e capa verdes,
   manoplas de metal e cinto. Letras próprias na paleta (`M H h b B E e Q q`, fora das globais).
@@ -211,8 +235,8 @@ leve possível em RAM e CPU**.
     `pet_lutar_agora` marca `luta_pedida`: no chão (ou dormindo, que acorda) a cena começa já, com
     `raio.manual`; voando, ele desce (`voo_descer`) e luta ao pousar; caindo, pulando, escalando
     (solta da parede) ou na escada (as tábuas somem), ao chegar no chão. Arrastar, soltar, trocar a
-    ação, dormir ou desligar desfazem o pedido. É o único caminho da luta: funciona com **Disparar
-    raio enquanto digito** marcado ou não (essa opção liga e desliga só o raio da digitação), não
+    ação, dormir ou desligar desfazem o pedido. É o único caminho da luta: funciona com **Raio
+    ao digitar** marcado ou não (essa opção liga e desliga só o raio da digitação), não
     para quando a digitação começa ou para; clique, arrastar, Desligar, troca de bicho, mudança de
     tela e a rede seguem encerrando. Sem lugar pra cena, um raio só e acabou; sem lugar nem pro raio,
     nada. Com ela em cena ou pendente, o "dormir
@@ -340,7 +364,14 @@ leve possível em RAM e CPU**.
 - Compilado com `zig cc` para um `.exe` GUI único, sem dependências. As cenas do Dr. Domm ficam
   à parte: a lógica no `cenas.c` (divide helpers com o `pet.c` pelo `pet_interno.h`) e as janelas no
   `cenas_tela.c`, que o `main.c` inclui no meio dele. Por isso o simulador dos testes, que inclui o
-  `main.c` sobre um Windows falso, cobre as janelas das cenas sem mudança.
+  `main.c` sobre um Windows falso, cobre as janelas das cenas sem mudança. O sinal do Claude, a
+  rede, o menu e as câmeras seguem o mesmo padrão (`claude_sinal.c`, `rede_tela.c`, `menu.c`,
+  `camera_tela.c`, `casa_tela.c`, `ponte_tela.c`): recurso novo ganha o arquivo dele e só encosta no `main.c` pra se ligar.
+- Avisos: cada fonte (`lembretes_tela.c`, `versiculos_tela.c`, `outlook_tela.c`, `clima_tela.c`) só põe na fila;
+  quem decide a hora e desenha é o `avisos_tela.c`. A ordem do enum em `avisos.h` é a prioridade. O que já foi
+  avisado só é marcado quando o balão aparece, e tudo vem desligado de fábrica. Os arquivos do usuário
+  (`lembretes.md`, `versiculos.txt`) são só lidos, fora a linha que o agente de IA acrescenta a pedido; do Outlook nada vai pra disco. Sem versículo do usuário, sai um do
+  `biblia.bin` (LZMS do `cabinet.dll`), descomprimido só na hora de sortear; no disco ficam só a semente e a posição.
 - Sprites desenhados em código (matriz de pixels por quadro, paleta pequena), escalados ×3–4 em
   bitmap 32-bit com alpha e exibidos via `UpdateLayeredWindow` (per-pixel alpha → clique passa
   fora do bicho).

@@ -15,5 +15,6 @@ import basquete from './basquete.mjs';
 import drDomm from './dr-domm.mjs';
 import capivara from './capivara.mjs';
 import shihTzu from './shih-tzu.mjs';
+import jinbe from './jinbe.mjs';
 
-export default [gato, sapo, fantasminha, pinguim, robozinho, gotinha, chico, gemini, gatoLaranja, basquete, drDomm, capivara, shihTzu];
+export default [gato, sapo, fantasminha, pinguim, robozinho, gotinha, chico, gemini, gatoLaranja, basquete, drDomm, capivara, shihTzu, jinbe];

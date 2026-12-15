@@ -13,7 +13,8 @@ As folhas saem de `python tools/gerar_variantes.py` (precisa de Pillow), lendo `
 Além do original, dá pra trocar o bicho pelo menu **Bichinho**: gato, sapo, fantasminha, pinguim,
 robozinho, gotinha, o Chico (cachorro salsicha), o Gemini (estrelinha), o gatinho laranja (malhado),
 a bola de basquete (de gorro de Natal), a capivara, o **Shih Tzu** (em alta definição, com ilustração
-2D pintada) e o
+2D pintada), o **Jinbe** (também em alta definição, homem-peixe de quimono, com cama, marmita, carta,
+soco e espreguiçada só dele) e o
 **Dr. Domm**, um vilão caricato de máscara de metal, capuz e capa verde, que fala de si mesmo na
 terceira pessoa. Todos fazem as mesmas coisas (o Dr. Domm voa parede acima em vez de escalar, voa
 em vez de subir a escada de tábuas, enquanto você digita dispara o Raio Domm no lugar da cesta e,
@@ -23,11 +24,12 @@ cada um:
 [fantasminha](docs/variantes-fantasminha.png), [pinguim](docs/variantes-pinguim.png),
 [robozinho](docs/variantes-robozinho.png), [gotinha](docs/variantes-gotinha.png),
 [Chico](docs/variantes-chico.png), [Gemini](docs/variantes-gemini.png),
-[gatinho laranja](docs/variantes-gato-laranja.png), [basquete](docs/variantes-basquete.png), [Dr. Domm](docs/variantes-domm.png), [capivara](docs/variantes-capivara.png), [Shih Tzu](docs/variantes-shih-tzu.png).
+[gatinho laranja](docs/variantes-gato-laranja.png), [basquete](docs/variantes-basquete.png), [Dr. Domm](docs/variantes-domm.png), [capivara](docs/variantes-capivara.png), [Shih Tzu](docs/variantes-shih-tzu.png), [Jinbe](docs/variantes-jinbe.png).
 
 > **Projeto de fã, não oficial.** Inspirado no mascote do Claude Code, mas com personagem e sprites
 > desenhados do zero. Não é afiliado, patrocinado nem endossado pela Anthropic. "Claude" e
-> "Claude Code" são marcas da Anthropic.
+> "Claude Code" são marcas da Anthropic. O bichinho Jinbe é homenagem de fã ao personagem de One Piece,
+> que pertence aos seus donos; o desenho foi feito do zero.
 
 ## O que ele faz
 
@@ -106,7 +108,7 @@ cada um:
   luta nem com a Chegada em Wakanda; encerram a cena as mesmas coisas que encerram a luta.
 - **Música:** quando sai som contínuo do PC ele põe fone e segue a vida normal (anda, escala, senta,
   digita), com uma dancinha e notinhas de vez em quando. Som curto (o "plim" de uma notificação)
-  não conta.
+  não conta, nem voz de chamada: com o microfone em uso (Teams, Zoom, navegador) o fone sai.
 - **Bola:** liga pelo menu. Você pega a bola com o mouse e arremessa (ou clica pra dar um toquinho);
   ela quica, rola e para. De vez em quando ele corre atrás e fica chutando, até cansar depois de
   alguns chutes. Se a bola parar em cima de outra janela, ele desiste.
@@ -194,16 +196,20 @@ Ele aparece caindo do topo da tela onde está o mouse. Só uma instância roda p
 ## Menu
 
 Clique com o botão direito no bicho ou no ícone dele na bandeja do sistema (no ícone, o clique
-esquerdo abre o mesmo menu):
+esquerdo também serve) e abre a janela do pet, com tudo à vista. Escolhas e chaves valem na hora, ficam
+salvas e a janela continua aberta; botão faz o que diz e fecha ela. Tab, setas e espaço também servem, e
+Esc ou clicar fora fecha:
 
 - **Desligar / Ligar:** Desligar esconde tudo (bicho, bola, tábuas, cesta, raio, Tór e balão), para os timers
   e passa a ignorar digitação, Claude Code e música; o processo continua aberto, só com o ícone
-  cinza na bandeja ("Pixel Pet (desligado)"). Desligado, o menu tem só **Ligar** e **Fechar** (e,
+  cinza na bandeja ("Pixel Pet (desligado)"). Desligado, a janela tem só **Ligar** e **Fechar o pet** (e,
   com o Dr. Domm, o **Lutar agora**, a **Chegada em Wakanda** e a **Cena do martelo** cinza).
   Ligar traz ele de volta caindo de onde estava (ou no meio da tela do mouse, se abriu desligado),
   com as suas tábuas, e tudo volta a funcionar. Fica salvo: se fechar desligado, abre desligado.
+  Com **Avisos** ligados, desligado ele guarda o que chegar: a dica do ícone conta quantos ("Pixel Pet (desligado): 2 avisos
+  guardados"), reunião e lembrete também viram uma notificação do Windows, sem som, e clicar nela liga o pet
 - **Lutar agora** (só com o Dr. Domm): o único jeito de ver a luta com o Tór. Começa na hora, sem
-  digitar, com **Disparar raio enquanto digito** marcado ou não, e não para quando você começa ou
+  digitar, com **Raio ao digitar** marcado ou não, e não para quando você começa ou
   para de digitar. Voando, ele desce e luta ao pousar; dormindo, acorda e luta; sem espaço pra cena,
   solta um raio no lugar. Fica cinza desligado ou com o raio, a luta, a Chegada em Wakanda ou a Cena
   do martelo em cena.
@@ -214,25 +220,159 @@ esquerdo abre o mesmo menu):
   Capitão. Os mesmos casos do **Lutar agora**: começa na hora, voando ele desce e começa ao pousar,
   dormindo acorda, sem espaço solta um raio; cinza desligado ou com o raio ou outra cena em cena.
 - **Dormir / Acordar**
+- **Sentar / Levantar:** fica sentado até você clicar nele, arrastar ou mandar levantar
+- **Escalar:** vai até a borda mais perto e sobe, mesmo com a escalada automática desligada
 - **Chamar aqui:** traz o pet pra tela onde está o mouse
 - **Criar plataforma:** uma tábua sua, embaixo do mouse (veja "Sua plataforma" acima)
-- **Tamanho:** pequeno, médio ou grande
+- **Tamanho:** mini, pequeno, médio ou grande
 - **Bichinho:** o original ou um dos 9 bichos novos; troca na hora (no meio da cesta, do raio ou
   da luta, ele cai de onde está e recomeça com a ação do bicho novo)
+- **Skins suas, em PNG:** em **Minhas skins...**, cada subpasta com um `skin.ini` vira um bichinho
+  a mais no menu. A skin muda só o desenho; as brincadeiras são as do original, e quem joga com você vê o original:
+
+  ```ini
+  [skin]
+  nome=Meu bicho
+  altura_px=290
+  fps=10
+  ritmo=8
+  [parado]
+  pasta=parado
+  arquivo=parado_%03d.png
+  quadros=4
+  largura=366
+  altura=305
+  chao=304
+  loop=1
+  ```
+
+  `altura_px=` é a altura do personagem em pé no PNG, `fps=` é 10 ou 20, `ritmo=` (opcional) é quantas de cada 10 decisões
+  são de agir, e `chao=` (opcional) é a linha dos pés, por padrão a última. Só o `parado` é obrigatório.
+  Os outros papéis são `piscar`, `andar`, `correndo`, `sentado`, `espreguicar`, `pensando`, `trabalhando`, `pego`,
+  `caindo`, `pouso`, `pulo`, `dormindo`, `cama`, `almoco`, `escalando`, `chutando`, `aceno`, `carta`, `soco`, `ouvindo` e
+  `costas`; o que faltar usa outro parecido. `espelha=1` vira com a direção, `inicio=` é o número do primeiro arquivo e
+  `fone_pasta=`/`fone_arquivo=` são a mesma pose de fone. PNG de até 2048 px e 8 MB, nomes sem acento nem espaço
+  - **Balão arredondado**, opcional, também no `[skin]`: com `balao=suave`, os avisos, as respostas e o "pensando" saem num
+    balão com as cores e a fonte da skin. Cada chave é opcional, e valor errado fica no padrão:
+
+    ```ini
+    balao=suave
+    balao_fundo=#FFFFFF
+    balao_borda=#333333
+    balao_texto=#222222
+    balao_destaque=#FF8000
+    balao_destaque_px=4
+    balao_raio=10
+    balao_borda_px=1.5
+    balao_fonte=Segoe UI
+    balao_fonte_pt=9
+    balao_fonte_arquivo=minha.ttf
+    fala=250,70
+    ```
+
+    `balao_destaque=` põe uma faixa à esquerda, `balao_fonte_arquivo=` é um `.ttf` ou `.otf` na pasta da skin (o nome da
+    família vai em `balao_fonte=`) e `fala=` é o ponto da boca no PNG do parado, onde encosta a ponta do balão
+- **Agente de IA:** perguntas respondidas pelo [Claude Code](https://claude.com/claude-code) que você já tem instalado e
+  logado; o pet não traz IA nenhuma nem guarda chave. Vem desligado. Cada pergunta gasta do seu plano do Claude
+  - **Dois cliques pergunta à IA:** dois cliques no pet (ou Ctrl+Alt+J) abrem uma caixinha; Enter envia e a resposta
+    vem no balão. As perguntas do mesmo dia continuam a conversa. "Me lembra amanhã às 10h de..." vira uma linha no
+    seu `lembretes.md` e liga o aviso de lembretes. Resposta longa abre inteira no Bloco de Notas com um clique no balão
+  - **Resumir e-mails novos com o Claude:** no lugar do assunto, uma frase com o que a pessoa quer. O remetente, o assunto
+    e até 4 KB do texto vão pra Anthropic, então o pet pergunta antes de ligar; e-mail de empresa, veja se ela permite.
+    O marcado como particular, pessoal ou confidencial, cifrado ou com restrição de uso, nunca vai; chegando vários juntos,
+    sai só a lista de nomes
+  - **OpenCode ou Codex no lugar do Claude Code:** as perguntas vão pra ele em vez do Claude Code, se você já tiver um dos dois
+    instalado e logado; o resumo de e-mail continua no Claude. O que você pergunta vai pro provedor do modelo, que pode
+    guardar ou usar o que recebe, então o pet confirma antes de trocar. Cada um tem a sua conversa do dia. Nenhum dos dois
+    lê as `pastas=`. O Codex precisa ser uma versão recente (testado com a 0.177) e ainda lê o seu `AGENTS.md` global, se
+    existir. O OpenCode roda sem a sua configuração dele (só o login vale) e, na primeira vez, baixa uns 40 MB pra
+    `%LOCALAPPDATA%\pixel-pet\agente`
+  - A IA só responde: não roda comando, não grava arquivo, não abre a internet e não lê o seu `CLAUDE.md`. Pra ela consultar
+    arquivos, diga quais pastas. No `config.ini`, tudo opcional:
+
+    ```ini
+    [agente]
+    pastas=C:\notas;D:\manuais
+    nome=Claude
+    modelo=sonnet
+    modelo_email=haiku
+    timeout_s=120
+    claude=C:\outro\claude.exe
+    motor=claude
+    modelo_opencode=provedor/modelo
+    modelo_codex=
+    opencode=C:\outro\opencode.exe
+    codex=C:\outro\codex.exe
+    ```
+
+    `pastas=` é o que as perguntas podem ler (sem ela, nada), `nome=` aparece na caixinha, e `claude=` só se ele não estiver
+    em `~\.local\bin` nem no PATH (tem que ser `.exe`). `motor=` é `claude`, `opencode` ou `codex`; sem `modelo_*=`, vale o
+    padrão de cada um. `opencode=` e `codex=` só se eles não estiverem no PATH nem na pasta do npm
+- **Pets simultâneos:** até mais 3 bichos na tela, 4 com o principal, cada um com a sua janela no botão direito.
+  Em **Pets na tela**, escolha o pet e, na grade de bichinhos, o bicho dele (ou **Desligado**). São todos do mesmo
+  processo, e fechar o principal fecha todos
+- **Câmeras:** abre (ou fecha) um cartão com a foto de agora de uma câmera pública de Vitória: Enseada
+  (Clima ao Vivo, a cada minuto), Noroeste e Jabour (Windy, a cada 10 min). Arraste pra mover, puxe a
+  borda pra redimensionar e feche no ✕; posição e tamanho ficam salvos. Sem internet, fica a última
+  foto com "sem conexão"; sem uso do PC por 5 min, não baixa nada. Só o pet principal tem essa parte, e
+  **Desligar** fecha os cartões
+  - **Terceira Ponte:** um cartão com as 4 fotos das câmeras da Ceturb (a cada minuto) e o trânsito nos
+    dois sentidos. Um clique alterna entre o completo e o de bolso, com duas linhas. O trânsito vem da
+    Google Routes API e precisa de uma chave sua: ponha ela num arquivo de texto e o caminho dele em
+    `[ponte] chave_arquivo=` no `config.ini`. Sem chave, o trânsito fica "sem dados" e as fotos funcionam
+    igual. O pet para em 150 consultas por dia
+  - **Olhar a janela agora:** aparece uma janela com cortinas no chão do pet, ele anda até ela e fica de costas
+    olhando a foto de uma das câmeras por 20 s (ocupado ou no ar, ela espera até 20 s). Um clique ou
+    arrastar o pet encerra. Precisa de espaço ao lado dele; sem foto ou sem espaço, nada aparece
+  - **Olhar a janela**, nas ações automáticas: o mesmo, sozinho, a cada 5 a 40 min de uso do PC; vem desligado
+- **Avisos:** balões ao lado do pet, cada tipo com a sua chave e todos desligados de fábrica. Clique fecha; com jogo,
+  vídeo em tela cheia ou apresentação eles esperam, e de noite só aparecem os que têm hora ou são seus
+  - **Sessão do Claude terminou:** quando um turno de 20 s ou mais acaba ("A, B e C terminaram!")
+  - **Pausa a cada 1h30 de uso:** água e alongamento; 5 min longe do PC zeram a conta
+  - **Recados de outros programas:** qualquer script avisa pelo pet gravando um `.txt` em UTF-8 na pasta
+    `%LOCALAPPDATA%\pixel-pet\recados`: a primeira linha é o título, até 12 linhas depois. O pet lê, mostra e apaga
+    o arquivo. Ex. no PowerShell:
+
+    ```powershell
+    "Backup", "Terminou sem falhas" | Set-Content -Encoding utf8 "$env:LOCALAPPDATA\pixel-pet\recados\backup.txt"
+    ```
+  - **Meus lembretes:** você escreve no `%LOCALAPPDATA%\pixel-pet\lembretes.md` (**Editar meus lembretes...**),
+    um por linha, e o balão fica até o clique. Só com a data, avisa de manhã; sem data, nunca; `[x]` é feito. O pet
+    só lê o arquivo (quem anota nele é você, ou o **Agente de IA** quando você pede), e um lembrete que venceu com ele fechado aparece quando abrir:
+
+    ```markdown
+    - [ ] 2026-12-31 10:00 — ligar pro dentista
+    - [ ] 2026-12-31 — renovar o seguro
+    ```
+
+    Com os lembretes ligados, a janela mostra os do dia e os atrasados (até 4)
+  - **Versículos do dia:** até 10 por dia, entre 8h e 18h, com pelo menos 30 min entre um e outro e sem repetir até
+    acabar a lista. Já vêm com o pet, da Bíblia Livre: a cada 10, 5 saem dos mais conhecidos, 4 de Salmos, Provérbios,
+    evangelhos e cartas, e 1 de qualquer livro. Genealogia, guerra e frase que não se entende sozinha ficam fora.
+    Pra usar só os seus, escreva no `versiculos.txt` (**Usar os meus versículos...**): um por linha,
+    `texto — Livro 1:2`.
+    **Versículo de agora** mostra o próximo na hora
+  - **Reuniões do Outlook** (1 h antes, 3 min antes e na hora) e **E-mails novos do Outlook** (remetente e assunto):
+    só com o Outlook clássico aberto; o novo Outlook não deixa outro programa ler. O pet só lê, não grava nada disso em
+    disco nem manda pra fora, a não ser que você ligue o resumo do **Agente de IA**. `[avisos] ignorar_remetentes=boletim,noreply@` no `config.ini` pula remetentes
+  - **Vai chover** e **O ar piorou:** tempo e qualidade do ar de Vitória, do Google, com a mesma chave do trânsito da
+    ponte (ou outra em `[clima] chave_arquivo=`). Um aviso por chuva e um quando o ar piora de cor; nada de noite. A
+    chave também libera **Tempo e ar no rodapé**, em **Câmeras**. Só as coordenadas fixas da cidade saem daqui, com teto de
+    100 consultas de tempo e 30 de ar por dia
 - **Ações automáticas:** liga/desliga cada coisa que ele faz sozinho: andar, escalar a borda,
   plataformas, bola, dançar com música, dormir sozinho, reagir ao Claude Code, reagir a música e
-  **arremessar enquanto digito** (ligado de fábrica; desligado, a digitação não muda nada). Com o
-  Dr. Domm o item se chama **Disparar raio enquanto digito**; é a mesma opção, e liga e desliga só o
+  **cesta ao digitar** (ligado de fábrica; desligado, a digitação não muda nada). Com o
+  Dr. Domm o item se chama **Raio ao digitar**; é a mesma opção, e liga e desliga só o
   raio da digitação (a luta é só pelo **Lutar agora**).
   O sorteio só escolhe entre as ligadas; desligando tudo, ele fica parado ou sentado.
-- **Fechar:** encerra o processo de verdade (ligado ou desligado)
+  - **Cama e almoço:** das 22h às 6h ele dorme na cama e das 11h30 às 12h30 almoça, depois de
+    1 min sem ninguém clicar nele. Um clique o tira de lá; música tocando adia a cama. Vem desligado
+- **Fechar o pet:** encerra o processo de verdade (ligado ou desligado)
 
-As escolhas ficam em `%LOCALAPPDATA%\pixel-pet\config.ini` (`arremessar` e `ligado` entre elas).
+As escolhas ficam em `%LOCALAPPDATA%\pixel-pet\config.ini` (`arremessar`, `janela` e `ligado` entre elas).
 Se a luta do Dr. Domm com o Tór travar, o pet a encerra sozinho em até ~26 s (a Chegada em Wakanda
 em até ~24 s e a Cena do martelo em até ~33 s) e anota o estado, com o nome da cena, em
 `%LOCALAPPDATA%\pixel-pet\luta-trava.log` (só aparece se isso acontecer).
-
-O menu segue o tema do Windows (escuro ou claro) e troca junto quando você muda o tema.
 
 ## Integração com o Claude Code e o Codex
 
@@ -329,8 +469,16 @@ Wakanda e da luta.
 |---|---|
 | `src/pet.c`, `src/pet.h` | Lógica pura, sem Win32: estados, física, escolha de superfície, telas, detectores de música e de digitação, arremesso, raio (inclusive o desenho dele em grade de letras) e a quebra de linha dos balões |
 | `src/cenas.c` | Lógica pura das cenas do Dr. Domm: luta com o Tór, raios do céu, Chegada em Wakanda, Cena do martelo e o Lutar agora (fases, caminhos da travessia e da investida, desenho dos raios e do feixe em grades de letras). `src/pet_interno.h` é o que ele divide com o `pet.c` |
-| `src/main.c` | Janela layered, render, timers, mouse, bandeja (Ligar/Desligar), hooks, leitura do pico de áudio e da digitação, janelas da cesta e do raio, balões |
+| `src/main.c` | Janela layered, render, timers, mouse, leitura do pico de áudio e da digitação, janelas da cesta e do raio, balões |
 | `src/cenas_tela.c` | Janelas das cenas do Dr. Domm (luta, raios do céu, feixe, atores da Wakanda e do martelo). É incluído pelo `main.c` (usa os `static` dele), não compila sozinho |
+| `src/claude_sinal.c`, `src/rede_tela.c`, `src/menu.c`, `src/config_tela.c`, `src/camera_tela.c`, `src/casa_tela.c`, `src/ponte_tela.c` | Pedaços do `main.c`, incluídos por ele do mesmo jeito: hook e sinal do Claude Code; pets em dupla, vizinhos e bombinha; bandeja e menu; janela do pet; widgets das câmeras |
+| `src/ponte.c`, `src/ponte_net.c` | Terceira Ponte: a lógica pura (resposta do Google, trechos, cota, agenda, geometria) e a rede numa thread; a chave é lida na hora e apagada da memória depois |
+| `src/avisos.c`, `src/lembretes_md.c`, `src/versiculos.c`, `src/outlook.c`, `src/clima.c` | Avisos, só a lógica pura: fila e prioridade, textos, e o que cada fonte avisa. O balão fica no `src/avisos_tela.c`, e cada fonte tem o seu `*_tela.c` |
+| `src/biblia.c`, `src/biblia.bin` | Versículos que vêm com o pet e o sorteio deles; o `.bin` sai do `tools/gerar_biblia.py` (o build não roda Python) |
+| `src/agente.c`, `src/cli_proc.c` | Agente de IA: linha de comando, prompts e leitura da resposta (lógica pura), e o processo escondido do `claude.exe`, `opencode.exe` ou `codex.exe`. A caixinha e o balão ficam no `src/agente_tela.c` |
+| `src/outlook_net.c` | Leitura do Outlook por COM, numa thread; `tests/outlook_falso.c` é um Outlook de mentira pros testes |
+| `src/camera.c`, `src/camera_net.c` | Câmeras: a lógica pura (URL da foto, validade, geometria do widget e da janela de casa, fases e sorteio dela) e o download numa thread (WinHTTP, JPEG pelo WIC) |
+| `src/skin.c`, `src/balao.c` | Skins em PNG do usuário: o `skin.ini`, os quadros e o balão arredondado (a parte com janela fica no `src/balao_tela.c`) |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
 | `src/versao.c`, `src/atualizar.c` | Versão gravada no build e atualização automática (WinHTTP, SHA-256, troca do exe) |
 | `tools/gerar_bichos.mjs` | Gera `src/bichos.h` (commitado; o build não roda Node) com as regras comuns: as poses derivadas de cada bicho, fone, notebook, vôlei, ação de digitação, balão do clique e bordões |
@@ -342,3 +490,8 @@ Wakanda e da luta.
 ## Licença
 
 [GPL-3.0](LICENSE).
+
+Os versículos são da **Bíblia Livre**, © Diego Santos, Mario Sérgio e Marco Teles
+([site](http://sites.google.com/site/biblialivre/)), sob
+[CC BY 3.0 BR](http://creativecommons.org/licenses/by/3.0/br/), com uma seleção dos versículos e sem os colchetes e
+os títulos dos salmos.

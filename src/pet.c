@@ -69,6 +69,9 @@ void mudar(Pet *p, Estado e, int duracao) {
     p->tempo_estado = 0;
     p->duracao = duracao;
     p->seguindo = 0;
+    p->indo_janela = 0;
+    p->indo_escalar = 0;
+    p->cama = 0;
 }
 
 /* "arremessar" é a ação de digitação ligada no menu, seja a cesta ou o raio */
@@ -116,7 +119,12 @@ void voltar_ao_normal(Pet *p) {
     mudar(p, p->trabalhando ? E_TRABALHANDO : E_PARADO, 0);
 }
 
+/* a caminho da janela de casa ou da parede: música, trabalho, digitação e avisos esperam */
+static int com_destino(const Pet *p) { return p->indo_janela || p->indo_escalar; }
+
 static int ocioso(const Pet *p) {
+    if (p->cama) return 0; /* na cama da rotina só a música acorda */
+    if (com_destino(p)) return 0;
     return p->est == E_PARADO || p->est == E_ANDANDO || p->est == E_SENTADO || p->est == E_DORMINDO
         || p->est == E_CORRENDO || p->est == E_CHUTANDO
         || p->est == E_SEGURANDO || p->est == E_LANCANDO || p->est == E_APROXIMANDO || p->est == E_IMPULSO;
@@ -1268,6 +1276,30 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
 
     switch (p->est) {
     case E_ANDANDO:
+        if (p->indo_escalar) {
+            float dx = p->escalar_x - p->x;
+            if ((dx < 0 ? -dx : dx) <= VEL_ANDAR) p->x = p->escalar_x;
+            else {
+                p->dir = dx > 0 ? 1 : -1;
+                if (p->tempo_estado >= p->duracao || sai_da_tabua(p, p->dir * VEL_ANDAR)) { voltar_ao_normal(p); break; }
+                if (cabe(t, p->x + p->dir * VEL_ANDAR, p->w, (int)p->y + p->h - 1)) { p->x += p->dir * VEL_ANDAR; break; }
+            }
+            mudar(p, E_ESCALANDO, 60 + (int)(rnd() % 200)); /* na borda, ou numa parede antes dela */
+            break;
+        }
+        if (p->indo_janela) {
+            float dx = p->janela_x - (p->x + p->w / 2.0f), v = VEL_ANDAR;
+            if ((dx < 0 ? -dx : dx) <= v) {
+                float nx = p->janela_x - p->w / 2.0f;
+                if (cabe(t, nx, p->w, (int)p->y + p->h - 1)) p->x = nx;
+                mudar(p, E_JANELA, 0);
+                break;
+            }
+            p->dir = dx > 0 ? 1 : -1;
+            if (p->tempo_estado >= p->duracao || sai_da_tabua(p, p->dir * v) || !cabe(t, p->x + p->dir * v, p->w, (int)p->y + p->h - 1)) voltar_ao_normal(p);
+            else p->x += p->dir * v;
+            break;
+        }
         if (p->seguindo) {
             float dx = p->amigo_x - (p->x + p->w / 2.0f), dist = dx < 0 ? -dx : dx;
             if (!p->amigo || p->tempo_estado >= p->duracao) { voltar_ao_normal(p); break; }
@@ -1332,7 +1364,7 @@ void pet_chamar_pra_bola(Pet *p, unsigned (*rnd)(void)) {
 
 /* no chão e sem nada importante em andamento (andando de visita ou de fuga conta) */
 static int livre_pra_brincar(const Pet *p) {
-    if (p->desligado || p->escada.ativa || p->trabalhando || !p->amigo || !p->andar) return 0;
+    if (p->desligado || p->escada.ativa || p->trabalhando || !p->amigo || !p->andar || com_destino(p) || p->sentar_fixo) return 0;
     return p->est == E_PARADO || p->est == E_SENTADO || p->est == E_ACENO || p->est == E_PULO || p->est == E_ANDANDO;
 }
 
@@ -1354,14 +1386,15 @@ int pet_cacando(const Pet *p) { return p->est == E_ANDANDO && p->seguindo == 3; 
 
 void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
     if (p->desligado || (p->est != E_PARADO && p->est != E_SENTADO) || p->escada.ativa) return;
+    if (p->sentar_fixo) { if (p->est == E_PARADO) mudar(p, E_SENTADO, 0); return; }
+    if (p->janela_pode) { p->janela_pode = 0; p->pediu_janela = 1; return; }
     if (quer_arremessar(p)) {
         if (!p->arr.sem_lugar) { comecar_arremesso(p); return; }
         p->arr.sem_lugar = 0; /* não coube: segue a vida (andando acha lugar) e tenta na próxima */
     }
-    unsigned r = rnd() % 10;
-    if (r == 8) { mudar(p, E_SENTADO, 0); return; }
-    if (r == 9) { mudar(p, E_PARADO, 0); return; }
-    /* 80% ativo: pesos bola 2, andar 2, plataformas 1, dançar 1, só entre as ligadas e possíveis */
+    unsigned r = rnd() % 10, ativo = (unsigned)(p->ritmo > 0 ? p->ritmo : RITMO_PADRAO);
+    if (r >= ativo) { mudar(p, (r - ativo) & 1 ? E_PARADO : E_SENTADO, 0); return; }
+    /* ativo: pesos bola 2, andar 2, plataformas 1, dançar 1, só entre as ligadas e possíveis */
     enum { BOLA, ANDAR, PLAT, DANCAR, VISITA, N_ACOES };
     unsigned peso[N_ACOES] = {
         [VISITA] = p->amigo && p->andar ? 2 : 0,
@@ -1402,8 +1435,10 @@ void pet_decidir(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
 }
 
 void pet_clique(Pet *p, unsigned (*rnd)(void)) {
+    p->sentar_fixo = 0;
     if (p->est == E_PEGO || pet_no_ar(p) || raio_voando(p) || p->escada.ativa) return;
     if (p->est == E_ESCALANDO) { soltar_da_parede(p); return; }
+    if (p->est == E_JANELA) { voltar_ao_normal(p); return; }
     p->raio.manual = 0; /* corta a luta (ou o raio) pedida no menu, como a da digitação */
     switch (rnd() % 3) {
     case 0:  mudar(p, E_PENSANDO, 30); break;
@@ -1412,13 +1447,96 @@ void pet_clique(Pet *p, unsigned (*rnd)(void)) {
     }
 }
 
+int pet_ir_janela(Pet *p, float alvo_cx) {
+    if (p->escada.ativa || p->na_tabua || (p->est != E_PARADO && p->est != E_SENTADO && p->est != E_ANDANDO
+                                           && p->est != E_OUVINDO && p->est != E_TRABALHANDO)) return 0;
+    mudar(p, E_ANDANDO, JANELA_TICKS);
+    p->indo_janela = 1;
+    p->janela_x = alvo_cx;
+    p->dir = alvo_cx > p->x + p->w / 2.0f ? 1 : -1;
+    return 1;
+}
+
+void pet_sair_janela(Pet *p) {
+    if (p->est == E_JANELA || p->indo_janela) voltar_ao_normal(p);
+}
+
+static int livre_pro_menu(const Pet *p) {
+    return !p->desligado && !p->escada.ativa && (p->est == E_PARADO || p->est == E_SENTADO || p->est == E_ANDANDO
+           || p->est == E_OUVINDO || p->est == E_TRABALHANDO || p->est == E_DORMINDO || p->est == E_ALMOCO || p->est == E_JANELA);
+}
+
+int pet_ir_escalar(Pet *p, const Telas *t) {
+    if (!livre_pro_menu(p) || p->na_tabua) return 0;
+    const Ret *m = &t->r[tela_mais_proxima(t, (int)p->x + p->w / 2, (int)p->y + p->h - 1)];
+    float cx = p->x + p->w / 2.0f, alvo = cx - m->l <= m->r - cx ? (float)m->l : (float)(m->r - p->w);
+    float dist = alvo > p->x ? alvo - p->x : p->x - alvo;
+    p->sentar_fixo = 0;
+    mudar(p, E_ANDANDO, (int)(dist / VEL_ANDAR) + 50);
+    p->indo_escalar = 1;
+    p->escalar_x = alvo;
+    p->dir = alvo < p->x ? -1 : 1;
+    return 1;
+}
+
+void pet_sentar(Pet *p, int ativo) {
+    p->sentar_fixo = ativo != 0;
+    if (ativo && livre_pro_menu(p) && p->est != E_TRABALHANDO && p->est != E_SENTADO) mudar(p, E_SENTADO, 0);
+    else if (!ativo && p->est == E_SENTADO) voltar_ao_normal(p);
+}
+
+void pet_parar(Pet *p) {
+    if (p->est != E_ANDANDO && p->est != E_CORRENDO && p->est != E_CHUTANDO) return;
+    p->chutes = 0;
+    voltar_ao_normal(p);
+}
+
+Rotina rotina_do_horario(int h, int m) {
+    if (h < 0 || h > 23 || m < 0 || m > 59) return ROT_LIVRE;
+    int t = h * 60 + m;
+    if (t >= 22 * 60 || t < 6 * 60) return ROT_NOITE;
+    return t >= 11 * 60 + 30 && t < 12 * 60 + 30 ? ROT_ALMOCO : ROT_LIVRE;
+}
+
+int pet_rotina(Pet *p, Rotina r, int seg_sem_mexer, int dormiu_manual) {
+    if (p->desligado) return 0;
+    if (r == ROT_LIVRE) {
+        if (p->cama && dormiu_manual) { p->cama = 0; return 1; } /* o Dormir do menu segue, sem a cama */
+        if (!p->cama && p->est != E_ALMOCO) return 0;
+        voltar_ao_normal(p);
+        return 1;
+    }
+    if (seg_sem_mexer < ROTINA_OCIOSO_S || com_destino(p) || p->escada.ativa) return 0;
+    if (r == ROT_NOITE ? p->cama || p->musica : p->est == E_ALMOCO) return 0;
+    switch (p->est) {
+    case E_PARADO: case E_ANDANDO: case E_SENTADO: case E_TRABALHANDO: case E_OUVINDO: case E_ALMOCO:
+    case E_CORRENDO: case E_CHUTANDO:
+        break;
+    case E_DORMINDO:
+        if (r == ROT_ALMOCO && dormiu_manual) return 0;
+        break;
+    default: return 0; /* no ar, com a bola na mão ou em animação: tenta na próxima */
+    }
+    p->chutes = 0;
+    mudar(p, r == ROT_NOITE ? E_DORMINDO : E_ALMOCO, 0);
+    p->cama = r == ROT_NOITE;
+    return 1;
+}
+
 int pet_pensar(Pet *p, int ticks) {
-    if (p->escada.ativa || (p->est != E_PARADO && p->est != E_SENTADO && p->est != E_ANDANDO)) return 0;
+    if (p->escada.ativa || com_destino(p) || (p->est != E_PARADO && p->est != E_SENTADO && p->est != E_ANDANDO)) return 0;
     mudar(p, E_PENSANDO, ticks);
     return 1;
 }
 
+int pet_avisar(Pet *p, int pulo) {
+    if (p->escada.ativa || com_destino(p) || (p->est != E_PARADO && p->est != E_SENTADO && p->est != E_ANDANDO)) return 0;
+    mudar(p, pulo ? E_PULO : E_ACENO, pulo ? 10 : 20);
+    return 1;
+}
+
 void pet_pegar(Pet *p) {
+    p->sentar_fixo = 0;
     p->sono_pendente = 0;
     p->luta_pedida = 0; /* arrastar desfaz o Lutar agora que esperava ele pousar */
     escada_encerrar(p);
@@ -1489,6 +1607,7 @@ void pet_set_musica(Pet *p, int ativo) {
     if (p->desligado) { p->musica = 0; return; }
     p->musica = ativo != 0;
     if (ativo) {
+        if (p->cama) voltar_ao_normal(p);
         if (p->dancar && !p->trabalhando && !p->escada.ativa && ocioso(p)) mudar(p, E_OUVINDO, DANCA_MIN + DANCA_VAR / 2); /* comemora o começo */
     } else if (p->est == E_OUVINDO) {
         mudar(p, E_PARADO, 0);
@@ -1509,7 +1628,7 @@ int detector_musica(DetectorMusica *d, float pico) {
 int pet_precisa_timer(const Pet *p) {
     if (p->desligado) return 0;
     if (p->musica || p->escada.ativa) return 1; /* de fone as notinhas estão sempre subindo */
-    return !(p->est == E_PARADO || p->est == E_SENTADO || p->est == E_DORMINDO);
+    return !(p->est == E_PARADO || p->est == E_SENTADO || p->est == E_DORMINDO || p->est == E_JANELA || p->est == E_ALMOCO);
 }
 
 int pet_com_fone(const Pet *p) {
@@ -1775,4 +1894,15 @@ int sessao_claude_ler(const char *json, SessaoClaude *s) {
     const char *ini = valor_json(json, "procStart");
     s->inicio = ini && *ini == '"' ? strtoull(ini + 1, NULL, 10) : 0;
     return s->pid != 0;
+}
+
+Ret posicao_balao(Ret corpo, int bw, int bh, int folga, Ret tela) {
+    int x = corpo.r + folga;
+    if (x + bw > tela.r) x = corpo.l - folga - bw;
+    if (x > tela.r - bw) x = tela.r - bw;
+    if (x < tela.l) x = tela.l;
+    int y = corpo.t + (corpo.b - corpo.t) * 3 / 8 - bh;
+    if (y > tela.b - bh) y = tela.b - bh;
+    if (y < tela.t) y = tela.t;
+    return (Ret){ x, y, x + bw, y + bh };
 }

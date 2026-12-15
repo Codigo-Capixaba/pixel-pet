@@ -473,10 +473,11 @@ enum { ${POSES.map((p) => `P_${p}`).join(', ')}, N_POSES };
 typedef struct { const char *const (*q)[SPR_H]; int n; } Pose;
 /* acao: ACAO_* (pet.h); pensando: balão do clique (NULL = "Cerebrando…"); bordoes: balões do raio;
    subida: SUBIDA_* (pet.h), escada de tábuas ou voo no evento das plataformas;
+   ritmo: de cada 10 decisões, quantas são fazer alguma coisa (0 = o padrão do pet.c);
    cabeca: centro da cabeça menos o meio do sprite, em pixels do sprite (de lado, na ponta) */
 typedef struct {
     const wchar_t *nome; const Cor *paleta; int ncores; Pose pose[N_POSES], fone[N_POSES];
-    int acao; const wchar_t *pensando; const wchar_t *const *bordoes; int nbordoes; int subida; int cabeca;
+    int acao; const wchar_t *pensando; const wchar_t *const *bordoes; int nbordoes; int subida; int cabeca; int ritmo;
 } Bicho;
 
 `;
@@ -500,7 +501,7 @@ const wtexto = (t) => `L"${[...t].map((c) => (c.codePointAt(0) > 0x7e ? `\\u${c.
 const extras = (b = {}) => `${ACOES[b.acao ?? 'cesta']}, ${b.pensando ? wtexto(b.pensando) : 'NULL'}, ` +
   (b.bordoes ? `BORDOES_${b.id}, NQ(BORDOES_${b.id})` : 'NULL, 0') + `, ${SUBIDAS[b.subida ?? 'escada']}`;
 // o original (sprites.h) não tem as opcionais
-linhas_tabela.push(`    { L"Original", PALETA, NQ(PALETA),\n      { ${POSES.map((p) => ref(orig(p), !OPCIONAIS.includes(p))).join(', ')} },\n      { ${POSES.map((p) => ref(orig_fone(p), !OPCIONAIS.includes(p))).join(', ')} },\n      ${extras()}, 0 }`);
+linhas_tabela.push(`    { L"Original", PALETA, NQ(PALETA),\n      { ${POSES.map((p) => ref(orig(p), !OPCIONAIS.includes(p))).join(', ')} },\n      { ${POSES.map((p) => ref(orig_fone(p), !OPCIONAIS.includes(p))).join(', ')} },\n      ${extras()}, 0, 0 }`);
 
 for (const b of BICHOS) {
   const { sem, com } = poses(b, notebook);
@@ -521,7 +522,7 @@ for (const b of BICHOS) {
   }
   if (b.bordoes) saida += `static const wchar_t *const BORDOES_${b.id}[] = {\n${b.bordoes.map((t) => `    ${wtexto(t)},`).join('\n')}\n};\n`;
   const nome = b.nome.replace(/[^\x20-\x7e]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-  linhas_tabela.push(`    { L"${nome}", PAL_${b.id}, NQ(PAL_${b.id}),\n      { ${POSES.map((p) => ref(`B_${b.id}_${p}`, !!sem[p])).join(', ')} },\n      { ${POSES.map((p) => ref(p === 'OUVINDO' ? `B_${b.id}_OUVINDO` : `B_${b.id}_${p}_FONE`, !!sem[p])).join(', ')} },\n      ${extras(b)}, ${cabeca_dx(b)} }`);
+  linhas_tabela.push(`    { L"${nome}", PAL_${b.id}, NQ(PAL_${b.id}),\n      { ${POSES.map((p) => ref(`B_${b.id}_${p}`, !!sem[p])).join(', ')} },\n      { ${POSES.map((p) => ref(p === 'OUVINDO' ? `B_${b.id}_OUVINDO` : `B_${b.id}_${p}_FONE`, !!sem[p])).join(', ')} },\n      ${extras(b)}, ${cabeca_dx(b)}, ${b.ritmo ?? 0} }`);
   json.push({ nome: b.nome, cabeca: cabeca_dx(b), acao: b.acao ?? 'cesta', subida: b.subida ?? 'escada', cores: Object.fromEntries(Object.entries(b.cores).map(([c, v]) => [c, `#${hex(v).slice(2)}`])), sem, com });
 }
 

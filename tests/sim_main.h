@@ -125,4 +125,36 @@ void   sim_fuzz_martelo(unsigned semente, double ms); /* o sim_fuzz começando p
    na área l, t, w, h da tela: devolve w x h pixels 0xAARRGGBB (o chamador libera com free) */
 unsigned *sim_quadro_rgba(int l, int t, int w, int h);
 
+
+/* câmeras: a foto chega por sim_camera_foto (px = a cor dela inteira); meio = o pixel do centro do widget */
+int      sim_id_camera(int k);
+int      sim_cameras_pedidos(void);
+int      sim_cameras_abertas(void);
+void     sim_camera_foto(int k, int ok, unsigned px);
+unsigned sim_camera_meio(int k);
+int  sim_id_ponte(void);
+int  sim_ponte(void);         /* 0 = fechada; 5 ou 3 = o modo */
+int  sim_ponte_pedidos(void); /* PONTE_J_* pedidos desde a última leitura */
+void sim_ponte_foto(int i, int ok);
+void sim_ponte_rotas(int ok);
+int  sim_id_mini(void), sim_id_sentar(void), sim_id_escalar(void);
+int  sim_id_olhar(void), sim_id_janela(void); /* itens da janela de casa */
+int  sim_casa(void);          /* 1 = a janela de casa está na tela */
+int  sim_casa_abertura(void); /* das cortinas, 0..1000 */
+int  sim_casa_camera(void);
+int  sim_clima_pedidos(void), sim_noite(void);
+void sim_clima_chave(void);
+int  sim_id_aviso(int i);
+void sim_aviso(int tipo, const char *txt);
+int  sim_balao(void), sim_balao_tipo(void), sim_balao_junto(void); /* aberto; AV_*; colado no pet */
+int  sim_resumo_email(void); /* liga o resumo, desliga e religa o aviso de e-mail; 0 = não voltou sozinho */
+int  sim_vizinho_caca(int i); /* o pet i (1 a 3) me caça de perto: 1 = fugi */
+int  sim_janela_completa(void); /* o botão direito abre a janela, com todos os comandos e sem item sobreposto */
+int  sim_avisos_guardados(void); /* na fila */
+const wchar_t *sim_dica(void); /* a do ícone da bandeja */
+void sim_balao_clique(void);
+void sim_reuniao(int em_s, const char *assunto); /* a agenda do Outlook com uma só, daqui a em_s */
+void sim_lembretes(const char *txt); /* grava o lembretes.md (NULL = deixa como está) e relê já */
+void sim_mexeu(void);         /* alguém usou o PC agora */
+
 #endif

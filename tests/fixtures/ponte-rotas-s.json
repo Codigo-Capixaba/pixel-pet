@@ -1,0 +1,62 @@
+{
+  "routes": [
+    {
+      "distanceMeters": 4133,
+      "duration": "779s",
+      "staticDuration": "266s",
+      "polyline": {
+        "encodedPolyline": "f{}zBnb}tFPENE`Bm@b@Mb@M^CTCN?HAHCZIHUDOL[bAqBTm@BKRm@J]Nc@d@_BPo@BGFQLa@Ni@Lg@Pk@H]H_@Ru@L]\\eARi@Le@d@qAJ_@Pc@DMJUPa@\\m@Zo@T[Xg@X_@Z_@X_@`@a@^_@f@_@f@a@n@g@j@]t@]f@Ur@[ZIb@QNERIt@Qr@Sv@Sl@Qt@St@S|@U~Ac@b@K\\IVIz@URGl@Qz@U~@Yl@Ol@Or@S`ASh@Qt@SdAYfAWt@O|@Sb@El@Ij@Gb@?`@C^A\\?d@@l@?p@Dj@@^Dh@Ff@F^Ff@F^FVDXFhANrARjANpAL|ANfBPnBNrAJz@JbAHpAJtAHLB^DJ@f@D|@JXBVBf@BlALZB`@DpBNb@Db@BZBrALZBXB^Dn@L^HZJ\\NPN\\THFHFLHHF@@PNLPHJJNFJFLJPP^R`@Td@Rf@z@vBXp@Zp@`@~@NZN^Pd@JRHP"
+      },
+      "description": "Rod. do Sol",
+      "travelAdvisory": {
+        "speedReadingIntervals": [
+          {
+            "startPolylinePointIndex": 0,
+            "endPolylinePointIndex": 2,
+            "speed": "NORMAL"
+          },
+          {
+            "startPolylinePointIndex": 2,
+            "endPolylinePointIndex": 30,
+            "speed": "TRAFFIC_JAM"
+          },
+          {
+            "startPolylinePointIndex": 30,
+            "endPolylinePointIndex": 43,
+            "speed": "SLOW"
+          },
+          {
+            "startPolylinePointIndex": 43,
+            "endPolylinePointIndex": 78,
+            "speed": "TRAFFIC_JAM"
+          },
+          {
+            "startPolylinePointIndex": 78,
+            "endPolylinePointIndex": 86,
+            "speed": "SLOW"
+          },
+          {
+            "startPolylinePointIndex": 86,
+            "endPolylinePointIndex": 87,
+            "speed": "NORMAL"
+          },
+          {
+            "startPolylinePointIndex": 87,
+            "endPolylinePointIndex": 142,
+            "speed": "SLOW"
+          },
+          {
+            "startPolylinePointIndex": 142,
+            "endPolylinePointIndex": 166,
+            "speed": "TRAFFIC_JAM"
+          },
+          {
+            "startPolylinePointIndex": 166,
+            "endPolylinePointIndex": 168,
+            "speed": "NORMAL"
+          }
+        ]
+      }
+    }
+  ]
+}

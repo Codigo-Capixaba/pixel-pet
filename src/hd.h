@@ -14,6 +14,9 @@
 #define HD_SPR_H 16
 #define HD_N_POSES 20
 #define HD_P_PARADO 0
+#define HD_PNG_MAX 2048
+/* poses que só bicho HD pode ter, depois das de bichos.h; sem elas, a rotina e os avisos usam as de sempre */
+enum { HD_CAMA = HD_N_POSES, HD_ALMOCO, HD_CARTA, HD_SOCO, HD_ESPREGUICAR, HD_COSTAS, HD_N_TODAS };
 
 /* Índice do bicho HD pelo nome (mesmo Bicho.nome de bichos.h), ou -1 se o bicho é pixel art. */
 int  hd_id_por_nome(const wchar_t *nome);
@@ -31,7 +34,15 @@ int  hd_desenhar(int id, int pose, int idx, int fone, int giro, int espelhar,
    ligado=0 aplica o mesmo cinza apagado da bandeja. Retorna 1 se desenhou. */
 int  hd_desenhar_icone(int id, unsigned *dst, int s, int ligado);
 
+/* Peças usadas também pelas skins externas (skin.c): PNG da memória em BGRA pré-multiplicado (malloc; NULL se não
+   abriu), escala, mistura de um pixel e ícone a partir de um quadro qualquer. */
+unsigned *hd_decodificar(const unsigned char *dados, unsigned len, int *ow, int *oh);
+unsigned *hd_redimensionar(const unsigned *src, int sw, int sh, int dw, int dh);
+unsigned  hd_misturar(unsigned dst, unsigned src);
+int       hd_icone(const unsigned *raw, int sw, int sh, unsigned *dst, int s, int ligado);
+
 /* Libera cache e encerra GDI+. */
-void hd_encerrar(void);
+void hd_soltar(void);   /* o cache desta thread; cada uma tem o seu */
+void hd_encerrar(void); /* o cache e o GDI+, sem mais ninguém desenhando */
 
 #endif

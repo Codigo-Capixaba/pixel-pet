@@ -8,6 +8,7 @@
 #include <mmdeviceapi.h>
 #include <tlhelp32.h>
 #include <bcrypt.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -18,27 +19,51 @@
 #include "sprites.h"
 #include "bichos.h"
 #include "hd.h"
+#include "skin.h"
 _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H && HD_P_PARADO == P_PARADO, "hd.h dessincronizado");
 #include "versao.h"
 #include "atualizar.h"
+#include "camera.h"
+#include "camera_net.h"
+#include "ponte_net.h"
+#include "avisos.h"
+#include "lembretes_md.h"
+#include "versiculos.h"
+#include "biblia.h"
+#include "outlook_net.h"
+#include "agente.h"
+#include "cli_proc.h"
+#include "clima_net.h"
 
 #ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 #define DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ((DPI_AWARENESS_CONTEXT)-4)
 #endif
 
 /* ID_SENSORES: 1x por segundo, música e digitação (era o timer só do áudio) */
-enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6 };
+enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7, ID_CASA = 8, ID_PONTE = 9, ID_ROTINA = 10, ID_AVISOS = 11, ID_CLIMA = 12 };
+#define MAX_SKINS 16 /* quantas pastas de skins\ o menu mostra */
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
        IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_JOGO, IDM_SOLO, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR,
        IDM_ARREMESSAR, IDM_LIGAR,
        IDM_LUTAR = 124, /* Lutar agora: também por WM_COMMAND de fora, na janela principal (classe pixel-pet) */
        IDM_WAKANDA = 125, /* Chegada em Wakanda: idem */
        IDM_MARTELO = 126, /* Cena do martelo: idem */
-       IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO,
+       IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA, IDM_SENTAR, IDM_ESCALAR_AGORA, IDM_TAM_MINI,
+       IDM_CAM0 = 300, /* + índice em CAMERAS */
+       IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345, IDM_VERSICULOS_EDITAR, IDM_VERSICULO_AGORA,
+       IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS, IDM_AG_PERGUNTAR, IDM_AG_LIGAR, IDM_AG_EMAIL,
+       IDM_AG_MOTOR0 = 390, /* + AgMotor */
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
+       IDM_ALVO0 = 500, /* + pet: de quem é a grade de bichinhos da janela */
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define WM_REDE         (WM_APP + 2)
+#define WM_CAMERA       (WM_APP + 3) /* wParam = ok, lParam = CamFoto * (quem recebe libera) */
+#define WM_PONTE_FOTO   (WM_APP + 4) /* wParam = índice | ok << 8, lParam = CamFoto * */
+#define WM_PONTE_ROTA   (WM_APP + 5) /* lParam = PonteRotas * */
+#define WM_CLIMA        (WM_APP + 6) /* wParam = trabalhos; lParam = ClimaRes * */
+#define WM_OUTLOOK      (WM_APP + 7) /* lParam = OutlookRes * */
+#define WM_CLI          (WM_APP + 8) /* wParam = canal; lParam = CliRes * */
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
 #define OCIOSO_MS       (5 * 60 * 1000)
@@ -46,99 +71,111 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
 #define VALIDADE_SINAL  (15ULL * 60 * 10000000) /* 15 min em unidades de FILETIME */
 #define MAX_JANELAS     256
 
-static HWND g_wnd, g_wbola;
+/* Cada pet é uma thread com as janelas, os timers e o estado dela: o que é DO_PET existe uma vez por pet. O que é só
+   static vale pro processo, e só o principal mexe (ou tem trava) */
+#define DO_PET static _Thread_local
+
+DO_PET HWND g_wnd, g_wbola;
 static HANDLE g_mutex;
-/* pets extras: processos filhos (--extra N, N = 1 ou 2), cada um com mutex e config-N.ini próprios */
-static int g_extra;      /* 0 = pet principal; 1..2 = este processo é um extra */
-static HANDLE g_pai;     /* no extra: o principal, pra fechar junto */
-static HANDLE g_filho[3]; /* no principal: os extras em execução */
-static Pet g_pet;
-static Bola g_bola;
-static int g_usar_bola, g_usar_volei, g_usar_plat = 1, g_quadros; /* volei: a bola ligada é a de vôlei */
-static int g_usar_andar = 1, g_usar_escalar = 1, g_usar_dancar = 1, g_dormir_sozinho = 1;
-static int g_bicho; /* índice em BICHOS[] */
-static char g_relay[256]; /* [rede] relay no config.ini */
-static const WCHAR *g_aviso_txt;  /* o balão do pensando diz isso em vez do texto do bicho */
-static const WCHAR *g_aviso_pend; /* aviso esperando o pet ficar à toa */
-static int g_aviso_dado;     /* já avisou nesta execução */
-static HWND g_wplat[MAX_PLAT];
-static PlatUsuario g_uplat;
-static HWND g_wuplat[MAX_PLAT_USUARIO];
-static Cacos g_cacos;
-static HWND g_wcaco[MAX_CACOS];
-static Telas g_telas;
-static Ret g_janelas[MAX_JANELAS];
-static int g_njanelas;
-static int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel do sprite */
-static int g_reagir_musica = 1, g_musica_ativa, g_audio_leituras;
-static DetectorMusica g_det;
-static int g_usar_arremesso = 1, g_digitando;
-static DetectorDigitacao g_digit;
-static struct { DWORD entrada; POINT cursor; int valida; } g_leitura; /* a leitura anterior */
-static int g_ligado = 1, g_apareceu; /* Ligar/Desligar na bandeja; apareceu: já entrou na tela uma vez */
-static HWND g_wcesta;
-static HDC g_cesta_dc;
-static HBITMAP g_cesta_dib;
-static HGDIOBJ g_cesta_orig;
-static unsigned *g_cesta_px;
-static int g_cesta_desenho = -1; /* quadro e lado já desenhados na DIB */
-static POINT g_cesta_pos;
-static HWND g_wraio; /* janela do raio (bicho com ACAO_RAIO), no mesmo padrão da cesta */
-static HDC g_raio_dc;
-static HBITMAP g_raio_dib;
-static HGDIOBJ g_raio_orig;
-static unsigned *g_raio_px;
-static HWND g_wluta; /* janela da luta com o Tór (ACAO_RAIO); a DIB e o DC só existem durante a cena */
-static HDC g_luta_dc;
-static HBITMAP g_luta_dib;
-static HGDIOBJ g_luta_orig;
-static unsigned *g_luta_px;
-static int g_luta_dw, g_luta_dh, g_luta_w, g_luta_h; /* tamanho da DIB; parte usada neste quadro */
-static Ret g_luta_ret;                               /* onde a janela está na tela */
+#define MAX_EXTRA 3
+DO_PET int g_extra;      /* 0 = pet principal; 1..MAX_EXTRA = um extra, com o config-N.ini dele */
+static struct {
+    HANDLE fio;          /* só o principal mexe */
+    HWND volatile wnd;   /* a janela dele, NULL enquanto não abriu ou depois que fechou */
+    volatile LONG parar;
+} g_fios[MAX_EXTRA + 1];
+DO_PET Pet g_pet;
+DO_PET Bola g_bola;
+DO_PET int g_usar_bola, g_usar_volei, g_usar_plat = 1, g_quadros; /* volei: a bola ligada é a de vôlei */
+DO_PET int g_usar_andar = 1, g_usar_escalar = 1, g_usar_dancar = 1, g_dormir_sozinho = 1;
+DO_PET int g_bicho; /* índice em BICHOS[] */
+DO_PET SkinAberta *g_skin; /* desenha no lugar do g_bicho; NULL = nenhuma */
+DO_PET WCHAR g_skin_pasta[64]; /* o skin= do config, mesmo que a pasta tenha sumido */
+DO_PET char g_relay[256]; /* [rede] relay no config.ini */
+DO_PET const WCHAR *g_aviso_txt;  /* o balão do pensando diz isso em vez do texto do bicho */
+DO_PET const WCHAR *g_aviso_pend; /* aviso esperando o pet ficar à toa */
+DO_PET int g_aviso_dado;     /* já avisou nesta execução */
+DO_PET HWND g_wplat[MAX_PLAT];
+DO_PET PlatUsuario g_uplat;
+DO_PET HWND g_wuplat[MAX_PLAT_USUARIO];
+DO_PET Cacos g_cacos;
+DO_PET HWND g_wcaco[MAX_CACOS];
+DO_PET Telas g_telas;
+DO_PET Ret g_janelas[MAX_JANELAS];
+DO_PET int g_njanelas;
+DO_PET int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel do sprite */
+DO_PET int g_reagir_musica = 1, g_musica_ativa, g_audio_leituras;
+DO_PET DetectorMusica g_det;
+DO_PET int g_usar_arremesso = 1, g_digitando;
+DO_PET int g_usar_rotina; /* [pet] rotina=: cama de noite, almoço ao meio-dia */
+DO_PET DWORD g_ult_mexida; /* último clique no pet ou menu aberto, pra rotina esperar */
+DO_PET int g_usar_janela; /* [pet] janela=: a janela de casa aparece sozinha */
+DO_PET DetectorDigitacao g_digit;
+DO_PET struct { DWORD entrada; POINT cursor; int valida; } g_leitura; /* a leitura anterior */
+DO_PET int g_ligado = 1, g_apareceu; /* Ligar/Desligar na bandeja; apareceu: já entrou na tela uma vez */
+DO_PET HWND g_wcesta;
+DO_PET HDC g_cesta_dc;
+DO_PET HBITMAP g_cesta_dib;
+DO_PET HGDIOBJ g_cesta_orig;
+DO_PET unsigned *g_cesta_px;
+DO_PET int g_cesta_desenho = -1; /* quadro e lado já desenhados na DIB */
+DO_PET POINT g_cesta_pos;
+DO_PET HWND g_wraio; /* janela do raio (bicho com ACAO_RAIO), no mesmo padrão da cesta */
+DO_PET HDC g_raio_dc;
+DO_PET HBITMAP g_raio_dib;
+DO_PET HGDIOBJ g_raio_orig;
+DO_PET unsigned *g_raio_px;
+DO_PET HWND g_wluta; /* janela da luta com o Tór (ACAO_RAIO); a DIB e o DC só existem durante a cena */
+DO_PET HDC g_luta_dc;
+DO_PET HBITMAP g_luta_dib;
+DO_PET HGDIOBJ g_luta_orig;
+DO_PET unsigned *g_luta_px;
+DO_PET int g_luta_dw, g_luta_dh, g_luta_w, g_luta_h; /* tamanho da DIB; parte usada neste quadro */
+DO_PET Ret g_luta_ret;                               /* onde a janela está na tela */
 /* raios do céu na investida: janela do tamanho da área de trabalho inteira, com a DIB, o DC, a grade do
    pet.c e, por coluna da grade, as linhas pintadas no desenho que está na tela (pra apagar só elas) */
-static HWND g_wtrovao;
-static HDC g_trovao_dc;
-static HBITMAP g_trovao_dib;
-static HGDIOBJ g_trovao_orig;
-static unsigned *g_trovao_px;
-static char *g_trovao_grade;
-static int (*g_trovao_sujo)[2];
-static int g_trovao_gw, g_trovao_gh, g_trovao_w, g_trovao_h, g_trovao_troca, g_trovao_falhou;
-static double g_trovao_quando; /* quando o desenho atual foi pra tela (ms) */
-static Ret g_trovao_ret;
+DO_PET HWND g_wtrovao;
+DO_PET HDC g_trovao_dc;
+DO_PET HBITMAP g_trovao_dib;
+DO_PET HGDIOBJ g_trovao_orig;
+DO_PET unsigned *g_trovao_px;
+DO_PET char *g_trovao_grade;
+DO_PET int (*g_trovao_sujo)[2];
+DO_PET int g_trovao_gw, g_trovao_gh, g_trovao_w, g_trovao_h, g_trovao_troca, g_trovao_falhou;
+DO_PET double g_trovao_quando; /* quando o desenho atual foi pra tela (ms) */
+DO_PET Ret g_trovao_ret;
 /* rede de segurança da luta (vigiar_luta): quando a cena começou (0 = fora dela), última conferência,
    conferências seguidas com a janela da luta viva sem cena, e o último tick do timer rápido (pro log) */
-static DWORD g_luta_desde, g_vigia_luta, g_ultimo_rapido;
-static int g_luta_sem_cena;
+DO_PET DWORD g_luta_desde, g_vigia_luta, g_ultimo_rapido;
+DO_PET int g_luta_sem_cena;
 /* Chegada em Wakanda: uma janela por ator (Grut, Tór, Roque) e a do feixe, criadas na cena e destruídas no fim
    (ou num aborto). Os atores pintam numa DIB só (a grade dos efeitos, LUTA_GW x LUTA_GH pixels do sprite), uma
    vez cada, antes do UpdateLayeredWindow de cada janela; o feixe tem a DIB e a grade dele. A rede de segurança
    conta o tempo da cena (g_wk_desde) e as conferências com janela da cena viva fora dela. */
-static HWND g_wwk[N_WKA], g_wfeixe;
-static HDC g_wk_dc, g_feixe_dc;
-static HBITMAP g_wk_dib, g_feixe_dib;
-static HGDIOBJ g_wk_orig, g_feixe_orig;
-static unsigned *g_wk_px, *g_feixe_px;
-static int g_wk_dw, g_wk_dh, g_feixe_gw, g_feixe_gh, g_feixe_falhou;
-static char *g_feixe_grade;
-static Ret g_wk_ret[N_WKA], g_feixe_ret;
-static DWORD g_wk_desde;
-static int g_wk_sem_cena;
+DO_PET HWND g_wwk[N_WKA], g_wfeixe;
+DO_PET HDC g_wk_dc, g_feixe_dc;
+DO_PET HBITMAP g_wk_dib, g_feixe_dib;
+DO_PET HGDIOBJ g_wk_orig, g_feixe_orig;
+DO_PET unsigned *g_wk_px, *g_feixe_px;
+DO_PET int g_wk_dw, g_wk_dh, g_feixe_gw, g_feixe_gh, g_feixe_falhou;
+DO_PET char *g_feixe_grade;
+DO_PET Ret g_wk_ret[N_WKA], g_feixe_ret;
+DO_PET DWORD g_wk_desde;
+DO_PET int g_wk_sem_cena;
 /* Cena do martelo: uma janela por ator (portal, Tór, Tanus, Capitão e martelo, de baixo pra cima), criadas no
    começo da cena e destruídas no fim (ou num aborto); o feixe da saída é a janela do feixe da Wakanda. Os
    atores pintam numa DIB só, que cresce até o maior (o Tór com o balão), uma vez cada, antes do
    UpdateLayeredWindow de cada janela. A rede de segurança conta o tempo da cena (g_mt_desde) e as conferências
    com janela dela viva fora dela. */
-static HWND g_wmt[N_MTA];
-static HDC g_mt_dc;
-static HBITMAP g_mt_dib;
-static HGDIOBJ g_mt_orig;
-static unsigned *g_mt_px;
-static int g_mt_dw, g_mt_dh, g_mt_balao; /* tamanho da DIB; o balão do Tór foi pintado no último quadro */
-static Ret g_mt_ret[N_MTA];
-static DWORD g_mt_desde;
-static int g_mt_sem_cena;
+DO_PET HWND g_wmt[N_MTA];
+DO_PET HDC g_mt_dc;
+DO_PET HBITMAP g_mt_dib;
+DO_PET HGDIOBJ g_mt_orig;
+DO_PET unsigned *g_mt_px;
+DO_PET int g_mt_dw, g_mt_dh, g_mt_balao; /* tamanho da DIB; o balão do Tór foi pintado no último quadro */
+DO_PET Ret g_mt_ret[N_MTA];
+DO_PET DWORD g_mt_desde;
+DO_PET int g_mt_sem_cena;
 /* IAudioMeterInformation: o header do mingw só declara pra C++; basta o começo da vtable */
 typedef struct {
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
@@ -147,26 +184,27 @@ typedef struct {
     HRESULT (STDMETHODCALLTYPE *GetPeakValue)(void *, float *);
 } MedidorVtbl;
 typedef struct { const MedidorVtbl *lpVtbl; } Medidor;
-static Medidor *g_medidor;
-static int g_reagir_claude = 1, g_claude_ativo, g_dormiu_manual, g_rapido, g_fase_z;
-static HDC g_memdc;
-static HBITMAP g_dib;
-static HGDIOBJ g_bmp_original;
-static unsigned *g_px;
-static HFONT g_fonte;
-static HDC g_bola_dc;
-static HBITMAP g_bola_dib;
-static HGDIOBJ g_bola_orig;
-static unsigned *g_bola_px;
-static HDC g_plat_dc;
-static HBITMAP g_plat_dib;
-static HGDIOBJ g_plat_orig;
-static unsigned *g_plat_px;
-static UINT g_msg_taskbar;
-static NOTIFYICONDATAW g_nid;
-static WCHAR g_dir_cfg[MAX_PATH], g_ini[MAX_PATH], g_dir_ativo[MAX_PATH], g_dir_sessoes[MAX_PATH];
+DO_PET Medidor *g_medidor;
+DO_PET int g_reagir_claude = 1, g_claude_ativo, g_dormiu_manual, g_rapido, g_fase_z;
+DO_PET HDC g_memdc;
+DO_PET HBITMAP g_dib;
+DO_PET HGDIOBJ g_bmp_original;
+DO_PET unsigned *g_px;
+DO_PET HFONT g_fonte;
+DO_PET HDC g_bola_dc;
+DO_PET HBITMAP g_bola_dib;
+DO_PET HGDIOBJ g_bola_orig;
+DO_PET unsigned *g_bola_px;
+DO_PET HDC g_plat_dc;
+DO_PET HBITMAP g_plat_dib;
+DO_PET HGDIOBJ g_plat_orig;
+DO_PET unsigned *g_plat_px;
+DO_PET UINT g_msg_taskbar;
+DO_PET NOTIFYICONDATAW g_nid;
+DO_PET WCHAR g_dir_cfg[MAX_PATH], g_ini[MAX_PATH], g_dir_ativo[MAX_PATH], g_dir_sessoes[MAX_PATH], g_dir_agente[MAX_PATH];
+DO_PET char g_dir_agente8[MAX_PATH * 3];
 #define N_AMOSTRAS 8
-static struct {
+DO_PET struct {
     int ativo, arrastando, n, na_bola; /* na_bola: o arrasto é da bola, não do pet */
     int na_uplat; /* slot da plataforma do usuário sendo arrastada, -1 = nenhuma */
     POINT inicio, off;
@@ -198,7 +236,7 @@ static void velocidade_soltura(float *vx, float *vy) {
     *vy = (float)(g_mouse.amostra[ult].p.y - g_mouse.amostra[ref].p.y) * TICK_QUEDA_MS / (float)dt;
 }
 
-static unsigned g_semente;
+DO_PET unsigned g_semente;
 static unsigned rnd(void) {
     g_semente ^= g_semente << 13; g_semente ^= g_semente >> 17; g_semente ^= g_semente << 5;
     return g_semente;
@@ -217,7 +255,7 @@ static unsigned cor_volei(char c) {
 }
 
 /* pet e ícone: paleta do bicho; fone e notebook caem na PALETA */
-static int g_bicho_cor = -1; /* paleta do pet de um colega enquanto ele é desenhado; -1 = o meu */
+DO_PET int g_bicho_cor = -1; /* paleta do pet de um colega enquanto ele é desenhado; -1 = o meu */
 static unsigned cor_pet(char c) {
     const Bicho *b = &BICHOS[g_bicho_cor >= 0 ? g_bicho_cor : g_bicho];
     for (int i = 0; i < b->ncores; i++)
@@ -237,6 +275,8 @@ static void montar_caminhos(void) {
     if (g_extra) wsprintfW(g_ini, L"%s\\config-%d.ini", g_dir_cfg, g_extra);
     else wsprintfW(g_ini, L"%s\\config.ini", g_dir_cfg);
     wsprintfW(g_dir_ativo, L"%s\\ativo", g_dir_cfg);
+    wsprintfW(g_dir_agente, L"%s\\agente", g_dir_cfg);
+    WideCharToMultiByte(CP_UTF8, 0, g_dir_agente, -1, g_dir_agente8, sizeof g_dir_agente8, NULL, NULL);
     CreateDirectoryW(g_dir_cfg, NULL);
     CreateDirectoryW(g_dir_ativo, NULL);
 
@@ -247,9 +287,17 @@ static void montar_caminhos(void) {
         wsprintfW(g_dir_sessoes, L"%s\\.claude\\sessions", base);
 }
 
+/* só o nome de uma pasta dentro de skins\, nunca um caminho */
+static SkinAberta *skin_da_pasta(const WCHAR *pasta) {
+    WCHAR dir[MAX_PATH];
+    if (!pasta[0] || pasta[0] == L'.' || wcspbrk(pasta, L"\\/:") || lstrlenW(g_dir_cfg) + lstrlenW(pasta) + 8 >= MAX_PATH) return NULL;
+    wsprintfW(dir, L"%s\\skins\\%s", g_dir_cfg, pasta);
+    return skin_abrir(dir);
+}
+
 static void ler_config(void) {
     g_tamanho = GetPrivateProfileIntW(L"pet", L"tamanho", 4, g_ini);
-    if (g_tamanho < 3 || g_tamanho > 5) g_tamanho = 4;
+    if (g_tamanho < 2 || g_tamanho > 5) g_tamanho = 4;
     g_reagir_claude = GetPrivateProfileIntW(L"pet", L"claude", 1, g_ini) != 0;
     g_reagir_musica = GetPrivateProfileIntW(L"pet", L"musica", 1, g_ini) != 0;
     g_usar_bola = GetPrivateProfileIntW(L"pet", L"bola", 0, g_ini) != 0;
@@ -260,15 +308,20 @@ static void ler_config(void) {
     g_usar_dancar = GetPrivateProfileIntW(L"pet", L"dancar", 1, g_ini) != 0;
     g_dormir_sozinho = GetPrivateProfileIntW(L"pet", L"dormir_sozinho", 1, g_ini) != 0;
     g_usar_arremesso = GetPrivateProfileIntW(L"pet", L"arremessar", 1, g_ini) != 0;
+    g_usar_janela = GetPrivateProfileIntW(L"pet", L"janela", 0, g_ini) != 0;
+    g_usar_rotina = GetPrivateProfileIntW(L"pet", L"rotina", 0, g_ini) != 0;
     g_ligado = GetPrivateProfileIntW(L"pet", L"ligado", 1, g_ini) != 0;
     WCHAR relay[256];
     GetPrivateProfileStringW(L"rede", L"relay", L"ws://127.0.0.1:8080", relay, 256, g_ini);
     if (!WideCharToMultiByte(CP_UTF8, 0, relay, -1, g_relay, sizeof g_relay, NULL, NULL)) lstrcpyA(g_relay, "ws://127.0.0.1:8080");
     g_bicho = GetPrivateProfileIntW(L"pet", L"bicho", 0, g_ini);
     if (g_bicho < 0 || g_bicho >= N_BICHOS) g_bicho = 0;
+    GetPrivateProfileStringW(L"pet", L"skin", L"", g_skin_pasta, NQ(g_skin_pasta), g_ini);
+    g_skin = skin_da_pasta(g_skin_pasta);
 }
 
 static void salvar_config(void) {
+    WritePrivateProfileStringW(L"pet", L"skin", g_skin_pasta[0] ? g_skin_pasta : NULL, g_ini);
     WCHAR v[8];
     wsprintfW(v, L"%d", g_tamanho);
     WritePrivateProfileStringW(L"pet", L"tamanho", v, g_ini);
@@ -282,193 +335,22 @@ static void salvar_config(void) {
     WritePrivateProfileStringW(L"pet", L"dancar", g_usar_dancar ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"dormir_sozinho", g_dormir_sozinho ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"arremessar", g_usar_arremesso ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"janela", g_usar_janela ? L"1" : L"0", g_ini);
+    WritePrivateProfileStringW(L"pet", L"rotina", g_usar_rotina ? L"1" : L"0", g_ini);
     WritePrivateProfileStringW(L"pet", L"ligado", g_ligado ? L"1" : L"0", g_ini);
     wsprintfW(v, L"%d", g_bicho);
     WritePrivateProfileStringW(L"pet", L"bicho", v, g_ini);
 }
 
-/* ---------- modo hook: pixel-pet.exe --hook start|stop (stdin = JSON do Claude Code) ---------- */
-
-static int extrair_session_id(const char *json, WCHAR *out, int max) {
-    const char *p = strstr(json, "\"session_id\"");
-    if (!p) return 0;
-    p = strchr(p + 12, '"');
-    if (!p) return 0;
-    int n = 0;
-    for (p++; *p && *p != '"' && n < max - 1; p++) {
-        char c = *p;
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
-            out[n++] = (WCHAR)c;
-    }
-    out[n] = 0;
-    return n > 0;
-}
-
-/* sobe a árvore de processos até o claude.exe ou codex.exe dono do hook; 0 se não achar (ex.: instalação via node) */
-static DWORD pid_do_agente(void) {
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return 0;
-    DWORD alvo = GetCurrentProcessId(), achado = 0;
-    for (int nivel = 0; nivel < 8 && alvo && !achado; nivel++) {
-        PROCESSENTRY32W pe = { .dwSize = sizeof pe };
-        DWORD pai = 0;
-        for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) {
-            if (pe.th32ProcessID != alvo) continue;
-            if (nivel > 0 && (lstrcmpiW(pe.szExeFile, L"claude.exe") == 0 || lstrcmpiW(pe.szExeFile, L"codex.exe") == 0)) achado = alvo;
-            pai = pe.th32ParentProcessID;
-            break;
-        }
-        alvo = pai;
-    }
-    CloseHandle(snap);
-    return achado;
-}
-
-static int processo_vivo(DWORD pid) {
-    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!h) return GetLastError() != ERROR_INVALID_PARAMETER; /* acesso negado = existe */
-    DWORD codigo = 0;
-    int vivo = GetExitCodeProcess(h, &codigo) && codigo == STILL_ACTIVE;
-    CloseHandle(h);
-    return vivo;
-}
-
-/* PID gravado pelo hook no arquivo da sessão; 0 em arquivo antigo, vazio ou sem claude.exe */
-static DWORD ler_pid_sessao(const WCHAR *arq) {
-    char txt[16] = { 0 };
-    DWORD lidos = 0;
-    HANDLE f = CreateFileW(arq, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
-                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (f == INVALID_HANDLE_VALUE) return 0;
-    ReadFile(f, txt, sizeof txt - 1, &lidos, NULL);
-    CloseHandle(f);
-    return (DWORD)strtoul(txt, NULL, 10);
-}
-
-/* o início do processo tem que bater: pid reciclado por outro programa não conta */
-static int processo_e_o_mesmo(DWORD pid, ULONGLONG inicio) {
-    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!h) return GetLastError() == ERROR_ACCESS_DENIED;
-    FILETIME criado, fim, kernel, usuario;
-    DWORD codigo = 0;
-    int ok = GetProcessTimes(h, &criado, &fim, &kernel, &usuario) && GetExitCodeProcess(h, &codigo) && codigo == STILL_ACTIVE;
-    CloseHandle(h);
-    if (!ok) return 0;
-    return !inicio || (((ULONGLONG)criado.dwHighDateTime << 32) | criado.dwLowDateTime) == inicio;
-}
-
-static int ler_sessao_claude(const WCHAR *arq, SessaoClaude *out) {
-    char txt[8192];
-    DWORD lidos = 0;
-    HANDLE f = CreateFileW(arq, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
-                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (f == INVALID_HANDLE_VALUE) return 0;
-    int ok = ReadFile(f, txt, sizeof txt - 1, &lidos, NULL);
-    CloseHandle(f);
-    if (!ok) return 0;
-    txt[lidos] = 0;
-    return sessao_claude_ler(txt, out);
-}
-
-/* estado que o próprio Claude Code grava: 1 ocupado, 0 ocioso, -1 sem registro de processo vivo (aí vale o hook) */
-static int status_sessao_claude(DWORD pid) {
-    WCHAR arq[MAX_PATH];
-    SessaoClaude sc;
-    if (!pid || !g_dir_sessoes[0]) return -1;
-    wsprintfW(arq, L"%s\\%lu.json", g_dir_sessoes, pid);
-    if (!ler_sessao_claude(arq, &sc) || sc.pid != pid || !processo_e_o_mesmo(pid, sc.inicio)) return -1;
-    return sc.ocupado;
-}
-
-/* acha o Claude sozinho: qualquer sessão viva marcada como ocupada, sem hook nenhum */
-static int contar_sessoes_ocupadas(void) {
-    WCHAR padrao[MAX_PATH], arq[MAX_PATH];
-    WIN32_FIND_DATAW fd;
-    if (!g_dir_sessoes[0]) return 0;
-    wsprintfW(padrao, L"%s\\*.json", g_dir_sessoes);
-    HANDLE h = FindFirstFileW(padrao, &fd);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    int n = 0;
-    do {
-        SessaoClaude sc;
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        wsprintfW(arq, L"%s\\%s", g_dir_sessoes, fd.cFileName);
-        if (ler_sessao_claude(arq, &sc) && sc.ocupado && processo_e_o_mesmo(sc.pid, sc.inicio)) n++;
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-    return n;
-}
-
-static int modo_hook(const char *acao) {
-    static char buf[8192];
-    DWORD lidos, total = 0;
-    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
-    char lixo[4096];
-    /* drena o stdin todo (o JSON do PreToolUse pode ser grande); guarda só o começo */
-    while (in && in != INVALID_HANDLE_VALUE) {
-        char *dst = total < sizeof buf - 1 ? buf + total : lixo;
-        DWORD cap = total < sizeof buf - 1 ? (DWORD)(sizeof buf - 1 - total) : sizeof lixo;
-        if (!ReadFile(in, dst, cap, &lidos, NULL) || !lidos) break;
-        if (dst == buf + total) total += lidos;
-    }
-    buf[total] = 0;
-
-    WCHAR sid[128], arq[MAX_PATH];
-    while (*acao == ' ' || *acao == '"') acao++;
-    int start = strncmp(acao, "start", 5) == 0 && strchr(" \"\r", acao[5]);
-    int stop = strncmp(acao, "stop", 4) == 0 && strchr(" \"\r", acao[4]);
-    if ((!start && !stop) || !extrair_session_id(buf, sid, 128)) return 0;
-    montar_caminhos();
-    wsprintfW(arq, L"%s\\%s", g_dir_ativo, sid);
-    if (start) {
-        HANDLE f = CreateFileW(arq, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        if (f != INVALID_HANDLE_VALUE) {
-            char txt[16];
-            DWORD escritos;
-            WriteFile(f, txt, (DWORD)wsprintfA(txt, "%lu", pid_do_agente()), &escritos, NULL);
-            CloseHandle(f);
-        }
-    } else {
-        DeleteFileW(arq);
-    }
-    return 0;
-}
-
-/* ---------- sinal do Claude Code ---------- */
-
-static int contar_sessoes_ativas(void) {
-    WCHAR padrao[MAX_PATH];
-    WIN32_FIND_DATAW fd;
-    wsprintfW(padrao, L"%s\\*", g_dir_ativo);
-    HANDLE h = FindFirstFileW(padrao, &fd);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    FILETIME agora_ft;
-    GetSystemTimeAsFileTime(&agora_ft);
-    ULONGLONG agora = ((ULONGLONG)agora_ft.dwHighDateTime << 32) | agora_ft.dwLowDateTime;
-    int n = 0;
-    do {
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        ULONGLONG t = ((ULONGLONG)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
-        if (agora - t >= VALIDADE_SINAL) continue; /* sessão que morreu sem Stop expira sozinha */
-        /* chat fechado no meio do turno não roda Stop nem SessionEnd: o claude.exe morto denuncia */
-        WCHAR arq[MAX_PATH];
-        wsprintfW(arq, L"%s\\%s", g_dir_ativo, fd.cFileName);
-        DWORD pid = ler_pid_sessao(arq);
-        if (pid && !processo_vivo(pid)) { DeleteFileW(arq); continue; }
-        if (status_sessao_claude(pid) >= 0) continue; /* o registro do Claude manda mais que o hook (Esc não roda Stop) */
-        n++;
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-    return n + contar_sessoes_ocupadas();
-}
+#include "claude_sinal.c" /* sinal do Claude Code e modo hook */
 
 /* ---------- área, janelas e superfície ---------- */
 
 /* dpi de um monitor (GetDpiForMonitor do shcore, carregado na primeira vez); 0 = não deu pra saber */
 typedef HRESULT (WINAPI *FnDpiMonitor)(HMONITOR, int, UINT *, UINT *);
 static int dpi_do_monitor(HMONITOR mon) {
-    static FnDpiMonitor fn;
-    static int carregou;
+    DO_PET FnDpiMonitor fn;
+    DO_PET int carregou;
     if (!carregou) {
         carregou = 1;
         HMODULE sh = LoadLibraryExW(L"shcore.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -514,7 +396,10 @@ static int indice_plat_usuario(HWND h) {
 
 static BOOL CALLBACK enum_janela(HWND h, LPARAM l) {
     (void)l;
+    DWORD dono = 0;
     if (h == g_wnd || h == g_wbola || indice_plataforma(h) >= 0 || indice_plat_usuario(h) >= 0 || !IsWindowVisible(h) || IsIconic(h)) return TRUE;
+    GetWindowThreadProcessId(h, &dono);
+    if (dono == GetCurrentProcessId()) return TRUE; /* de outro pet: não é chão, e pedir o texto dela esperaria a thread dele */
     LONG ex = GetWindowLongW(h, GWL_EXSTYLE);
     if (ex & WS_EX_TRANSPARENT) return TRUE;
     if ((ex & WS_EX_TOOLWINDOW) && GetWindowTextLengthW(h) == 0) return TRUE;
@@ -537,7 +422,7 @@ static void atualizar_janelas(void) {
 
 /* plataformas vivas na frente: estão acima de tudo na ordem z */
 static int chao_em(int x_centro, int y_pes) {
-    static Ret sup[MAX_PLAT + MAX_PLAT_USUARIO + MAX_JANELAS];
+    Ret sup[MAX_PLAT + MAX_PLAT_USUARIO + MAX_JANELAS];
     int k = escada_vivas(&g_pet.escada, sup);
     k += plat_vivas(&g_uplat, sup + k);
     memcpy(sup + k, g_janelas, (size_t)g_njanelas * sizeof *sup);
@@ -618,9 +503,14 @@ static void papel_generico(int papel, int *pose, int *qi, int *giro) {
     }
 }
 
+#define SKIN_ALT 19 /* altura em pé da skin, em pixels do sprite: a do Jinbe e do Shih Tzu */
+
+#include "balao_tela.c" /* balão arredondado das skins */
+
 /* centrado: em cima da cabeça (bordão do raio); senão começa em x e, sem espaço à direita na tela, vai
    pro lado esquerdo da cabeça (pensando) */
 static void desenhar_balao(const WCHAR *txt, int x, int y_base, int centrado) {
+    if (desenhar_balao_suave(txt, x, y_base, centrado)) return;
     HGDIOBJ fonte_antiga = SelectObject(g_memdc, g_fonte);
     int pad = g_esc * 2, maxw = g_ml - pad * 2;
     WCHAR linhas[6][80];
@@ -777,7 +667,7 @@ static void sincronizar_raio(void) {
                                   L"pixel-pet-raio", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
         if (!g_wraio) return;
     }
-    static char grade[RAIO_GH][RAIO_GW];
+    char grade[RAIO_GH][RAIO_GW];
     int gw, esp = g_pet.raio.lado < 0;
     Ret r = raio_janela(&g_pet, &gw);
     raio_desenhar(&g_pet, grade);
@@ -862,7 +752,48 @@ static void sincronizar_plataformas(void) {
         sincronizar_tabua(&g_wuplat[i], g_uplat.viva[i], &g_uplat.r[i]);
 }
 
+static void casa_passo(void), casa_pediu(void), casa_fim(int falha); /* casa_tela.c, mais abaixo */
+static int casa_ativa(void);
+static void balao_seguir(void);
+static int precisa_timer(void);
+static void ligar_rapido(void);
+static void parar_rapido_se_pode(void);
+static void render(void);
+#include "rotina_tela.c" /* cama e almoço */
+
+/* o aceno trocado por uma animação que só o bicho HD tem (soco, carta, espreguiçar); 0 = o aceno mesmo */
+DO_PET int g_troca;
+
+static void trocar_aceno(int pose, int ticks) {
+    if (g_pet.est != E_ACENO || !hd_tem(pose)) return;
+    g_troca = pose;
+    g_pet.duracao = ticks;
+}
+
+static SkPapel papel_da_pose(const Pet *p, int pose) {
+    static const SkPapel PAPEL[HD_N_TODAS] = { /* sem linha = parado */
+        [P_ANDAR] = SK_ANDAR, [P_SENTADO] = SK_SENTADO, [P_DORMINDO] = SK_DORMINDO, [P_PEGO] = SK_PEGO, [P_CAINDO] = SK_CAINDO,
+        [P_POUSO] = SK_POUSO, [P_PULO] = SK_PULO, [P_ACENO] = SK_ACENO, [P_TRABALHANDO] = SK_TRABALHANDO,
+        [P_ESCALANDO] = SK_ESCALANDO, [P_CHUTANDO] = SK_CHUTANDO, [P_OUVINDO] = SK_OUVINDO, [P_SAQUE] = SK_PULO,
+        [P_ARREMESSO] = SK_PULO, [HD_CAMA] = SK_CAMA, [HD_ALMOCO] = SK_ALMOCO, [HD_CARTA] = SK_CARTA, [HD_SOCO] = SK_SOCO,
+        [HD_ESPREGUICAR] = SK_ESPREGUICAR, [HD_COSTAS] = SK_COSTAS,
+    };
+    if (p->est == E_PENSANDO) return SK_PENSANDO;
+    return p->est == E_CORRENDO ? SK_CORRENDO : PAPEL[pose];
+}
+
+static int desenhar_skin(const Pet *p, int pose, int fone, int esp, int oy) {
+    DO_PET int est_ant = -1, t_ant;
+    if (!g_skin) return 0;
+    int novo = p->est != (Estado)est_ant || p->tempo_estado < t_ant;
+    est_ant = p->est;
+    t_ant = p->tempo_estado;
+    return skin_desenhar(g_skin, papel_da_pose(p, pose), fone, esp, novo, GetTickCount64(), SKIN_ALT * g_esc, g_px, g_ww, g_wh,
+                         g_ml + g_pet.w / 2, g_mt + g_pet.h + oy);
+}
+
 static void render(void) {
+    casa_passo(); /* a janela de casa acompanha o pet: chegou, saiu */
     sincronizar_plataformas();
     sincronizar_cesta();
     sincronizar_raio();
@@ -881,6 +812,7 @@ static void render(void) {
     case E_ANDANDO:     pose = P_ANDAR; qi = t / 2; break;
     case E_SENTADO:     pose = P_SENTADO; break;
     case E_DORMINDO:    pose = P_DORMINDO; qi = g_fase_z & 1; break;
+    case E_ALMOCO:      pose = P_SENTADO; break;
     case E_PEGO:        pose = P_PEGO; qi = p->ticks / 3; break;
     case E_CAINDO:      pose = P_CAINDO; break;
     case E_SALTO:       pose = p->vy < 0 ? P_PULO : P_CAINDO; qi = p->vy < 0 ? 2 : 0; break;
@@ -897,6 +829,7 @@ static void render(void) {
         } else qi = 2;
         break;
     case E_ESCALANDO:   pose = P_ESCALANDO; qi = t / 3; esp = 0; break;
+    case E_JANELA:      pose = P_ESCALANDO; esp = 0; break; /* de costas, olhando a janela de casa */
     case E_VOANDO:      pose = P_ESCALANDO; qi = t / 3; esp = 0; break; /* a pose do voo parede acima */
     case E_CORRENDO:    pose = P_ANDAR; qi = t; break;
     case E_CHUTANDO:    pose = P_CHUTANDO; break;
@@ -943,13 +876,26 @@ static void render(void) {
     default:            pose = P_PARADO; break;
     }
 
+    if (p->est != E_ACENO) g_troca = 0;
+    if (g_troca == HD_SOCO) { pose = HD_SOCO; qi = t / 2 < 6 ? t / 2 : 5; }
+    else if (g_troca == HD_CARTA) { pose = HD_CARTA; qi = t / 8 < 3 ? t / 8 : 2; }
+    else if (g_troca == HD_ESPREGUICAR) { pose = HD_ESPREGUICAR; qi = t / 8 < 4 ? t / 8 : 3; }
+    if (p->cama && hd_tem(HD_CAMA)) { pose = HD_CAMA; esp = 0; }
+    else if (p->cama) oy = -CAMA_SOBE * g_esc;
+    if (p->est == E_ALMOCO && hd_tem(HD_ALMOCO)) { pose = HD_ALMOCO; qi = g_fase_z / 3; }
+    if (p->est == E_JANELA && hd_tem(HD_COSTAS)) pose = HD_COSTAS;
+    rotina_atras(p);
     int hd = hd_id_por_nome(b->nome);
-    if (hd < 0 || !hd_desenhar(hd, pose, qi, usar_fone, giro, esp, g_px, g_ww, g_wh, g_ml + ox, g_mt + oy, g_esc)) {
+    if (desenhar_skin(p, pose, fone, esp, oy)) ;
+    else if (hd < 0 || !hd_desenhar(hd, pose, qi, usar_fone, giro, esp, g_px, g_ww, g_wh, g_ml + ox, g_mt + oy, g_esc)) {
         const Pose *ps = usar_fone ? b->fone : b->pose;
+        if (pose >= N_POSES) { pose = p->cama ? P_DORMINDO : P_PARADO; qi = 0; } /* o HD falhou */
         const char *const *q = ps[pose].q[(qi >= 0 ? qi : 0) % ps[pose].n];
         if (giro) desenhar_girado(q, giro, g_ml + ox, g_mt + oy, g_esc, esp);
         else desenhar_sprite(q, SPR_W, SPR_H, g_ml + ox, g_mt + oy, g_esc, esp, cor_pet);
     }
+
+    rotina_na_frente(p);
 
     if (fone) {
         /* duas notinhas subindo, defasadas, uma de cada lado da cabeça */
@@ -967,7 +913,7 @@ static void render(void) {
         for (int k = 0; k < 2; k++) {
             int fase = (g_fase_z + k * 10) % 20;
             int zx = g_ml + g_pet.w * 3 / 4 + fase * s / 2;
-            int zy = g_mt + 2 * g_esc - fase * g_esc * 3 / 4;
+            int zy = g_mt + oy + 2 * g_esc - fase * g_esc * 3 / 4;
             desenhar_sprite(SPR_LETRA_Z, Z_T, Z_T, zx, zy, s, 0, cor);
         }
     }
@@ -976,7 +922,8 @@ static void render(void) {
     if (p->est == E_PENSANDO) {
         int s = g_esc;
         int ex = g_ml + g_pet.w / 2 - EST_T * s / 2, ey = g_mt - EST_T * s - s;
-        desenhar_sprite(SPR_ESTRELA[(t / 2) % NQ(SPR_ESTRELA)], EST_T, EST_T, ex, ey, s, 0, cor);
+        if (g_bicho == BICHO_JINBE) desenhar_sprite(SPR_BOLHAS[(t / 2) % NQ(SPR_BOLHAS)], EST_T, EST_T, ex, ey, s, 0, cor_pet);
+        else desenhar_sprite(SPR_ESTRELA[(t / 2) % NQ(SPR_ESTRELA)], EST_T, EST_T, ex, ey, s, 0, cor);
         desenhar_balao(g_aviso_txt ? g_aviso_txt : b->pensando ? b->pensando : L"Cerebrando\x2026",
                        g_ml + g_pet.w - g_esc * 3, ey + EST_T * s / 2, 0);
     }
@@ -989,6 +936,7 @@ static void render(void) {
     SIZE tam = { g_ww, g_wh };
     BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
     UpdateLayeredWindow(g_wnd, NULL, &pos, &tam, g_memdc, &zero, 0, &bf, ULW_ALPHA);
+    balao_seguir();
 }
 
 static void render_bola(void) {
@@ -1127,7 +1075,7 @@ static void criar_superficie(void) {
 static void agendar_lento(void) {
     if (!g_ligado) return;
     /* dormindo, 5 fps só pros Z subirem; o resto do sono roda 1x por segundo */
-    SetTimer(g_wnd, ID_LENTO, g_pet.est == E_DORMINDO ? 200 : 3000 + rnd() % 5000, NULL);
+    SetTimer(g_wnd, ID_LENTO, g_pet.est == E_DORMINDO || g_pet.est == E_ALMOCO ? 200 : 3000 + rnd() % 5000, NULL);
 }
 
 /* 30 fps só com o bicho (ou a bola) na mão ou no ar, ou sacando; o resto se vira com 10 fps. */
@@ -1236,8 +1184,43 @@ static void zerar_digitacao(void) {
     aplicar_digitando(0);
 }
 
+/* algum programa usando o microfone agora? Varre o ConsentStore\microphone do usuário (apps da loja) e a
+   subchave NonPackaged (programas comuns: Teams, Zoom, navegador...) */
+static int varrer_microfone(HKEY h, int recursivo) {
+    WCHAR nome[512];
+    for (DWORD i = 0;; i++) {
+        DWORD n = ARRAYSIZE(nome);
+        if (RegEnumKeyExW(h, i, nome, &n, NULL, NULL, NULL, NULL) != ERROR_SUCCESS) return 0;
+        HKEY sub;
+        if (RegOpenKeyExW(h, nome, 0, KEY_READ, &sub) != ERROR_SUCCESS) continue;
+        unsigned long long ini = 0, fim = 0;
+        DWORD t1 = sizeof ini, t2 = sizeof fim;
+        int achou = 0;
+        if (recursivo && !lstrcmpiW(nome, L"NonPackaged")) achou = varrer_microfone(sub, 0);
+        else if (RegQueryValueExW(sub, L"LastUsedTimeStart", NULL, NULL, (BYTE *)&ini, &t1) == ERROR_SUCCESS &&
+                 RegQueryValueExW(sub, L"LastUsedTimeStop", NULL, NULL, (BYTE *)&fim, &t2) == ERROR_SUCCESS)
+            achou = ini != 0 && fim == 0; /* começou e ainda não parou */
+        RegCloseKey(sub);
+        if (achou) return 1;
+    }
+}
+
+static int em_chamada(void) {
+    HKEY h;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                      L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone",
+                      0, KEY_READ, &h) != ERROR_SUCCESS)
+        return 0;
+    int r = varrer_microfone(h, 1);
+    RegCloseKey(h);
+    return r;
+}
+
 static void tick_sensores(void) {
-    if (g_reagir_musica) aplicar_musica(detector_musica(&g_det, ler_pico()));
+    if (g_reagir_musica && em_chamada()) { /* a voz da reunião não é música */
+        g_det = (DetectorMusica){ 0 };
+        aplicar_musica(0);
+    } else if (g_reagir_musica) aplicar_musica(detector_musica(&g_det, ler_pico()));
     if (g_usar_arremesso) aplicar_digitando(ler_digitacao());
 }
 
@@ -1343,778 +1326,7 @@ static void aplicar_atualizacao(void) {
 
 /* Roda sempre (3–8 s, ou 1 s dormindo), mesmo com o timer rápido ligado: com música o rápido
    não para, e é aqui que ele decide a próxima ação. A física fica com o rápido quando ligado. */
-/* ---------- pets em dupla (docs/rede.md) ---------- */
-
-typedef struct {
-    int ativo, presente, bicho, acao, dir, tick;
-    float x, y, alvo_x, alvo_y; /* x do canto esquerdo, y dos pés */
-    unsigned ultimo_ms;
-    unsigned long long desenhado; /* o que já está na janela, pra não redesenhar à toa */
-    RedePeer peer;
-    HWND wnd;
-} Remoto;
-
-static Remoto g_remoto[REDE_MAX_PEERS];
-static RedeConvite g_rede_convite; /* o segredo da sala fica só aqui, na memória */
-static int g_rede_slot = -1, g_rede_ligada, g_rede_dono_bola = -1, g_rede_bola_ocioso;
-static unsigned g_rede_seq;
-static void jogo_parar(void);
-
-#define REDE_SUMIU_MS 10000
-
-static Ret rede_area(void) {
-    POINT origem = { 0, 0 };
-    return tela_do_ponto(origem); /* sempre a principal: é nela que o pet do colega aparece */
-}
-
-static int limitar(int v, int a, int b) { return v < a ? a : v > b ? b : v; }
-
-static void remoto_esconder(Remoto *r) {
-    if (r->wnd) { DestroyWindow(r->wnd); r->wnd = NULL; }
-    r->ativo = 0;
-    r->desenhado = 0;
-}
-
-static void remoto_limpar(int slot) {
-    remoto_esconder(&g_remoto[slot]);
-    memset(&g_remoto[slot], 0, sizeof g_remoto[slot]);
-    rede_peer_init(&g_remoto[slot].peer);
-}
-
-static void rede_desligar_cliente(void) {
-    rede_cli_fechar();
-    KillTimer(g_wnd, ID_REDE);
-    for (int i = 0; i < REDE_MAX_PEERS; i++) remoto_limpar(i);
-    g_rede_slot = -1;
-    g_rede_ligada = 0;
-    g_rede_dono_bola = -1;
-}
-
-static void rede_desligar(void) {
-    jogo_parar();
-    rede_desligar_cliente();
-    rede_srv_parar();
-}
-
-static int rede_ligar(const RedeConvite *c) {
-    rede_desligar_cliente();
-    g_rede_convite = *c;
-    if (!rede_cli_conectar(c, g_wnd, WM_REDE)) return 0;
-    g_rede_ligada = 1;
-    SetTimer(g_wnd, ID_REDE, 66, NULL);
-    return 1;
-}
-
-static int rede_alguem_presente(void) {
-    for (int i = 0; i < REDE_MAX_PEERS; i++)
-        if (g_remoto[i].presente) return 1;
-    return 0;
-}
-
-/* ---------- vizinhos: os pets desta tela (processo principal + extras) se enxergam por memória compartilhada ---------- */
-
-typedef struct { volatile LONG ms, cx, pes, ativo, caca, alvo, toques, w, h, hits, hit_x, hit_dir, bola; } Viz;
-/* a bola única entre os pets locais: o dono (quem chutou ou pegou por último) simula e publica; os outros copiam */
-typedef struct { volatile LONG dono, seq, x, y, vx, vy, est, ms; } BolaViz;
-static BolaViz *g_vbola;
-static LONG g_vbola_visto;
-static Viz *g_viz;      /* 3 casas: 0 = principal, 1 e 2 = extras */
-static LONG g_viz_toques[3], g_viz_hits[3];
-
-static void vizinhos_iniciar(void) {
-    size_t tam = sizeof(Viz) * 3 + sizeof(BolaViz);
-    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)tam, L"Local\\pixel-pet-vizinhos2");
-    if (!h) return;
-    g_viz = MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, tam);
-    if (g_viz) g_vbola = (BolaViz *)(g_viz + 3);
-    if (g_viz) for (int i = 0; i < 3; i++) { g_viz_toques[i] = g_viz[i].toques; g_viz_hits[i] = g_viz[i].hits; }
-}
-
-/* vizinho vivo, no mesmo nível de chão, o mais perto; -1 se não há */
-static int vizinho_mais_perto(DWORD agora, float meu_x, LONG meu_pes) {
-    int melhor = -1;
-    float dmin = 1e9f;
-    for (int i = 0; i < 3; i++) {
-        const Viz *v = &g_viz[i];
-        if (i == g_extra || !v->ativo || agora - (DWORD)v->ms > 3000) continue;
-        LONG dy = v->pes - meu_pes;
-        if ((dy < 0 ? -dy : dy) > g_pet.h) continue;
-        float d = v->cx - meu_x;
-        if (d < 0) d = -d;
-        if (d < dmin) { dmin = d; melhor = i; }
-    }
-    return melhor;
-}
-
-static void bola_publicar(void) {
-    g_vbola->x = (LONG)g_bola.x;
-    g_vbola->y = (LONG)g_bola.y;
-    g_vbola->vx = (LONG)(g_bola.vx * 1000);
-    g_vbola->vy = (LONG)(g_bola.vy * 1000);
-    g_vbola->est = g_bola.est;
-    g_vbola->ms = (LONG)GetTickCount();
-    g_vbola->seq++;
-}
-
-/* chutei ou peguei a bola: ela passa a ser minha, e já publico pra ninguém sobrescrever */
-static void bola_local_tocada(void) {
-    if (!g_vbola || !g_wbola) return;
-    g_vbola->dono = g_extra;
-    bola_publicar();
-}
-
-static void bola_local_tick(void) {
-    if (!g_vbola || !g_wbola || rede_alguem_presente()) return;
-    DWORD agora = GetTickCount();
-    LONG d = g_vbola->dono;
-    int valido = d >= 0 && d < 3 && g_viz[d].ativo && g_viz[d].bola && agora - (DWORD)g_viz[d].ms <= 3000;
-    if (!valido) g_vbola->dono = d = g_extra;
-    if (d == g_extra) { bola_publicar(); return; }
-    if (g_vbola->seq == g_vbola_visto || (g_mouse.ativo && g_mouse.na_bola)) return;
-    g_vbola_visto = g_vbola->seq;
-    g_bola.x = (float)g_vbola->x;
-    g_bola.y = (float)g_vbola->y;
-    g_bola.vx = g_vbola->vx / 1000.0f;
-    g_bola.vy = g_vbola->vy / 1000.0f;
-    g_bola.est = g_vbola->est == BOLA_PEGA || g_vbola->est == BOLA_NA_MAO ? BOLA_PEGA
-               : g_bola.vx == 0 && g_bola.vy == 0 ? BOLA_PARADA : BOLA_MOVENDO;
-    render_bola();
-    if (g_bola.est == BOLA_MOVENDO) ligar_rapido();
-}
-
-/* x do corpo do primeiro vizinho que a linha y encontra à frente de xi; -1 se nenhum */
-static int raio_encontra_pet(int lado, int xi, int y) {
-    if (!g_viz) return -1;
-    DWORD agora = GetTickCount();
-    int achado = -1, melhor = 1 << 30;
-    for (int i = 0; i < 3; i++) {
-        const Viz *v = &g_viz[i];
-        if (i == g_extra || !v->ativo || agora - (DWORD)v->ms > 3000) continue;
-        int esq = v->cx - v->w / 2, dir = v->cx + v->w / 2;
-        if (y < v->pes - v->h || y > v->pes) continue;
-        int e;
-        if (lado > 0) { if (dir <= xi) continue; e = esq > xi ? esq : xi; }
-        else { if (esq >= xi) continue; e = dir < xi ? dir : xi; }
-        int d = e > xi ? e - xi : xi - e;
-        if (d < melhor) { melhor = d; achado = e; }
-    }
-    return achado;
-}
-
-static void vizinhos_tick(void) {
-    if (!g_viz || g_extra < 0) return;
-    DWORD agora = GetTickCount();
-    float meu_x = g_pet.x + g_pet.w / 2.0f;
-    LONG meu_pes = (LONG)(g_pet.y + g_pet.h);
-    int perto = vizinho_mais_perto(agora, meu_x, meu_pes), rede = rede_alguem_presente();
-    if (!rede) {
-        g_pet.pega_pega = perto >= 0;
-        g_pet.amigo = perto >= 0;
-        if (perto >= 0) g_pet.amigo_x = (float)g_viz[perto].cx;
-    }
-    for (int i = 0; i < 3 && !rede; i++) {
-        const Viz *v = &g_viz[i];
-        if (i == g_extra || !v->ativo || agora - (DWORD)v->ms > 3000) continue;
-        float d = v->cx - meu_x;
-        if (d < 0) d = -d;
-        if (v->caca && v->alvo == g_extra && d <= 10 * g_pet.w) {
-            g_pet.amigo = 1;
-            g_pet.amigo_x = (float)v->cx;
-            if (pet_fugir(&g_pet)) ligar_rapido();
-        }
-        if (v->toques != g_viz_toques[i]) { /* o vizinho me alcançou: agora o pegador sou eu */
-            g_viz_toques[i] = v->toques;
-            if (d <= 2 * g_pet.w) {
-                g_pet.amigo = 1;
-                g_pet.amigo_x = (float)v->cx;
-                if (pet_cacar(&g_pet)) ligar_rapido();
-            }
-        }
-    }
-    /* o raio de outro pet chegou onde estou: voo pra trás */
-    for (int i = 0; i < 3; i++) {
-        const Viz *v = &g_viz[i];
-        if (v->hits == g_viz_hits[i]) continue;
-        g_viz_hits[i] = v->hits;
-        float d = v->hit_x - meu_x;
-        if (i != g_extra && (d < 0 ? -d : d) <= g_pet.w && !g_pet.desligado && g_pet.est != E_PEGO) {
-            pet_soltar(&g_pet, &g_telas, (float)v->hit_dir * 9, -7);
-            ligar_rapido();
-        }
-    }
-    Viz *m = &g_viz[g_extra];
-    if (pet_raio_acertou(&g_pet)) { m->hit_x = g_pet.raio.acerto_x; m->hit_dir = g_pet.raio.lado; m->hits++; }
-    m->w = g_pet.w;
-    m->h = g_pet.h;
-    m->bola = g_wbola != NULL;
-    m->cx = (LONG)meu_x;
-    m->pes = meu_pes;
-    m->caca = pet_cacando(&g_pet);
-    m->alvo = perto;
-    if (g_pet.pegou) { g_pet.pegou = 0; m->toques++; }
-    m->ativo = g_ligado && !g_pet.desligado;
-    m->ms = (LONG)agora;
-    bola_local_tick();
-}
-
-static void rede_enviar_estado(void) {
-    POINT centro = { (LONG)g_pet.x + g_pet.w / 2, (LONG)g_pet.y + g_pet.h / 2 };
-    Ret t = tela_do_ponto(centro);
-    int w = t.r - t.l, h = t.b - t.t;
-    if (w <= 0 || h <= 0 || g_rede_slot < 0) return; /* sem slot o relay ainda não me deu lugar na sala */
-    RedeMsg m = { .tipo = REDE_ESTADO, .slot = g_rede_slot, .bicho = g_bicho, .acao = rede_acao_do_estado(g_pet.est),
-                  .seq = ++g_rede_seq, .ts_ms = GetTickCount() };
-    m.x_rel = limitar((int)((g_pet.x + g_pet.w / 2 - t.l) * (float)REDE_REL_MAX / w), 0, REDE_REL_MAX);
-    m.y_rel = limitar((int)((g_pet.y + g_pet.h - t.t) * (float)REDE_REL_MAX / h), 0, REDE_REL_MAX);
-    unsigned char b[REDE_TAM_MSG], pacote[REDE_TAM_PACOTE];
-    if (!rede_codificar(&m, b)) return;
-    rede_selar(&g_rede_convite, b, pacote);
-    rede_cli_enviar(pacote);
-}
-
-static void rede_estado_recebido(int slot, const RedeMsg *m) {
-    Remoto *r = &g_remoto[slot];
-    Ret a = rede_area();
-    float largura = (float)(SPR_W * g_esc);
-    int no_ar = m->acao == RA_PEGO || m->acao == RA_NO_AR;
-    float ax = a.l + m->x_rel * (float)(a.r - a.l) / REDE_REL_MAX - largura / 2;
-    /* parado, andando e afins: o chão da minha tela; no ar, a altura que ele mandou */
-    float ay = no_ar ? a.t + m->y_rel * (float)(a.b - a.t) / REDE_REL_MAX : (float)a.b;
-    if (!r->ativo) { r->x = ax; r->y = ay; r->dir = 1; }
-    else if (ax > r->alvo_x + 1) r->dir = 1;
-    else if (ax < r->alvo_x - 1) r->dir = -1;
-    r->ativo = r->presente = 1;
-    r->bicho = m->bicho;
-    r->acao = m->acao;
-    r->alvo_x = ax;
-    r->alvo_y = ay;
-    r->ultimo_ms = GetTickCount();
-}
-
-/* dono da bola: quem chutou ou pegou por último; sem ninguém, o menor slot da sala. Só o dono transmite. */
-static int rede_dono_bola(void) {
-    if (g_rede_dono_bola == g_rede_slot) return g_rede_slot;
-    if (g_rede_dono_bola >= 0 && g_remoto[g_rede_dono_bola].presente) return g_rede_dono_bola;
-    int menor = g_rede_slot;
-    for (int i = 0; i < REDE_MAX_PEERS; i++)
-        if (g_remoto[i].presente && i < menor) menor = i;
-    return menor;
-}
-
-static void rede_enviar_bola(void) {
-    if (!g_wbola || g_rede_slot < 0 || !rede_alguem_presente()) return;
-    POINT c = { (LONG)g_bola.x + g_bola.d / 2, (LONG)g_bola.y + g_bola.d / 2 };
-    Ret t = tela_do_ponto(c);
-    int w = t.r - t.l, h = t.b - t.t;
-    if (w <= 0 || h <= 0) return;
-    RedeMsg m = { .tipo = REDE_BOLA, .slot = g_rede_slot, .acao = g_bola.est == BOLA_PEGA || g_bola.est == BOLA_NA_MAO ? RA_PEGO : RA_PARADO,
-                  .seq = ++g_rede_seq, .ts_ms = GetTickCount() };
-    m.x_rel = limitar((int)((c.x - t.l) * (float)REDE_REL_MAX / w), 0, REDE_REL_MAX);
-    m.y_rel = limitar((int)((c.y - t.t) * (float)REDE_REL_MAX / h), 0, REDE_REL_MAX);
-    m.vx = rede_vel_codificar(g_bola.vx, g_bola.d);
-    m.vy = rede_vel_codificar(g_bola.vy, g_bola.d);
-    unsigned char b[REDE_TAM_MSG], pacote[REDE_TAM_PACOTE];
-    if (!rede_codificar(&m, b)) return;
-    rede_selar(&g_rede_convite, b, pacote);
-    rede_cli_enviar(pacote);
-}
-
-static void rede_bola_tocada(void) {
-    bola_local_tocada();
-    if (!g_rede_ligada || g_rede_slot < 0) return;
-    g_rede_dono_bola = g_rede_slot;
-    rede_enviar_bola();
-}
-
-/* a bola de quem transmite vira a minha; a física local só preenche o espaço entre uma mensagem e outra */
-static void rede_bola_recebida(int slot, const RedeMsg *m) {
-    if (!g_wbola || (g_mouse.ativo && g_mouse.na_bola)) return;
-    Ret a = rede_area();
-    g_bola.x = a.l + m->x_rel * (float)(a.r - a.l) / REDE_REL_MAX - g_bola.d / 2.0f;
-    g_bola.y = a.t + m->y_rel * (float)(a.b - a.t) / REDE_REL_MAX - g_bola.d / 2.0f;
-    g_bola.vx = rede_vel_decodificar(m->vx, g_bola.d);
-    g_bola.vy = rede_vel_decodificar(m->vy, g_bola.d);
-    g_bola.est = m->acao == RA_PEGO ? BOLA_PEGA : (m->vx == 0 && m->vy == 0 ? BOLA_PARADA : BOLA_MOVENDO);
-    g_rede_dono_bola = slot;
-    render_bola();
-    ligar_rapido();
-}
-
-/* ---------- bombinha (docs/rede.md) ---------- */
-
-static Jogo g_jogo;
-static HWND g_wjogo;
-static HDC g_jogo_dc;
-static HBITMAP g_jogo_dib, g_jogo_orig;
-static unsigned *g_jogo_px;
-static int g_jogo_w, g_jogo_h, g_vento, g_bomba_voando, g_bomba_minha, g_expl_t, g_mira_ativa, g_n_trilha;
-static Bomba g_bomba;
-static POINT g_expl, g_mira_fim, g_trilha[14];
-static ULONGLONG g_tonto_ate;
-
-/* modo solo: o "colega" é um robô local, sem rede */
-#define EXPL_N 26
-typedef struct { float x, y, vx, vy; } Faisca;
-static Faisca g_faisca[18];
-static unsigned g_expl_seed;
-static int g_solo, g_placar_eu, g_placar_bot, g_bot_x_rel;
-static Remoto g_bot;
-static ULONGLONG g_bot_atira_em, g_bot_acorda_em;
-
-static int jogo_ha_oponente(void) { return g_solo || rede_alguem_presente(); }
-static void render_remoto(Remoto *r);
-
-static void jogo_timer(void) { SetTimer(g_wnd, ID_JOGO, 33, NULL); }
-
-/* posição do meu pet em fração da tela onde ele está, igual à que vai no estado */
-static int pet_rel(int *x, int *y) {
-    POINT centro = { (LONG)g_pet.x + g_pet.w / 2, (LONG)g_pet.y + g_pet.h / 2 };
-    Ret t = tela_do_ponto(centro);
-    int w = t.r - t.l, h = t.b - t.t;
-    if (w <= 0 || h <= 0) return 0;
-    *x = limitar((int)((g_pet.x + g_pet.w / 2 - t.l) * (float)REDE_REL_MAX / w), 0, REDE_REL_MAX);
-    *y = limitar((int)((g_pet.y + g_pet.h - t.t) * (float)REDE_REL_MAX / h), 0, REDE_REL_MAX);
-    return 1;
-}
-
-/* o arco é sempre desenhado na tela principal, que é onde o boneco do colega aparece */
-static POINT rel_para_tela(float x, float y) {
-    POINT p = { limitar((int)x, 0, BOMBA_REL) * (LONG)g_jogo_w / BOMBA_REL, limitar((int)y, 0, BOMBA_REL) * (LONG)g_jogo_h / BOMBA_REL };
-    return p;
-}
-
-static void j_disco(int cx, int cy, int r, unsigned c) {
-    for (int dy = -r; dy <= r; dy++)
-        for (int dx = -r; dx <= r; dx++) {
-            int x = cx + dx, y = cy + dy;
-            if (dx * dx + dy * dy <= r * r && x >= 0 && y >= 0 && x < g_jogo_w && y < g_jogo_h) g_jogo_px[y * g_jogo_w + x] = c;
-        }
-}
-
-static unsigned premult(unsigned rgb, int a) {
-    if (a > 255) a = 255;
-    unsigned r = (rgb >> 16 & 255) * (unsigned)a / 255, g = (rgb >> 8 & 255) * (unsigned)a / 255, b = (rgb & 255) * (unsigned)a / 255;
-    return (unsigned)a << 24 | r << 16 | g << 8 | b;
-}
-
-static void j_disco_a(int cx, int cy, int r, unsigned rgb, int a) {
-    if (a > 0) j_disco(cx, cy, r, premult(rgb, a));
-}
-
-static void j_anel(int cx, int cy, int r, int esp, unsigned rgb, int a) {
-    if (a <= 0) return;
-    unsigned c = premult(rgb, a);
-    for (int dy = -r; dy <= r; dy++)
-        for (int dx = -r; dx <= r; dx++) {
-            int d2 = dx * dx + dy * dy, x = cx + dx, y = cy + dy, in = (r - esp) * (r - esp);
-            if (d2 <= r * r && d2 >= in && x >= 0 && y >= 0 && x < g_jogo_w && y < g_jogo_h) g_jogo_px[y * g_jogo_w + x] = c;
-        }
-}
-
-static void j_pontilhado(POINT a, POINT b, unsigned c) {
-    float dx = (float)(b.x - a.x), dy = (float)(b.y - a.y), n = sqrtf(dx * dx + dy * dy);
-    int passos = (int)(n / 14);
-    for (int i = 0; i <= passos; i++) j_disco(a.x + (int)(dx * i / (passos ? passos : 1)), a.y + (int)(dy * i / (passos ? passos : 1)), 3, c);
-}
-
-static void j_painel(const WCHAR *txt) {
-    SIZE t;
-    HGDIOBJ antiga = SelectObject(g_jogo_dc, g_fonte);
-    GetTextExtentPoint32W(g_jogo_dc, txt, lstrlenW(txt), &t);
-    int pad = 10, bw = t.cx + pad * 2, bh = t.cy + pad, x = (g_jogo_w - bw) / 2, y = 6;
-    for (int j = 0; j < bh; j++)
-        for (int i = 0; i < bw; i++) {
-            int borda = i == 0 || j == 0 || i == bw - 1 || j == bh - 1;
-            if (x + i >= 0 && x + i < g_jogo_w && y + j < g_jogo_h) g_jogo_px[(y + j) * g_jogo_w + x + i] = borda ? 0xFFFFC800u : 0xFF2B1D17u;
-        }
-    SetBkMode(g_jogo_dc, TRANSPARENT);
-    SetTextColor(g_jogo_dc, RGB(0xFF, 0xF0, 0xC8));
-    TextOutW(g_jogo_dc, x + pad, y + pad / 2, txt, lstrlenW(txt));
-    SelectObject(g_jogo_dc, antiga);
-    /* o GDI zera o alpha do que escreve: o painel inteiro é opaco */
-    for (int j = 0; j < bh; j++)
-        for (int i = 0; i < bw; i++)
-            if (x + i >= 0 && x + i < g_jogo_w && y + j < g_jogo_h) g_jogo_px[(y + j) * g_jogo_w + x + i] |= 0xFF000000u;
-}
-
-static void render_jogo(void) {
-    if (!g_wjogo || !g_jogo_px) return;
-    memset(g_jogo_px, 0, (size_t)g_jogo_w * g_jogo_h * 4);
-    Ret a = rede_area();
-    WCHAR txt[120];
-    int kmh = (g_vento < 0 ? -g_vento : g_vento) * 3;
-    if (g_solo) {
-        if (jogo_posso_atirar(&g_jogo, GetTickCount()))
-            wsprintfW(txt, L"Solo: sua vez! Arraste a partir do pet   |   Vento %d km/h %s   |   Voc\x00ea %d x %d Rob\x00f4", kmh, g_vento > 0 ? L">>" : g_vento < 0 ? L"<<" : L"", g_placar_eu, g_placar_bot);
-        else wsprintfW(txt, L"Solo: vez do rob\x00f4   |   Voc\x00ea %d x %d Rob\x00f4", g_placar_eu, g_placar_bot);
-    } else if (!rede_alguem_presente()) lstrcpyW(txt, L"Bombinha: esperando o colega entrar");
-    else if (jogo_posso_atirar(&g_jogo, GetTickCount()))
-        wsprintfW(txt, L"Bombinha: sua vez! Arraste a partir do pet   |   Vento %d km/h %s", kmh, g_vento > 0 ? L">>" : g_vento < 0 ? L"<<" : L"");
-    else lstrcpyW(txt, L"Bombinha: vez do colega");
-    j_painel(txt);
-
-    int r = g_esc * 2 < 6 ? 6 : g_esc * 2;
-    for (int i = 0; i < g_n_trilha; i++) j_disco(g_trilha[i].x, g_trilha[i].y, 2 + i / 3, 0xFF8A8A8Au);
-    if (g_bomba_voando) {
-        POINT p = rel_para_tela(g_bomba.x, g_bomba.y);
-        int rb = r * 5 / 2; /* a bomba é bem maior que a base da explosão */
-        j_disco(p.x, p.y, rb + 5, 0xFF101010u);  /* anel escuro por fora: o claro some em fundo claro */
-        j_disco(p.x, p.y, rb + 3, 0xFFE8E8E8u);  /* anel claro: o corpo escuro some em fundo escuro */
-        j_disco(p.x, p.y, rb, 0xFF1E1E1Eu);
-        j_disco(p.x - rb / 3, p.y - rb / 3, rb / 3 + 1, 0xFF8A8A8Au);
-        j_disco(p.x + rb * 2 / 3, p.y - rb - 3, 6, 0xFFFFA000u);
-        j_disco(p.x + rb * 2 / 3, p.y - rb - 3, 3, 0xFFFFF0A0u);
-    }
-    if (g_expl_t > 0) {
-        int k = EXPL_N - g_expl_t, R = r * 8, cx = g_expl.x, cy = g_expl.y;
-        float cresce = k < 10 ? k / 10.0f : (EXPL_N - k) / (float)(EXPL_N - 10);
-        for (int i = 0; i < 5 && k >= 6; i++) { /* fumaça sobe e some */
-            int sobe = k - 6;
-            j_disco_a(cx + (i - 2) * R / 4, cy - sobe * r / 2 - i * r / 2, R / 3 + sobe, 0x505050, 170 - sobe * 8);
-        }
-        unsigned sd = g_expl_seed;
-        for (int i = 0; i < 9; i++) { /* bola de fogo irregular */
-            sd = sd * 1103515245u + 12345u;
-            float ang = i * 0.698f + (sd >> 16 & 255) / 255.0f * 0.5f, v = 0.7f + (sd >> 24 & 127) / 127.0f * 0.6f;
-            int lr = (int)(R * 0.5f * cresce * v) + 2;
-            int lx = cx + (int)(cosf(ang) * lr), ly = cy + (int)(sinf(ang) * lr);
-            j_disco_a(lx, ly, lr, 0xFF4A00, 255);
-            j_disco_a(lx, ly, lr * 2 / 3, 0xFF9A00, 255);
-        }
-        j_disco_a(cx, cy, (int)(R * 0.55f * cresce) + 2, 0xFFD040, 255);
-        j_disco_a(cx, cy, (int)(R * 0.3f * cresce), 0xFFF6C8, 255);
-        if (k < 4) j_disco_a(cx, cy, R * (k + 1) / 3, 0xFFFFFF, 255); /* clarão do começo */
-        if (k < 14) j_anel(cx, cy, k * R / 7 + 4, 4, 0xFFE0A0, 210 - k * 15); /* onda de choque */
-        for (int i = 0; i < 18 && k < 22; i++) /* faíscas com gravidade */
-            j_disco_a((int)(g_faisca[i].x + g_faisca[i].vx * k), (int)(g_faisca[i].y + g_faisca[i].vy * k + 0.2f * k * k), 3, k < 11 ? 0xFFE000 : 0xFF7A00, 255 - k * 8);
-    }
-    if (g_mira_ativa) {
-        POINT de = { (LONG)g_pet.x + g_pet.w / 2 - a.l, (LONG)g_pet.y + g_pet.h / 2 - a.t }, ate = { g_mira_fim.x - a.l, g_mira_fim.y - a.t };
-        j_pontilhado(de, ate, 0xFFFF3B3Bu);
-        j_disco(ate.x, ate.y, 8, 0xFFFF3B3Bu);
-    }
-    if (g_tonto_ate) {
-        float ang = GetTickCount() / 120.0f;
-        for (int k = 0; k < 3; k++)
-            j_disco((int)(g_pet.x + g_pet.w / 2 - a.l + cosf(ang + k * 2.094f) * g_pet.w / 2), (int)(g_pet.y - a.t + sinf(ang + k * 2.094f) * 10), 4, 0xFFFFE000u);
-    }
-    POINT pos = { a.l, a.t }, zero = { 0, 0 };
-    SIZE tam = { g_jogo_w, g_jogo_h };
-    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-    UpdateLayeredWindow(g_wjogo, NULL, &pos, &tam, g_jogo_dc, &zero, 0, &bf, ULW_ALPHA);
-    if (!IsWindowVisible(g_wjogo)) ShowWindow(g_wjogo, SW_SHOWNOACTIVATE);
-}
-
-static int jogo_janela(void) {
-    if (g_wjogo) return 1;
-    Ret a = rede_area();
-    g_jogo_w = a.r - a.l;
-    g_jogo_h = a.b - a.t;
-    if (g_jogo_w <= 0 || g_jogo_h <= 0) return 0;
-    if (!g_jogo_dc) g_jogo_dc = CreateCompatibleDC(NULL);
-    BITMAPINFO bi = { 0 };
-    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
-    bi.bmiHeader.biWidth = g_jogo_w;
-    bi.bmiHeader.biHeight = -g_jogo_h;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    g_jogo_dib = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&g_jogo_px, NULL, 0);
-    if (!g_jogo_dib) { g_jogo_px = NULL; return 0; }
-    g_jogo_orig = SelectObject(g_jogo_dc, g_jogo_dib);
-    g_wjogo = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                              L"pixel-pet-bola", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
-    if (!g_wjogo) {
-        SelectObject(g_jogo_dc, g_jogo_orig);
-        DeleteObject(g_jogo_dib);
-        g_jogo_dib = NULL;
-        g_jogo_px = NULL;
-        return 0;
-    }
-    return 1;
-}
-
-static void jogo_parar(void) {
-    if (g_tonto_ate) { g_tonto_ate = 0; g_dormiu_manual = 0; pet_acordar(&g_pet); }
-    if (g_mira_ativa) { g_mira_ativa = 0; ReleaseCapture(); }
-    memset(&g_jogo, 0, sizeof g_jogo);
-    g_bomba_voando = g_expl_t = g_n_trilha = 0;
-    KillTimer(g_wnd, ID_JOGO);
-    KillTimer(g_wnd, ID_SOLO);
-    remoto_esconder(&g_bot);
-    memset(&g_bot, 0, sizeof g_bot);
-    g_solo = g_placar_eu = g_placar_bot = 0;
-    g_bot_atira_em = g_bot_acorda_em = 0;
-    if (g_wjogo) {
-        DestroyWindow(g_wjogo);
-        g_wjogo = NULL;
-        SelectObject(g_jogo_dc, g_jogo_orig);
-        DeleteObject(g_jogo_dib);
-        g_jogo_dib = NULL;
-        g_jogo_px = NULL;
-    }
-}
-
-static void jogo_alternar(void) {
-    if (g_jogo.ativo && !g_solo) { jogo_parar(); render(); return; }
-    jogo_parar(); /* sai do solo, se estiver nele */
-    if (!jogo_janela()) return;
-    jogo_iniciar(&g_jogo);
-    g_vento = bomba_vento_sortear(rnd);
-    render_jogo();
-}
-
-/* acerto no meu pet: o PC do alvo é quem decide, então só aqui ele fica tonto */
-static void jogo_tonto(void) {
-    g_tonto_ate = GetTickCount64() + 3000;
-    g_dormiu_manual = 1;
-    pet_dormir(&g_pet);
-    render();
-    ligar_rapido();
-    jogo_timer();
-}
-
-static void jogo_explodir(POINT c) {
-    int r = g_esc * 2 < 6 ? 6 : g_esc * 2;
-    if (c.y > g_jogo_h - r * 7) c.y = g_jogo_h - r * 7; /* no chão, sobe um pouco pra bola de fogo caber */
-    g_expl = c;
-    g_expl_t = EXPL_N;
-    g_expl_seed = GetTickCount() * 2654435761u;
-    for (int i = 0; i < 18; i++) {
-        float ang = (rnd() % 628) / 100.0f, v = (3 + rnd() % 9) * g_esc / 3.0f;
-        g_faisca[i] = (Faisca){ (float)c.x, (float)c.y, cosf(ang) * v, sinf(ang) * v - g_esc };
-    }
-}
-
-/* só pra desenhar: o meu tiro termina onde o boneco do colega está, mesmo que ele decida diferente */
-static int bomba_acerta_remoto(const Remoto *r) {
-    Ret a = rede_area();
-    int w = a.r - a.l, h = a.b - a.t;
-    if (!r->ativo || w <= 0 || h <= 0) return 0;
-    int x = (int)((r->x + SPR_W * g_esc / 2.0f - a.l) * BOMBA_REL / w);
-    int y = (int)((r->y - a.t) * (float)BOMBA_REL / h);
-    return bomba_acertou(&g_bomba, x, y);
-}
-
-static int bomba_no_fantasma(void) {
-    for (int i = 0; i < REDE_MAX_PEERS; i++)
-        if (bomba_acerta_remoto(&g_remoto[i])) return 1;
-    return g_solo && bomba_acerta_remoto(&g_bot);
-}
-
-static void solo_fim_do_voo(int acertou) {
-    ULONGLONG agora = GetTickCount64();
-    if (g_bomba_minha) {
-        if (acertou) { g_placar_eu++; g_bot.acao = RA_DORMINDO; g_bot_acorda_em = agora + 3000; g_bot_atira_em = agora + 3800; }
-        else g_bot_atira_em = agora + 1400;
-    } else {
-        if (acertou) g_placar_bot++;
-        if (g_bot.acao != RA_DORMINDO) g_bot.acao = RA_PARADO;
-        g_jogo.aguardando = 0;
-        g_vento = bomba_vento_sortear(rnd); /* vento da minha próxima jogada */
-    }
-}
-
-static void tick_jogo(void) {
-    if (g_bomba_voando) {
-        POINT p = rel_para_tela(g_bomba.x, g_bomba.y);
-        if (g_n_trilha == 14) { memmove(g_trilha, g_trilha + 1, 13 * sizeof g_trilha[0]); g_n_trilha = 13; }
-        g_trilha[g_n_trilha++] = p;
-        int voando = bomba_tick(&g_bomba), mx, my;
-        int acertou = g_bomba_minha ? bomba_no_fantasma() : (pet_rel(&mx, &my) && bomba_acertou(&g_bomba, mx, my));
-        if (acertou || !voando) {
-            g_bomba_voando = 0;
-            g_n_trilha = 0;
-            jogo_explodir(rel_para_tela(g_bomba.x, g_bomba.y));
-            if (acertou && !g_bomba_minha) jogo_tonto();
-            if (g_solo) solo_fim_do_voo(acertou);
-        }
-    }
-    if (g_expl_t > 0) g_expl_t--;
-    if (g_tonto_ate && GetTickCount64() >= g_tonto_ate) {
-        g_tonto_ate = 0;
-        g_dormiu_manual = 0;
-        pet_acordar(&g_pet);
-        render();
-    }
-    render_jogo();
-    if (!g_bomba_voando && g_expl_t <= 0 && !g_mira_ativa && !g_tonto_ate) KillTimer(g_wnd, ID_JOGO);
-}
-
-static void jogo_disparar(int vx, int vy) {
-    int x, y;
-    if (!pet_rel(&x, &y)) return;
-    if (!g_solo) { /* no solo não há ninguém pra avisar */
-        if (g_rede_slot < 0) return;
-        RedeMsg m = { .tipo = REDE_TIRO, .slot = g_rede_slot, .bicho = g_bicho, .acao = g_vento + BOMBA_VENTO_MAX, .x_rel = x, .y_rel = y,
-                      .vx = vx, .vy = vy, .seq = ++g_rede_seq, .ts_ms = GetTickCount() };
-        unsigned char b[REDE_TAM_MSG], pacote[REDE_TAM_PACOTE];
-        if (!rede_codificar(&m, b)) return;
-        rede_selar(&g_rede_convite, b, pacote);
-        rede_cli_enviar(pacote);
-    }
-    jogo_atirei(&g_jogo, GetTickCount());
-    bomba_iniciar(&g_bomba, x, y, vx, vy, g_vento);
-    g_bomba_voando = 1;
-    g_bomba_minha = 1;
-    g_n_trilha = 0;
-    jogo_timer();
-}
-
-static void bot_atirar(void) {
-    int mx, my, vx, vy;
-    if (!pet_rel(&mx, &my)) { g_jogo.aguardando = 0; return; }
-    int vento = bomba_vento_sortear(rnd);
-    bot_mirar(g_bot_x_rel, mx, vento, 3, rnd, &vx, &vy);
-    bomba_iniciar(&g_bomba, g_bot_x_rel, BOMBA_REL, vx, vy, vento);
-    g_bomba_voando = 1;
-    g_bomba_minha = 0;
-    g_n_trilha = 0;
-    g_bot.acao = RA_CHUTANDO;
-    jogo_timer();
-}
-
-static void solo_tick(void) {
-    if (!g_solo) return;
-    ULONGLONG agora = GetTickCount64();
-    g_bot.tick++;
-    if (g_bot_acorda_em && agora >= g_bot_acorda_em) { g_bot_acorda_em = 0; g_bot.acao = RA_PARADO; }
-    if (g_bot_atira_em && agora >= g_bot_atira_em && !g_bomba_voando && !g_tonto_ate) { g_bot_atira_em = 0; bot_atirar(); }
-    render_remoto(&g_bot);
-}
-
-static void solo_iniciar(void) {
-    jogo_parar();
-    if (!jogo_janela()) return;
-    jogo_iniciar(&g_jogo);
-    g_solo = 1;
-    int mx = 5000, my;
-    pet_rel(&mx, &my);
-    g_bot_x_rel = 1500 + (int)(rnd() % 7000);
-    if (g_bot_x_rel - mx < 2500 && mx - g_bot_x_rel < 2500) g_bot_x_rel = mx < 5000 ? 8000 : 2000; /* longe de mim */
-    g_bot.ativo = g_bot.presente = 1;
-    g_bot.bicho = (g_bicho + 1 + (int)(rnd() % (N_BICHOS - 1))) % N_BICHOS;
-    g_bot.dir = g_bot_x_rel > mx ? -1 : 1;
-    Ret a = rede_area();
-    g_bot.x = a.l + g_bot_x_rel * (float)(a.r - a.l) / BOMBA_REL - SPR_W * g_esc / 2.0f;
-    g_bot.y = (float)a.b;
-    g_vento = bomba_vento_sortear(rnd);
-    SetTimer(g_wnd, ID_SOLO, 100, NULL);
-    render_remoto(&g_bot);
-    render_jogo();
-}
-
-
-static void rede_tiro_recebido(int slot, const RedeMsg *m) {
-    if (!g_jogo.ativo || g_solo || g_bomba_voando || !jogo_aceita_tiro(&g_jogo, slot, GetTickCount())) return;
-    bomba_iniciar(&g_bomba, m->x_rel, m->y_rel, m->vx, m->vy, m->acao - BOMBA_VENTO_MAX);
-    g_bomba_voando = 1;
-    g_bomba_minha = 0;
-    g_n_trilha = 0;
-    g_vento = bomba_vento_sortear(rnd); /* vento da minha próxima jogada */
-    jogo_timer();
-}
-
-static void rede_receber(const RedeEvento *ev) {
-    switch (ev->tipo) {
-    case REDE_EV_BEMVINDO: g_rede_slot = ev->slot; break;
-    case REDE_EV_ENTROU:
-        if (ev->slot != g_rede_slot) { remoto_limpar(ev->slot); g_remoto[ev->slot].presente = 1; jogo_colega_mudou(&g_jogo, ev->slot); }
-        break;
-    case REDE_EV_SAIU: remoto_limpar(ev->slot); jogo_colega_mudou(&g_jogo, ev->slot); break;
-    case REDE_EV_CAIU: rede_desligar(); break;
-    case REDE_EV_DADO: {
-        RedeMsg m;
-        unsigned char msg[REDE_TAM_MSG];
-        Remoto *r = &g_remoto[ev->slot];
-        /* selo primeiro: só quem tem o convite fala; e o slot de dentro tem que ser o que o relay diz */
-        if (ev->slot == g_rede_slot || !rede_abrir(&g_rede_convite, ev->pacote, REDE_TAM_PACOTE, msg)
-            || !rede_decodificar(msg, REDE_TAM_MSG, N_BICHOS, &m) || m.slot != ev->slot) break;
-        if (!rede_peer_aceita(&r->peer, &m, GetTickCount())) break;
-        if (m.tipo == REDE_ESTADO) rede_estado_recebido(ev->slot, &m);
-        else if (m.tipo == REDE_BOLA) rede_bola_recebida(ev->slot, &m);
-        else if (m.tipo == REDE_TIRO) rede_tiro_recebido(ev->slot, &m);
-        break;
-    }
-    }
-}
-
-static void render_remoto(Remoto *r) {
-    if (!g_px) return;
-    const Bicho *b = &BICHOS[r->bicho];
-    int t = r->tick / 3, pose = P_PARADO, idx = 0;
-    switch (r->acao) {
-    case RA_ANDANDO: case RA_CORRENDO: pose = P_ANDAR; idx = t; break;
-    case RA_SENTADO: pose = P_SENTADO; break;
-    case RA_DORMINDO: pose = P_DORMINDO; idx = t & 1; break;
-    case RA_ACENANDO: pose = P_ACENO; idx = t % 2; break;
-    case RA_CHUTANDO: pose = P_CHUTANDO; break;
-    case RA_PEGO: pose = P_PEGO; idx = t; break;
-    case RA_NO_AR: pose = P_CAINDO; break;
-    case RA_DANCANDO: pose = P_OUVINDO; idx = t; break;
-    }
-    const char *const *q = b->pose[pose].q[idx % b->pose[pose].n];
-    int px = (int)r->x - g_ml, py = (int)r->y - SPR_H * g_esc - g_mt, esp = r->dir < 0;
-    int fase_z = r->acao == RA_DORMINDO ? t : 0;
-    unsigned long long chave = ((unsigned long long)(size_t)q << 20) ^ ((unsigned long long)(unsigned)px << 40)
-                               ^ ((unsigned long long)(unsigned)py << 8) ^ (unsigned)esp ^ ((unsigned)fase_z << 2) ^ 1ULL;
-    if (r->wnd && chave == r->desenhado) return;
-
-    if (!r->wnd) {
-        r->wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                                 L"pixel-pet-bola", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
-        if (!r->wnd) return;
-        ShowWindow(r->wnd, SW_SHOWNOACTIVATE);
-    }
-    r->desenhado = chave;
-    memset(g_px, 0, (size_t)g_ww * g_wh * 4);
-    g_bicho_cor = r->bicho;
-    int hd = hd_id_por_nome(b->nome);
-    if (hd < 0 || !hd_desenhar(hd, pose, idx, 0, 0, esp, g_px, g_ww, g_wh, g_ml, g_mt, g_esc))
-        desenhar_sprite(q, SPR_W, SPR_H, g_ml, g_mt, g_esc, esp, cor_pet);
-    if (r->acao == RA_DORMINDO) {
-        int s = (g_esc + 1) / 2;
-        for (int k = 0; k < 2; k++) {
-            int fase = (fase_z * 4 + k * 10) % 20;
-            desenhar_sprite(SPR_LETRA_Z, Z_T, Z_T, g_ml + g_pet.w * 3 / 4 + fase * s / 2,
-                            g_mt + 2 * g_esc - fase * g_esc * 3 / 4, s, 0, cor);
-        }
-    }
-    g_bicho_cor = -1;
-    POINT pos = { px, py }, zero = { 0, 0 };
-    SIZE tam = { g_ww, g_wh };
-    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-    UpdateLayeredWindow(r->wnd, NULL, &pos, &tam, g_memdc, &zero, 0, &bf, ULW_ALPHA);
-}
-
-static void tick_rede(void) {
-    unsigned agora = GetTickCount();
-    if (rede_alguem_presente()) {
-        rede_enviar_estado();
-        /* bola parada só avisa de vez em quando, pra quem entrar depois a achar */
-        if (g_wbola && rede_dono_bola() == g_rede_slot && (g_bola.est != BOLA_PARADA || ++g_rede_bola_ocioso >= 15)) {
-            rede_enviar_bola();
-            g_rede_bola_ocioso = 0;
-        }
-    }
-    static int hud_tick;
-    if (g_jogo.ativo && ++hud_tick >= 15) { hud_tick = 0; render_jogo(); } /* painel de turno e vento atualiza a cada 1 s */
-    int tem_amigo = 0;
-    float amigo_x = 0, melhor = 1e9f;
-    for (int i = 0; i < REDE_MAX_PEERS; i++) {
-        Remoto *r = &g_remoto[i];
-        if (!r->ativo) continue;
-        if (agora - r->ultimo_ms > REDE_SUMIU_MS) { remoto_esconder(r); continue; }
-        r->x += (r->alvo_x - r->x) * 0.4f;
-        r->y += (r->alvo_y - r->y) * 0.4f;
-        r->tick++;
-        render_remoto(r);
-        float cx = r->x + g_pet.w / 2.0f, d = cx - (g_pet.x + g_pet.w / 2.0f);
-        if (d < 0) d = -d;
-        if (d < melhor) { melhor = d; amigo_x = cx; tem_amigo = 1; }
-    }
-    g_pet.amigo = tem_amigo;
-    g_pet.amigo_x = amigo_x;
-}
+#include "rede_tela.c" /* pets em dupla, vizinhos e bombinha */
 
 static void tick_lento(void) {
     LASTINPUTINFO li = { sizeof li, 0 };
@@ -2122,14 +1334,15 @@ static void tick_lento(void) {
     int ocioso = GetTickCount() - li.dwTime > OCIOSO_MS;
 
     /* rede de segurança do vigia: cobre a pasta de sessões que só passou a existir depois do pet */
-    if (g_pet.est != E_DORMINDO) aplicar_sinal_claude();
+    if (g_pet.est != E_DORMINDO && g_pet.est != E_ALMOCO) aplicar_sinal_claude();
 
-    /* a troca em si fica no menu; aqui só avisa, uma vez, quando ele está à toa */
-    if (atualizacao_pronta() && !g_aviso_dado && !g_mouse.ativo && pet_pensar(&g_pet, AVISO_TICKS)) {
+    /* a troca em si fica no menu; aqui só avisa, uma vez, quando ele está à toa. A resposta da busca é uma só,
+       e quem pediu foi o principal */
+    if (!g_extra && atualizacao_pronta() && !g_aviso_dado && !g_mouse.ativo && pet_pensar(&g_pet, AVISO_TICKS)) {
         g_aviso_dado = 1;
         g_aviso_txt = L"Chegou novidade!";
     }
-    switch (atualizacao_resultado()) {
+    if (!g_extra) switch (atualizacao_resultado()) {
     case 1: g_aviso_pend = L"J\x00e1 est\x00e1 na vers\x00e3o mais nova!"; break;
     case 2: g_aviso_pend = L"N\x00e3o consegui buscar agora\x2026"; break;
     case 3: g_aviso_pend = L"Chegou novidade!"; break;
@@ -2139,9 +1352,9 @@ static void tick_lento(void) {
         g_aviso_pend = NULL;
     }
 
-    if (g_pet.est == E_DORMINDO) {
+    if (g_pet.est == E_DORMINDO || g_pet.est == E_ALMOCO) {
         if (++g_fase_z % 5 == 0) {
-            if (!ocioso && !g_dormiu_manual) pet_acordar(&g_pet);
+            if (!ocioso && !g_dormiu_manual && !g_pet.cama) pet_acordar(&g_pet);
             if (!g_rapido) checar_chao();
         }
     } else if (ocioso && g_dormir_sozinho && !g_claude_ativo && !g_musica_ativa && !pet_lutando_a_mao(&g_pet)) {
@@ -2150,580 +1363,39 @@ static void tick_lento(void) {
         if (!g_rapido) checar_chao();
         pet_ver_tabua(&g_pet, &g_uplat);
         vizinhos_tick();
-        pet_decidir(&g_pet, &g_telas, rnd);
+        if (!casa_ativa()) pet_decidir(&g_pet, &g_telas, rnd);
+        if (g_pet.pediu_janela) { g_pet.pediu_janela = 0; casa_pediu(); }
     }
     render();
     agendar_lento();
     if (precisa_timer()) ligar_rapido();
 }
 
-/* ---------- bandeja e menu ---------- */
+#include "camera_tela.c" /* widgets das câmeras */
+#include "casa_tela.c" /* janela de casa */
+#include "ponte_tela.c" /* widget da Terceira Ponte */
+#include "avisos_tela.c" /* balão de avisos */
+#include "lembretes_tela.c" /* lembretes do usuário */
+#include "versiculos_tela.c" /* versículos do dia */
+#include "outlook_tela.c" /* reuniões e e-mails do Outlook */
+#include "agente_tela.c" /* perguntas à IA e resumo de e-mail */
+#include "clima_tela.c" /* tempo e ar */
 
-/* desligado: o ícone fica cinza e meio apagado (alpha do ícone é direto, não pré-multiplicado) */
-static unsigned apagar(unsigned c) {
-    unsigned r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255, l = (r * 30 + g * 59 + b * 11) / 100;
-    l = 0x50 + l * 0x70 / 255;
-    return 0xA0000000u | l << 16 | l << 8 | l;
-}
-
-static HICON criar_icone(void) {
-    int s = GetSystemMetrics(SM_CXSMICON);
-    int k = s / 16 > 0 ? s / 16 : 1, off = (s - 16 * k) / 2;
-    BITMAPINFO bi = { 0 };
-    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
-    bi.bmiHeader.biWidth = s;
-    bi.bmiHeader.biHeight = -s;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    unsigned *px;
-    HBITMAP cores = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&px, NULL, 0);
-    memset(px, 0, (size_t)s * s * 4);
-    int hd = hd_id_por_nome(BICHOS[g_bicho].nome);
-    if (hd < 0 || !hd_desenhar_icone(hd, px, s, g_ligado)) {
-        /* corpo sem as pontas dos braços: colunas 2..17 = 16x16 */
-        for (int y = 0; y < 16; y++)
-            for (int x = 0; x < 16; x++) {
-                char c = BICHOS[g_bicho].pose[P_PARADO].q[0][y][x + 2];
-                if (c == '.') continue;
-                for (int j = 0; j < k; j++)
-                    for (int i = 0; i < k; i++) px[(off + y * k + j) * s + off + x * k + i] = g_ligado ? cor_pet(c) : apagar(cor_pet(c));
-            }
-    }
-    HBITMAP mascara = CreateBitmap(s, s, 1, 1, NULL);
-    ICONINFO ii = { TRUE, 0, 0, mascara, cores };
-    HICON ic = CreateIconIndirect(&ii);
-    DeleteObject(cores);
-    DeleteObject(mascara);
-    return ic;
-}
-
-static void adicionar_bandeja(void) {
-    g_nid.cbSize = sizeof g_nid;
-    g_nid.hWnd = g_wnd;
-    g_nid.uID = 1;
-    g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
-    g_nid.uCallbackMessage = WM_BANDEJA;
-    if (!g_nid.hIcon) g_nid.hIcon = criar_icone();
-    lstrcpyW(g_nid.szTip, g_ligado ? L"Pixel Pet" : L"Pixel Pet (desligado)");
-    Shell_NotifyIconW(NIM_ADD, &g_nid);
-}
-
-static void atualizar_icone(void) {
-    HICON antigo = g_nid.hIcon;
-    g_nid.hIcon = criar_icone();
-    lstrcpyW(g_nid.szTip, g_ligado ? L"Pixel Pet" : L"Pixel Pet (desligado)");
-    Shell_NotifyIconW(NIM_MODIFY, &g_nid);
-    if (antigo) DestroyIcon(antigo);
-}
-
-static void trocar_bicho(int i) {
-    g_bicho = i;
-    g_pet.cabeca_dx = (float)(BICHOS[g_bicho].cabeca * g_esc); /* onde a mão e a bola ficam no saque */
-    salvar_config();
-    pet_set_acao(&g_pet, BICHOS[i].acao); /* no meio da cesta (ou do raio) de outro bicho, recomeça */
-    pet_set_subida(&g_pet, BICHOS[i].subida); /* quem voa larga as tábuas; quem não voa, no ar, cai */
-    atualizar_icone();
-    render();
-    ligar_rapido();
-}
-
-static void mudar_tamanho(int t) {
-    g_tamanho = t;
-    salvar_config();
-    criar_superficie();
-    pet_soltar(&g_pet, &g_telas, 0, 0);
-    if (g_wbola) bola_soltar(&g_bola, &g_telas, 0, 0);
-    ligar_rapido();
-}
-
-/* cai do topo da tela, do lado do pet que tiver espaço */
-static void soltar_bola_perto_do_pet(void) {
-    POINT c = { (LONG)g_pet.x + g_pet.w / 2, (LONG)g_pet.y + g_pet.h / 2 };
-    Ret m = tela_do_ponto(c);
-    float x = g_pet.x + g_pet.w + g_bola.d;
-    if (x + g_bola.d > m.r) x = g_pet.x - 2 * g_bola.d;
-    g_bola.x = x;
-    g_bola.y = (float)m.t;
-    bola_soltar(&g_bola, &g_telas, 0, 0);
-    render_bola();
-}
-
-static void mostrar_bola(int sim) {
-    if (sim && !g_wbola) {
-        g_wbola = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-                                  L"pixel-pet-bola", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL,
-                                  GetModuleHandleW(NULL), NULL);
-        if (!g_wbola) return;
-        bola_init(&g_bola, BOLA_T * g_esc, 0, 0);
-        criar_superficie_bola();
-        soltar_bola_perto_do_pet();
-        ShowWindow(g_wbola, SW_SHOWNOACTIVATE);
-        ligar_rapido();
-    } else if (!sim && g_wbola) {
-        if (g_mouse.na_bola) g_mouse.ativo = 0;
-        DestroyWindow(g_wbola);
-        g_wbola = NULL;
-        SelectObject(g_bola_dc, g_bola_orig);
-        DeleteObject(g_bola_dib);
-        g_bola_dib = NULL;
-        g_bola_px = NULL;
-    }
-    g_pet.bola = g_wbola != NULL;
-    pet_com_bola(&g_pet, &g_bola, &g_telas, rnd); /* desligou no meio da corrida: para */
-    render();
-}
-
-/* cai no meio da tela onde está o mouse */
-static void chamar_aqui(void) {
-    POINT c;
-    GetCursorPos(&c);
-    Ret m = tela_do_ponto(c);
-    g_pet.x = (float)((m.l + m.r - g_pet.w) / 2 + (g_extra ? (g_extra * 2 - 3) * g_pet.w : 0));
-    g_pet.y = (float)m.t;
-    g_dormiu_manual = 0;
-    pet_soltar(&g_pet, &g_telas, 0, 0);
-    if (g_wbola) soltar_bola_perto_do_pet();
-    ligar_rapido();
-}
-
-/* Menu escuro/claro igual ao Windows: API não documentada do uxtheme (ordinais estáveis desde o
-   Windows 10 1903, a mesma do Explorer). Sem ela o menu fica claro, como sempre foi. */
-typedef void (WINAPI *FnVoid)(void);
-static FnVoid g_tema_atualizar, g_tema_limpar_menus;
-
-static void seguir_tema_do_windows(void) {
-    HMODULE ux = LoadLibraryExW(L"uxtheme.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!ux) return;
-    typedef int (WINAPI *FnModo)(int);
-    typedef BOOL (WINAPI *FnJanela)(HWND, BOOL);
-    FnModo modo = (FnModo)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(135));     /* SetPreferredAppMode */
-    FnJanela janela = (FnJanela)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(133)); /* AllowDarkModeForWindow */
-    g_tema_atualizar = (FnVoid)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(104));   /* RefreshImmersiveColorPolicyState */
-    g_tema_limpar_menus = (FnVoid)(void *)GetProcAddress(ux, MAKEINTRESOURCEA(136)); /* FlushMenuThemes */
-    if (modo) modo(1); /* AllowDark: segue o tema do sistema */
-    if (janela) janela(g_wnd, TRUE);
-    if (g_tema_atualizar) g_tema_atualizar();
-    if (g_tema_limpar_menus) g_tema_limpar_menus();
-}
-
-static void tema_mudou(void) {
-    if (g_tema_atualizar) g_tema_atualizar();
-    if (g_tema_limpar_menus) g_tema_limpar_menus();
-}
-
-static void copiar_texto(const char *txt) {
-    int n = MultiByteToWideChar(CP_UTF8, 0, txt, -1, NULL, 0);
-    HGLOBAL mem = n > 0 ? GlobalAlloc(GMEM_MOVEABLE, (SIZE_T)n * sizeof(WCHAR)) : NULL;
-    if (!mem) return;
-    MultiByteToWideChar(CP_UTF8, 0, txt, -1, GlobalLock(mem), n);
-    GlobalUnlock(mem);
-    if (OpenClipboard(g_wnd)) {
-        EmptyClipboard();
-        if (!SetClipboardData(CF_UNICODETEXT, mem)) GlobalFree(mem);
-        CloseClipboard();
-    } else GlobalFree(mem);
-}
-
-static int ler_area_de_transferencia(char *out, int max) {
-    int ok = 0;
-    if (!OpenClipboard(g_wnd)) return 0;
-    HANDLE h = GetClipboardData(CF_UNICODETEXT);
-    const WCHAR *w = h ? GlobalLock(h) : NULL;
-    if (w) {
-        ok = WideCharToMultiByte(CP_UTF8, 0, w, -1, out, max, NULL, NULL) > 0; /* grande demais falha, e convite nunca é */
-        GlobalUnlock(h);
-    }
-    CloseClipboard();
-    return ok;
-}
-
-static void aviso_rede(const WCHAR *txt) {
-    MessageBoxW(g_wnd, txt, L"Pets em dupla", MB_OK | MB_ICONWARNING | MB_TOPMOST);
-}
-
-static void rede_criar_convite(void) {
-    unsigned char rnd[32];
-    char url[320];
-    RedeConvite c;
-    if (BCryptGenRandom(NULL, rnd, sizeof rnd, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0
-        || !rede_convite_montar(g_relay, rnd, rnd + 16, url, sizeof url) || !rede_convite_ler(url, &c)) {
-        aviso_rede(L"O endere\x00e7o do relay no config.ini ([rede] relay) \x00e9 inv\x00e1lido.");
-        return;
-    }
-    rede_srv_parar();
-    if (!rede_ligar(&c)) return;
-    copiar_texto(url);
-    MessageBoxW(g_wnd, L"Convite copiado. Ele \x00e9 a chave da sala: mande s\x00f3 pra quem vai entrar, e essa pessoa escolhe \x201c" L"Entrar com o convite copiado\x201d no menu.",
-                L"Pets em dupla", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
-}
-
-/* o pet vira o servidor da sala: o convite já sai com o IP da rede local, sem config */
-static void rede_criar_sala(void) {
-    unsigned char rnd[32];
-    char url[320], ip[16], relay[48];
-    RedeConvite c;
-    if (BCryptGenRandom(NULL, rnd, sizeof rnd, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0
-        || !rede_convite_montar("ws://127.0.0.1:1", rnd, rnd + 16, url, sizeof url) || !rede_convite_ler(url, &c)) return;
-    rede_desligar();
-    int porta = rede_srv_iniciar(c.sala, ip);
-    if (!porta) {
-        aviso_rede(L"N\x00e3o achei uma rede local (Wi-Fi ou cabo) neste PC.");
-        return;
-    }
-    wsprintfA(relay, "ws://%s:%d", ip, porta);
-    if (!rede_convite_montar(relay, rnd, rnd + 16, url, sizeof url) || !rede_convite_ler(url, &c) || !rede_ligar(&c)) {
-        rede_srv_parar();
-        return;
-    }
-    copiar_texto(url);
-    MessageBoxW(g_wnd, L"Sala criada neste PC e convite copiado. Mande s\x00f3 pra quem est\x00e1 na mesma rede; a pessoa escolhe \x201c" L"Entrar com o convite copiado\x201d.\n\nSe o Windows perguntar sobre o firewall, permita na rede privada.",
-                L"Pets em dupla", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
-}
-
-static void rede_entrar_com_convite(void) {
-    char txt[420];
-    RedeConvite c;
-    if (!ler_area_de_transferencia(txt, sizeof txt) || !rede_convite_ler(txt, &c)) {
-        aviso_rede(L"O texto copiado n\x00e3o \x00e9 um convite v\x00e1lido.");
-        return;
-    }
-    /* o convite escolhe pra onde o pet conecta: quem vai usar confirma o endere\x00e7o */
-    WCHAR host[256], pergunta[400];
-    MultiByteToWideChar(CP_UTF8, 0, c.host, -1, host, 256);
-    wsprintfW(pergunta, L"Conectar em %s?\n\nO seu IP fica vis\x00edvel pra esse servidor e pra quem estiver na sala.", host);
-    if (MessageBoxW(g_wnd, pergunta, L"Pets em dupla", MB_YESNO | MB_ICONQUESTION | MB_TOPMOST) != IDYES) return;
-    rede_srv_parar();
-    rede_ligar(&c);
-}
-
-static void aplicar_acoes(void) {
-    g_pet.andar = g_usar_andar;
-    g_pet.escalar = g_usar_escalar;
-    g_pet.dancar = g_usar_dancar;
-    g_pet.plataformas = g_usar_plat;
-    g_pet.volei = g_usar_volei;
-    g_pet.arremessar = g_usar_arremesso;
-    salvar_config();
-}
-
-/* sinal do Claude, sensores, bola e timers: no começo e ao Ligar */
-static void acordar_tudo(void) {
-    g_claude_ativo = -1;
-    aplicar_sinal_claude();
-    configurar_sensores();
-    if (g_usar_bola && !g_wbola) mostrar_bola(1);
-    agendar_lento();
-    ligar_rapido();
-}
-
-/* Desligar: some tudo (pet com o balão, bola, tábuas, cacos, cesta, raio, luta, Wakanda e martelo), param os timers e os sensores,
-   o processo segue vivo só com o ícone cinza. As tábuas que você criou voltam no Ligar. */
-static void desligar(void) {
-    if (g_mouse.ativo) {
-        g_mouse.ativo = 0;
-        g_mouse.na_uplat = -1;
-        ReleaseCapture();
-    }
-    mostrar_bola(0);
-    rede_desligar(); /* sai da dupla: desligado, os timers da rede e do jogo não rodam */
-    g_ligado = 0;
-    salvar_config();
-    pet_desligar(&g_pet);
-    g_claude_ativo = 0;
-    configurar_sensores();
-    KillTimer(g_wnd, ID_RAPIDO);
-    KillTimer(g_wnd, ID_LENTO);
-    g_rapido = 0;
-    g_cacos = (Cacos){ 0 };
-    render_cacos();
-    render(); /* desligado: só esconde tábuas, cesta, raio e a luta */
-    ShowWindow(g_wnd, SW_HIDE);
-    atualizar_icone();
-}
-
-/* Ligar: volta de onde estava, caindo até o chão de agora; se nunca apareceu (abriu desligado),
-   cai no meio da tela do mouse */
-static void ligar(void) {
-    g_ligado = 1;
-    salvar_config();
-    atualizar_telas();
-    atualizar_janelas();
-    g_dormiu_manual = 0;
-    pet_ligar(&g_pet, &g_telas);
-    if (!g_apareceu) chamar_aqui();
-    g_apareceu = 1;
-    render();
-    ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
-    atualizar_icone();
-    acordar_tudo();
-}
-
-/* Lutar agora (menu da bandeja, ou WM_COMMAND IDM_LUTAR na janela principal): a luta na hora, sem digitar
-   e mesmo com "Disparar raio enquanto digito" desmarcado (a luta só vem por aqui: digitando é só o raio);
-   no ar, ao pousar; dormindo, acorda; sem lugar, o
-   raio. Ignorado desligado, com outro bicho ou com o raio ou a luta já em cena. */
-static void lutar_agora(void) {
-    if (!g_ligado || BICHOS[g_bicho].acao != ACAO_RAIO) return;
-    int dormia = g_pet.est == E_DORMINDO;
-    if (!pet_lutar_agora(&g_pet, &g_telas, rnd)) return;
-    if (dormia) g_dormiu_manual = 0;
-    render();
-    ligar_rapido();
-}
-
-/* Chegada em Wakanda (menu da bandeja, ou WM_COMMAND IDM_WAKANDA na janela principal): como o Lutar agora, a
-   cena na hora, sem digitar; no ar, ao pousar; dormindo, acorda; sem lugar nem pro recuo, o raio. Ignorado
-   desligado, com outro bicho ou com o raio, a luta ou a Wakanda já em cena. */
-static void wakanda_agora(void) {
-    if (!g_ligado || BICHOS[g_bicho].acao != ACAO_RAIO) return;
-    int dormia = g_pet.est == E_DORMINDO;
-    if (!pet_wakanda_agora(&g_pet, &g_telas, rnd)) return;
-    if (dormia) g_dormiu_manual = 0;
-    render();
-    ligar_rapido();
-}
-
-/* Cena do martelo (menu da bandeja, ou WM_COMMAND IDM_MARTELO na janela principal): como as outras duas, a cena
-   na hora, sem digitar; no ar, ao pousar; dormindo, acorda; sem lugar nem pra ponta oposta do monitor, o raio.
-   Ignorado desligado, com outro bicho ou com o raio ou qualquer cena já em andamento. */
-static void martelo_agora(void) {
-    if (!g_ligado || BICHOS[g_bicho].acao != ACAO_RAIO) return;
-    int dormia = g_pet.est == E_DORMINDO;
-    if (!pet_martelo_agora(&g_pet, &g_telas, rnd)) return;
-    if (dormia) g_dormiu_manual = 0;
-    render();
-    ligar_rapido();
-}
-
-static void ini_extra(int s, WCHAR *out) { wsprintfW(out, L"%s\\config-%d.ini", g_dir_cfg, s); }
-
-static int extra_marcado(int s) {
-    WCHAR k[16];
-    wsprintfW(k, L"extra%d", s);
-    return GetPrivateProfileIntW(L"pet", k, 0, g_ini) != 0;
-}
-
-static void extra_marcar(int s, int v) {
-    WCHAR k[16];
-    wsprintfW(k, L"extra%d", s);
-    WritePrivateProfileStringW(L"pet", k, v ? L"1" : L"0", g_ini);
-}
-
-static int extra_vivo(int s) { return g_filho[s] && WaitForSingleObject(g_filho[s], 0) == WAIT_TIMEOUT; }
-
-static void extra_parar(int s) {
-    if (!g_filho[s]) return;
-    if (extra_vivo(s)) {
-        TerminateProcess(g_filho[s], 0);
-        WaitForSingleObject(g_filho[s], 2000);
-    }
-    CloseHandle(g_filho[s]);
-    g_filho[s] = NULL;
-}
-
-static void extra_abrir(int s) {
-    WCHAR exe[MAX_PATH], cmd[MAX_PATH + 48];
-    if (!GetModuleFileNameW(NULL, exe, MAX_PATH)) return;
-    wsprintfW(cmd, L"\"%s\" --extra %d --pai %lu", exe, s, GetCurrentProcessId());
-    STARTUPINFOW si = { .cb = sizeof si };
-    PROCESS_INFORMATION pi;
-    if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) return;
-    CloseHandle(pi.hThread);
-    g_filho[s] = pi.hProcess;
-}
-
-/* v: 0 = desligado; 1 + i = o bicho i. O bicho do extra fica no config-N.ini dele */
-static void extra_definir(int s, int v) {
-    extra_parar(s);
-    extra_marcar(s, v > 0);
-    if (v <= 0) return;
-    WCHAR ini[MAX_PATH], b[8];
-    ini_extra(s, ini);
-    wsprintfW(b, L"%d", v - 1);
-    WritePrivateProfileStringW(L"pet", L"bicho", b, ini);
-    extra_abrir(s);
-}
-
-/* um extra fechado pelo menu dele (Remover este pet) fica desligado também aqui */
-static void extra_sincronizar(void) {
-    for (int s = 1; s <= 2; s++)
-        if (extra_marcado(s) && !extra_vivo(s)) { extra_parar(s); extra_marcar(s, 0); }
-}
-
-static void abrir_menu(void) {
-    if (!g_extra) extra_sincronizar();
-    HMENU m = CreatePopupMenu(), tam = CreatePopupMenu(), acoes = CreatePopupMenu(), bichos = CreatePopupMenu();
-    int dormindo = g_pet.est == E_DORMINDO;
-    if (!g_extra) {
-        AppendMenuW(m, MF_STRING, IDM_LIGAR, g_ligado ? L"Desligar" : L"Ligar");
-        AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    }
-    if (BICHOS[g_bicho].acao == ACAO_RAIO) { /* cinza desligado ou com o raio ou qualquer cena já em andamento */
-        AppendMenuW(m, MF_STRING | (g_ligado && pet_pode_lutar_agora(&g_pet) ? 0 : MF_GRAYED), IDM_LUTAR, L"Lutar agora");
-        AppendMenuW(m, MF_STRING | (g_ligado && pet_pode_wakanda(&g_pet) ? 0 : MF_GRAYED), IDM_WAKANDA, L"Chegada em Wakanda");
-        AppendMenuW(m, MF_STRING | (g_ligado && pet_pode_martelo(&g_pet) ? 0 : MF_GRAYED), IDM_MARTELO, L"Cena do martelo");
-    }
-    if (!g_ligado) goto fim; /* desligado: só Ligar, Fechar e (cinza) as três cenas */
-    AppendMenuW(m, MF_STRING, IDM_DORMIR, dormindo ? L"Acordar" : L"Dormir");
-    AppendMenuW(m, MF_STRING, IDM_CHAMAR, L"Chamar aqui");
-    AppendMenuW(m, MF_STRING, IDM_CRIAR_PLAT, L"Criar plataforma");
-    AppendMenuW(tam, MF_STRING | (g_tamanho == 3 ? MF_CHECKED : 0), IDM_TAM_P, L"Pequeno");
-    AppendMenuW(tam, MF_STRING | (g_tamanho == 4 ? MF_CHECKED : 0), IDM_TAM_M, L"M\x00e9" L"dio");
-    AppendMenuW(tam, MF_STRING | (g_tamanho == 5 ? MF_CHECKED : 0), IDM_TAM_G, L"Grande");
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)tam, L"Tamanho");
-    for (int i = 0; i < N_BICHOS; i++)
-        AppendMenuW(bichos, MF_STRING | (g_bicho == i ? MF_CHECKED : 0), IDM_BICHO0 + i, BICHOS[i].nome);
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)bichos, L"Bichinho");
-    AppendMenuW(acoes, MF_STRING | (g_usar_andar ? MF_CHECKED : 0), IDM_ANDAR, L"Andar");
-    AppendMenuW(acoes, MF_STRING | (g_usar_escalar ? MF_CHECKED : 0), IDM_ESCALAR, L"Escalar a borda");
-    AppendMenuW(acoes, MF_STRING | (g_usar_plat ? MF_CHECKED : 0), IDM_PLAT, L"Plataformas");
-    AppendMenuW(acoes, MF_STRING | (g_usar_bola && !g_usar_volei ? MF_CHECKED : 0), IDM_BOLA, L"Bola de futebol");
-    AppendMenuW(acoes, MF_STRING | (g_usar_bola && g_usar_volei ? MF_CHECKED : 0), IDM_VOLEI, L"Bola de v\x00f4lei");
-    AppendMenuW(acoes, MF_STRING | (g_usar_dancar ? MF_CHECKED : 0), IDM_DANCAR, L"Dan\x00e7" L"ar com m\x00fasica");
-    AppendMenuW(acoes, MF_STRING | (g_dormir_sozinho ? MF_CHECKED : 0), IDM_DORMIR_SOZINHO, L"Dormir sozinho (5 min sem uso)");
-    AppendMenuW(acoes, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(acoes, MF_STRING | (g_reagir_claude ? MF_CHECKED : 0), IDM_CLAUDE, L"Reagir ao Claude Code");
-    AppendMenuW(acoes, MF_STRING | (g_reagir_musica ? MF_CHECKED : 0), IDM_MUSICA, L"Reagir a m\x00fasica");
-    AppendMenuW(acoes, MF_STRING | (g_usar_arremesso ? MF_CHECKED : 0), IDM_ARREMESSAR,
-                BICHOS[g_bicho].acao == ACAO_RAIO ? L"Disparar raio enquanto digito" : L"Arremessar enquanto digito");
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)acoes, L"A\x00e7\x00f5" L"es autom\x00e1ticas");
-    HMENU dupla = CreatePopupMenu();
-    AppendMenuW(dupla, MF_STRING | MF_GRAYED, 0,
-                !g_rede_ligada ? L"Desconectado" : rede_cli_ativa() ? (rede_alguem_presente() ? L"Conectado, com amigo" : L"Conectado, esperando amigo") : L"Conectando\x2026");
-    AppendMenuW(dupla, MF_STRING | (g_solo ? MF_CHECKED : 0), IDM_SOLO, L"Bombinha sozinho (contra o rob\x00f4)");
-    AppendMenuW(dupla, MF_STRING, IDM_REDE_SALA, L"Criar sala neste PC (mesma rede)");
-    AppendMenuW(dupla, MF_STRING, IDM_REDE_CRIAR, L"Criar convite em servidor externo");
-    AppendMenuW(dupla, MF_STRING, IDM_REDE_ENTRAR, L"Entrar com o convite copiado");
-    if (g_rede_ligada) AppendMenuW(dupla, MF_STRING | (g_jogo.ativo && !g_solo ? MF_CHECKED : 0), IDM_JOGO, L"Jogar bombinha");
-    if (g_rede_ligada) AppendMenuW(dupla, MF_STRING, IDM_REDE_SAIR, L"Desconectar");
-    if (!g_extra) AppendMenuW(m, MF_POPUP, (UINT_PTR)dupla, L"Pets em dupla");
-    else DestroyMenu(dupla);
-    if (!g_extra) {
-        HMENU extras = CreatePopupMenu();
-        for (int s = 1; s <= 2; s++) {
-            HMENU sub = CreatePopupMenu();
-            WCHAR ini[MAX_PATH], rot[64];
-            ini_extra(s, ini);
-            int vivo = extra_vivo(s), atual = GetPrivateProfileIntW(L"pet", L"bicho", 0, ini);
-            AppendMenuW(sub, MF_STRING | (vivo ? 0 : MF_CHECKED), IDM_EXTRA0 + (s - 1) * 32, L"Desligado");
-            for (int i = 0; i < N_BICHOS; i++)
-                AppendMenuW(sub, MF_STRING | (vivo && atual == i ? MF_CHECKED : 0), IDM_EXTRA0 + (s - 1) * 32 + 1 + i, BICHOS[i].nome);
-            wsprintfW(rot, L"Pet %d: %s", s + 1, vivo && atual >= 0 && atual < N_BICHOS ? BICHOS[atual].nome : L"desligado");
-            AppendMenuW(extras, MF_POPUP, (UINT_PTR)sub, rot);
-        }
-        AppendMenuW(m, MF_POPUP, (UINT_PTR)extras, L"Pets simult\x00e2neos");
-    }
-    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    if (g_extra) {
-    } else if (atualizacao_pronta()) {
-        WCHAR novo[48];
-        wsprintfW(novo, L"Atualizar para %S", atualizacao_versao());
-        AppendMenuW(m, MF_STRING, IDM_ATUALIZAR, novo);
-    } else {
-        AppendMenuW(m, MF_STRING | (atualizacao_buscando() ? MF_GRAYED : 0), IDM_BUSCAR_ATUALIZACAO,
-                    atualizacao_buscando() ? L"Buscando atualiza\x00e7\x00f5" L"es\x2026" : L"Buscar atualiza\x00e7\x00f5" L"es");
-    }
-    WCHAR versao[48];
-    wsprintfW(versao, L"Vers\x00e3o %S", VERSAO_ATUAL);
-    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, versao);
-fim:
-    AppendMenuW(m, MF_STRING, IDM_FECHAR, g_extra ? L"Remover este pet" : L"Fechar");
-
-    POINT pt;
-    GetCursorPos(&pt);
-    SetForegroundWindow(g_wnd); /* sem isso o menu não fecha ao clicar fora */
-    int id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, g_wnd, NULL);
-    PostMessageW(g_wnd, WM_NULL, 0, 0);
-    DestroyMenu(m);
-    if (!g_ligado) { DestroyMenu(tam); DestroyMenu(acoes); DestroyMenu(bichos); } /* não entraram no menu */
-
-    switch (id) {
-    case IDM_LIGAR:
-        if (g_ligado) desligar();
-        else ligar();
-        break;
-    case IDM_DORMIR:
-        if (dormindo) { g_dormiu_manual = 0; pet_acordar(&g_pet); }
-        else { g_dormiu_manual = 1; pet_dormir(&g_pet); }
-        render();
-        if (precisa_timer()) ligar_rapido();
-        else { KillTimer(g_wnd, ID_RAPIDO); g_rapido = 0; agendar_lento(); }
-        break;
-    case IDM_CHAMAR: chamar_aqui(); break;
-    case IDM_LUTAR: lutar_agora(); break;
-    case IDM_WAKANDA: wakanda_agora(); break;
-    case IDM_MARTELO: martelo_agora(); break;
-    case IDM_CRIAR_PLAT:
-        /* pela bandeja o cursor está na barra de tarefas: colada no chão a tábua não serviria */
-        if (tela_em(&g_telas, pt.x, pt.y) < 0) {
-            pt.x = (LONG)g_pet.x + g_pet.w / 2;
-            pt.y = (LONG)g_pet.y - g_pet.h;
-        }
-        plat_criar(&g_uplat, pt.x, pt.y, &g_pet, &g_telas);
-        render();
-        ligar_rapido();
-        break;
-    case IDM_TAM_P: mudar_tamanho(3); break;
-    case IDM_TAM_M: mudar_tamanho(4); break;
-    case IDM_TAM_G: mudar_tamanho(5); break;
-    case IDM_CLAUDE:
-        g_reagir_claude = !g_reagir_claude;
-        salvar_config();
-        g_claude_ativo = -1;
-        aplicar_sinal_claude();
-        break;
-    case IDM_MUSICA:
-        g_reagir_musica = !g_reagir_musica;
-        salvar_config();
-        configurar_sensores();
-        break;
-    case IDM_ARREMESSAR:
-        g_usar_arremesso = !g_usar_arremesso;
-        aplicar_acoes();
-        configurar_sensores(); /* desligado no meio: ele termina o arremesso no próximo toque no chão */
-        ligar_rapido();
-        break;
-    case IDM_BOLA:
-    case IDM_VOLEI: {
-        /* uma bola só: marcar a outra troca o tipo; marcar a que já está ligada desliga */
-        int volei = id == IDM_VOLEI;
-        g_usar_bola = !(g_usar_bola && g_usar_volei == volei);
-        if (g_usar_bola) g_usar_volei = volei;
-        g_pet.volei = g_usar_volei;
-        salvar_config();
-        mostrar_bola(g_usar_bola);
-        render_bola();
-        break;
-    }
-    case IDM_PLAT:
-        g_usar_plat = !g_usar_plat;
-        salvar_config();
-        pet_set_plataformas(&g_pet, g_usar_plat); /* as tábuas somem; no voo da subida sozinho, ele desce */
-        render();
-        break;
-    case IDM_ANDAR: g_usar_andar = !g_usar_andar; aplicar_acoes(); break;
-    case IDM_ESCALAR: g_usar_escalar = !g_usar_escalar; aplicar_acoes(); break;
-    case IDM_DANCAR: g_usar_dancar = !g_usar_dancar; aplicar_acoes(); break;
-    case IDM_DORMIR_SOZINHO: g_dormir_sozinho = !g_dormir_sozinho; aplicar_acoes(); break;
-    case IDM_ATUALIZAR: aplicar_atualizacao(); break;
-    case IDM_BUSCAR_ATUALIZACAO:
-        if (atualizacao_buscar() < 0) g_aviso_pend = L"Build local n\x00e3o se atualiza";
-        break;
-    case IDM_REDE_SALA: rede_criar_sala(); break;
-    case IDM_REDE_CRIAR: rede_criar_convite(); break;
-    case IDM_REDE_ENTRAR: rede_entrar_com_convite(); break;
-    case IDM_JOGO: jogo_alternar(); break;
-    case IDM_SOLO: if (g_solo) { jogo_parar(); render(); } else solo_iniciar(); break;
-    case IDM_REDE_SAIR: rede_desligar(); break;
-    case IDM_FECHAR: DestroyWindow(g_wnd); break;
-    default:
-        if (id >= IDM_BICHO0 && id < IDM_BICHO0 + N_BICHOS) trocar_bicho(id - IDM_BICHO0);
-        else if (id >= IDM_EXTRA0 && id < IDM_EXTRA0 + 64) extra_definir((id - IDM_EXTRA0) / 32 + 1, (id - IDM_EXTRA0) % 32);
-        break;
-    }
-}
+#include "menu.c" /* bandeja e menu */
+#include "config_tela.c" /* janela de configurações */
 
 /* ---------- janela ---------- */
+
+/* só com o agente ligado: sem ele, dois cliques são dois cliques */
+static int duplo_clique(void) {
+    DO_PET DWORD ant;
+    DO_PET int teve;
+    DWORD agora = GetTickCount();
+    int duplo = g_ag.ligado && teve && agora - ant <= GetDoubleClickTime();
+    ant = agora;
+    teve = !duplo;
+    return duplo;
+}
 
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
@@ -2735,15 +1407,43 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (w == ID_REDE) tick_rede();
         else if (w == ID_JOGO) tick_jogo();
         else if (w == ID_SOLO) solo_tick();
+        else if (w == ID_CAMERA) tick_cameras();
+        else if (w == ID_CASA) tick_casa();
+        else if (w == ID_PONTE) ponte_agendar();
+        else if (w == ID_ROTINA) tick_rotina();
+        else if (w == ID_AVISOS) tick_avisos();
+        else if (w == ID_CLIMA) clima_agendar();
         return 0;
     case WM_REDE: {
         RedeEvento ev;
         while (rede_cli_ler(&ev)) rede_receber(&ev);
         return 0;
     }
+    case WM_CAMERA:
+        cam_chegou((int)w, (CamFoto *)l);
+        return 0;
+    case WM_PONTE_FOTO:
+        ponte_foto_chegou(w, (CamFoto *)l);
+        return 0;
+    case WM_CLI:
+        agente_chegou((int)w, (CliRes *)l);
+        return 0;
+    case WM_HOTKEY:
+        if (w == AG_ATALHO) agente_abrir();
+        return 0;
+    case WM_OUTLOOK:
+        outlook_chegou((OutlookRes *)l);
+        return 0;
+    case WM_CLIMA:
+        clima_chegou((int)w, (ClimaRes *)l);
+        return 0;
+    case WM_PONTE_ROTA:
+        ponte_rotas_chegou((PonteRotas *)l);
+        return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_LBUTTONDOWN:
+        g_ult_mexida = GetTickCount();
         if (indice_plataforma(h) >= 0) {
             quebrar_tabua(&g_pet.escada.r[indice_plataforma(h)]);
             pet_plataforma_clicada(&g_pet, indice_plataforma(h));
@@ -2859,14 +1559,20 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 render_bola();
             } else {
                 if (arrastou) pet_soltar_arrasto(&g_pet, &g_telas, vx, vy, rnd); /* o Domm paira; os outros caem */
-                else if (m == WM_LBUTTONUP) { g_dormiu_manual = 0; pet_clique(&g_pet, rnd); }
+                else if (m == WM_LBUTTONUP && duplo_clique()) agente_abrir();
+                else if (m == WM_LBUTTONUP) {
+                    g_dormiu_manual = 0;
+                    pet_clique(&g_pet, rnd);
+                    g_troca = 0;
+                    if (hd_tem(HD_SOCO) && (rnd() & 1)) trocar_aceno(HD_SOCO, 14);
+                }
                 render();
             }
             ligar_rapido();
         }
         return 0;
     case WM_RBUTTONUP:
-        abrir_menu();
+        config_abrir(0);
         return 0;
     case WM_COMMAND: /* só as três cenas: pra disparar de fora, sem simular teclado */
         if (h == g_wnd && LOWORD(w) == IDM_LUTAR) { lutar_agora(); return 0; }
@@ -2874,19 +1580,23 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (h == g_wnd && LOWORD(w) == IDM_MARTELO) { martelo_agora(); return 0; }
         break;
     case WM_BANDEJA:
-        if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_LBUTTONUP) abrir_menu();
+        if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_LBUTTONUP) config_abrir(1);
+        else if (LOWORD(l) == NIN_BALLOONUSERCLICK && !g_ligado) ligar(); /* clicou na notificação de um aviso guardado */
         return 0;
     case WM_DPICHANGED:
         if (h != g_wnd) return 0; /* bola e plataformas seguem a escala do pet */
+        casa_fim(0);
         criar_superficie();
         render();
         ligar_rapido(); /* a tábua embaixo dele pode ter sumido */
         return 0;
     case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE:
-        if (h == g_wnd && m == WM_SETTINGCHANGE && l && lstrcmpW((LPCWSTR)l, L"ImmersiveColorSet") == 0) tema_mudou();
         if (h == g_wnd && (m == WM_DISPLAYCHANGE || w == SPI_SETWORKAREA)) {
             atualizar_telas();
+            casa_fim(0);
+            cam_telas_mudaram();
+            ponte_telas_mudaram();
             if (!g_ligado) return 0; /* o Ligar solta ele nas telas de então */
             pet_soltar(&g_pet, &g_telas, 0, 0);
             sincronizar_trovao(); /* a cena acabou com a queda: as janelas dela saem já, não no próximo tick */
@@ -2899,6 +1609,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_DESTROY:
         if (h != g_wnd) return 0;
+        if (g_extra) { PostQuitMessage(0); return 0; } /* rede e bandeja são do principal */
         rede_cli_fechar();
         Shell_NotifyIconW(NIM_DELETE, &g_nid);
         PostQuitMessage(0);
@@ -3033,69 +1744,46 @@ static int vigiar_luta(void) {
     return 1;
 }
 
-int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
-    (void)prev; (void)show;
-    /* qualquer "--hook ..." termina aqui: nunca abrir o pet a partir de um hook */
-    if (strncmp(cmd, "--hook", 6) == 0 && (cmd[6] == 0 || cmd[6] == ' ')) return modo_hook(cmd + 6);
-
-    if (strncmp(cmd, "--extra ", 8) == 0) {
-        g_extra = cmd[8] - '0';
-        if (g_extra < 1 || g_extra > 2) return 0;
-        const char *pai = strstr(cmd, "--pai ");
-        if (pai) g_pai = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)atol(pai + 6));
+static void registrar_classes(HINSTANCE inst) {
+    static const struct { const WCHAR *nome; WNDPROC proc; } CLASSES[] = {
+        { L"pixel-pet", wndproc }, { L"pixel-pet-bola", wndproc }, { L"pixel-pet-plat", wndproc }, { L"pixel-pet-cesta", wndproc },
+        { L"pixel-pet-raio", wndproc }, { L"pixel-pet-luta", wndproc }, { L"pixel-pet-trovao", wndproc },
+        { L"pixel-pet-wakanda", wndproc }, { L"pixel-pet-feixe", wndproc }, { L"pixel-pet-martelo", wndproc },
+        { L"pixel-pet-casa", wndproc }, { L"pixel-pet-camera", cam_proc }, { L"pixel-pet-ponte", ponte_proc },
+        { L"pixel-pet-aviso", balao_proc }, { L"pixel-pet-pergunta", ag_proc }, { L"pixel-pet-config", cfg_proc },
+    };
+    WNDCLASSW wc = { .hInstance = inst, .hCursor = LoadCursorW(NULL, IDC_HAND) };
+    for (int i = 0; i < NQ(CLASSES); i++) {
+        wc.lpszClassName = CLASSES[i].nome;
+        wc.lpfnWndProc = CLASSES[i].proc;
+        RegisterClassW(&wc);
     }
-    WCHAR nome_mutex[40];
-    wsprintfW(nome_mutex, g_extra ? L"Local\\pixel-pet-extra-%d" : L"Local\\pixel-pet", g_extra);
-    for (int t = 0;; t++) {
-        g_mutex = CreateMutexW(NULL, TRUE, nome_mutex);
-        if (GetLastError() != ERROR_ALREADY_EXISTS) break;
-        CloseHandle(g_mutex);
-        g_mutex = NULL;
-        if (!g_extra || t >= 25) return 0; /* o extra espera o antigo fechar (atualização) */
-        Sleep(200);
-    }
+}
 
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+static void pet_nascer(HINSTANCE inst) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-    g_semente = GetTickCount() | 1;
+    g_semente = (GetTickCount() ^ (unsigned)g_extra * 0x9E3779B9u) | 1; /* extras abrem no mesmo instante */
     montar_caminhos();
     ler_config();
+    avisos_ler_config();
+    agente_ler_config();
+    if (!g_extra) {
+        ponte_net_config(g_ini);
+        clima_net_config(g_ini);
+    }
+    clima_ler_config();
     atualizar_telas();
 
-    WNDCLASSW wc = { 0 };
-    wc.lpfnWndProc = wndproc;
-    wc.hInstance = inst;
-    wc.hCursor = LoadCursorW(NULL, IDC_HAND);
-    wc.lpszClassName = L"pixel-pet";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-bola";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-plat";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-cesta";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-raio";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-luta";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-trovao";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-wakanda";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-feixe";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet-martelo";
-    RegisterClassW(&wc);
-    wc.lpszClassName = L"pixel-pet";
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-                            wc.lpszClassName, L"Pixel Pet", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
-    g_msg_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
+                            L"pixel-pet", L"Pixel Pet", WS_POPUP, 0, 0, 1, 1, NULL, NULL, inst, NULL);
+    g_msg_taskbar = g_extra ? 0 : RegisterWindowMessageW(L"TaskbarCreated");
 
     pet_init(&g_pet, SPR_W, SPR_H, 0, 0);
     g_pet.na_frente = raio_encontra_pet;
     g_pet.chao_em = chao_em; /* a cesta só aparece onde o chão continua embaixo dela */
     pet_set_acao(&g_pet, BICHOS[g_bicho].acao);
     pet_set_subida(&g_pet, BICHOS[g_bicho].subida);
+    g_pet.ritmo = ritmo_do_bicho();
     aplicar_acoes();
     criar_superficie();
     if (g_ligado) {
@@ -3107,24 +1795,25 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     } else {
         pet_desligar(&g_pet); /* salvo desligado: só o ícone cinza, até o Ligar */
     }
-    seguir_tema_do_windows();
     if (!g_extra) adicionar_bandeja();
     if (g_ligado) acordar_tudo();
-    if (!g_extra) atualizacao_iniciar();
+    agente_configurar(); /* e o timer dos avisos: desligado, eles ainda se guardam */
+    vizinhos_iniciar();
+}
 
+/* até a janela do pet fechar */
+static void pet_viver(void) {
     /* hooks do pet e registro de sessões do Claude Code: qualquer mudança reavalia o sinal */
     const WCHAR *pastas[] = { g_dir_ativo, g_dir_sessoes };
     HANDLE vigias[2];
-    int n = 0;
+    int n = 0, vivo = 1;
     for (int i = 0; i < 2; i++) {
         if (!pastas[i][0]) continue;
         HANDLE v = FindFirstChangeNotificationW(pastas[i], FALSE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
         if (v != INVALID_HANDLE_VALUE) vigias[n++] = v;
     }
-    vizinhos_iniciar();
-    if (!g_extra) for (int e = 1; e <= 2; e++) if (extra_marcado(e)) extra_abrir(e);
     MSG msg;
-    for (;;) {
+    while (vivo) {
         /* acorda pelo menos 1x por segundo, com mensagem ou sem: a rede de segurança da luta roda mesmo
            se os timers pararem */
         DWORD r = MsgWaitForMultipleObjects(n, vigias, FALSE, 1000, QS_ALLINPUT);
@@ -3133,19 +1822,79 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
             FindNextChangeNotification(vigias[r - WAIT_OBJECT_0]);
             /* segue pras mensagens: as que chegaram junto com o sinal já não acordariam o MsgWait */
         }
-        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
-            if (msg.message == WM_QUIT) {
-                for (int i = 0; i < n; i++) FindCloseChangeNotification(vigias[i]);
-                if (g_mutex) ReleaseMutex(g_mutex);
-                if (!g_extra) { extra_parar(1); extra_parar(2); }
-                hd_encerrar();
-                return 0;
-            }
+        if (g_extra && g_fios[g_extra].parar && IsWindow(g_wnd)) DestroyWindow(g_wnd);
+        while (vivo && PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) { vivo = 0; break; }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        if (!vivo) break;
         vigiar_luta();
         vizinhos_tick();
-        if (g_pai && WaitForSingleObject(g_pai, 0) == WAIT_OBJECT_0) return 0; /* o principal saiu */
     }
+    for (int i = 0; i < n; i++) FindCloseChangeNotification(vigias[i]);
+}
+
+static void tela_soltar(HDC *dc, HBITMAP *dib, HGDIOBJ orig, unsigned **px) {
+    dib_soltar(dc, dib, orig);
+    *px = NULL;
+}
+
+/* o extra fechou e o processo segue: devolve o que era dele. As janelas que sobrarem o Windows fecha com a thread */
+static void pet_enterrar(void) {
+    g_ligado = 0; /* nada que feche agora volta a desenhar */
+    vizinhos_sair();
+    if (g_cfg.wnd) DestroyWindow(g_cfg.wnd);
+    jogo_soltar();
+    balao_fechar();
+    soltar_dib_cesta();
+    soltar_dib_raio();
+    soltar_luta();
+    soltar_trovao();
+    soltar_wakanda();
+    soltar_martelo();
+    if (g_cesta_dc) DeleteDC(g_cesta_dc);
+    if (g_raio_dc) DeleteDC(g_raio_dc);
+    tela_soltar(&g_bola_dc, &g_bola_dib, g_bola_orig, &g_bola_px);
+    tela_soltar(&g_plat_dc, &g_plat_dib, g_plat_orig, &g_plat_px);
+    tela_soltar(&g_memdc, &g_dib, g_bmp_original, &g_px);
+    if (g_fonte) DeleteObject(g_fonte);
+    soltar_medidor();
+    fechar_skin();
+    hd_soltar();
+    CoUninitialize();
+}
+
+static DWORD WINAPI extra_vida(LPVOID s) {
+    g_extra = (int)(INT_PTR)s;
+    pet_nascer(GetModuleHandleW(NULL));
+    g_fios[g_extra].wnd = g_wnd;
+    if (g_wnd) pet_viver();
+    g_fios[g_extra].wnd = NULL;
+    pet_enterrar();
+    return 0;
+}
+
+int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
+    (void)prev; (void)show;
+    /* qualquer "--hook ..." termina aqui: nunca abrir o pet a partir de um hook */
+    if (strncmp(cmd, "--hook", 6) == 0 && (cmd[6] == 0 || cmd[6] == ' ')) return modo_hook(cmd + 6);
+    if (strncmp(cmd, "--extra", 7) == 0) return 0; /* versão antiga, de um processo por pet, no meio da atualização */
+
+    g_mutex = CreateMutexW(NULL, TRUE, L"Local\\pixel-pet");
+    if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    registrar_classes(inst);
+    pet_nascer(inst);
+    atualizacao_iniciar();
+    for (int e = 1; e <= MAX_EXTRA; e++) if (extra_marcado(e)) extra_abrir(e);
+    pet_viver();
+    if (g_mutex) ReleaseMutex(g_mutex);
+    for (int e = 1; e <= MAX_EXTRA; e++) extra_mandar_parar(e); /* todos juntos, pra não esperar um por um */
+    int todos = 1;
+    for (int e = 1; e <= MAX_EXTRA; e++) todos &= extra_parar(e);
+    fechar_skin();
+    if (todos) hd_encerrar(); /* com um ainda vivo, o GDI+ fica: o fim do processo limpa */
+    return 0;
 }
