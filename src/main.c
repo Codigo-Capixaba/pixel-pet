@@ -903,7 +903,7 @@ static void render(void) {
             oy = -(int)(g_esc * 7 * (1 - u * u));
         } else qi = 2;
         break;
-    case E_ESCALANDO:   pose = P_ESCALANDO; qi = t / 3; esp = 0; break;
+    case E_ESCALANDO:   pose = P_ESCALANDO; qi = t / 3; esp = g_skin ? p->dir < 0 : 0; break; /* skin sobe de lado: vira pro lado da parede */
     case E_JANELA:      pose = P_ESCALANDO; esp = 0; break; /* de costas, olhando a janela de casa */
     case E_VOANDO:      pose = P_ESCALANDO; qi = t / 3; esp = 0; break; /* a pose do voo parede acima */
     case E_CORRENDO:    pose = P_ANDAR; qi = t; break;
