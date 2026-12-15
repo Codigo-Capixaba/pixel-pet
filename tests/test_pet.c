@@ -6912,7 +6912,13 @@ static void test_skin_ler(void) {
     CHECK(skin_ler("\xEF\xBB\xBF; x\r\n[skin]\r\nid=b\r\nnome=Bon\xC3\xA9 & cia\r\naltura_px=464\r\ngrade=24x61\r\nfps=20\r\n"
                    "ritmo=6,1,80\r\nbalao=suave\r\nnova=1\r\n" SK_PAR "chao=15\nloop=1\n"
                    "[andar]\npasta=a\narquivo=a%d.png\nquadros=3\ninicio=7\nlargura=10\naltura=20\nespelha=1\n[nova]\nx=1\n", &k) == 1);
-    CHECK(!wcscmp(k.nome, L"Bon\x00e9   cia") && k.altura_px == 464 && k.fps == 20 && k.ritmo == 6);
+    CHECK(!wcscmp(k.nome, L"Bon\x00e9   cia") && k.altura_px == 464 && k.fps == 20 && k.ritmo == 6 && k.grade == 61);
+    int lado, cima;
+    CHECK(skin_altura(&k, 5, 100) == 153 && skin_altura(&k, 5, 200) == 305 && skin_altura(&k, 5, 900) == SKIN_ALT_MAX * 5);
+    skin_alcance(&k, 464, &lado, &cima); /* quadros 10x20, pés na linha 15 e na 19 */
+    CHECK(lado == 6 && cima == 21);
+    k.grade = 0;
+    CHECK(skin_altura(&k, 5, 100) == SKIN_ALT * 5 && skin_altura(&k, 2, 10) == 8);
     CHECK(k.p[SK_PARADO].chao == 15 && k.p[SK_PARADO].loop && k.p[SK_ANDAR].chao == 19 && k.p[SK_ANDAR].espelha);
     char a[200];
     CHECK(skin_arquivo(&k.p[SK_PARADO], 0, 2, a, sizeof a) && !strcmp(a, "p\\p_002.png"));

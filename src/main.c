@@ -41,6 +41,8 @@ _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H &
 
 /* ID_SENSORES: 1x por segundo, música e digitação (era o timer só do áudio) */
 enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7, ID_CASA = 8, ID_PONTE = 9, ID_ROTINA = 10, ID_AVISOS = 11, ID_CLIMA = 12 };
+#define SKIN_PCT_MIN 50
+#define SKIN_PCT_MAX 300
 #define MAX_SKINS 16 /* quantas pastas de skins\ o menu mostra */
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
        IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_JOGO, IDM_SOLO, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR,
@@ -51,7 +53,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA, IDM_SENTAR, IDM_ESCALAR_AGORA, IDM_TAM_MINI,
        IDM_CAM0 = 300, /* + índice em CAMERAS */
        IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345, IDM_VERSICULOS_EDITAR, IDM_VERSICULO_AGORA,
-       IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS, IDM_AG_PERGUNTAR, IDM_AG_LIGAR, IDM_AG_EMAIL,
+       IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS, IDM_AG_PERGUNTAR, IDM_AG_LIGAR, IDM_AG_EMAIL, IDM_SKIN_MENOS, IDM_SKIN_MAIS,
        IDM_AG_MOTOR0 = 390, /* + AgMotor */
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_ALVO0 = 500, /* + pet: de quem é a grade de bichinhos da janela */
@@ -104,6 +106,8 @@ DO_PET Telas g_telas;
 DO_PET Ret g_janelas[MAX_JANELAS];
 DO_PET int g_njanelas;
 DO_PET int g_tamanho = 4, g_esc, g_ml, g_mt, g_ww, g_wh; /* esc = px por pixel do sprite */
+DO_PET int g_skin_pct = 100; /* o - e o + da janela: [skin_tamanho] no config.ini, um por skin */
+DO_PET int g_alto;           /* px que a skin passa da altura dos bichos HD: o que fica na cabeça sobe isso */
 DO_PET int g_reagir_musica = 1, g_musica_ativa, g_audio_leituras;
 DO_PET DetectorMusica g_det;
 DO_PET int g_usar_arremesso = 1, g_digitando;
@@ -295,6 +299,11 @@ static SkinAberta *skin_da_pasta(const WCHAR *pasta) {
     return skin_abrir(dir);
 }
 
+static void skin_ler_pct(void) {
+    g_skin_pct = g_skin ? GetPrivateProfileIntW(L"skin_tamanho", g_skin_pasta, 100, g_ini) : 100;
+    if (g_skin_pct < SKIN_PCT_MIN || g_skin_pct > SKIN_PCT_MAX) g_skin_pct = 100;
+}
+
 static void ler_config(void) {
     g_tamanho = GetPrivateProfileIntW(L"pet", L"tamanho", 4, g_ini);
     if (g_tamanho < 2 || g_tamanho > 5) g_tamanho = 4;
@@ -318,6 +327,7 @@ static void ler_config(void) {
     if (g_bicho < 0 || g_bicho >= N_BICHOS) g_bicho = 0;
     GetPrivateProfileStringW(L"pet", L"skin", L"", g_skin_pasta, NQ(g_skin_pasta), g_ini);
     g_skin = skin_da_pasta(g_skin_pasta);
+    skin_ler_pct();
 }
 
 static void salvar_config(void) {
@@ -503,7 +513,7 @@ static void papel_generico(int papel, int *pose, int *qi, int *giro) {
     }
 }
 
-#define SKIN_ALT 19 /* altura em pé da skin, em pixels do sprite: a do Jinbe e do Shih Tzu */
+static int skin_alt_px(void) { return skin_altura(skin_info(g_skin), g_esc, g_skin_pct); }
 
 #include "balao_tela.c" /* balão arredondado das skins */
 
@@ -788,7 +798,7 @@ static int desenhar_skin(const Pet *p, int pose, int fone, int esp, int oy) {
     int novo = p->est != (Estado)est_ant || p->tempo_estado < t_ant;
     est_ant = p->est;
     t_ant = p->tempo_estado;
-    return skin_desenhar(g_skin, papel_da_pose(p, pose), fone, esp, novo, GetTickCount64(), SKIN_ALT * g_esc, g_px, g_ww, g_wh,
+    return skin_desenhar(g_skin, papel_da_pose(p, pose), fone, esp, novo, GetTickCount64(), skin_alt_px(), g_px, g_ww, g_wh,
                          g_ml + g_pet.w / 2, g_mt + g_pet.h + oy);
 }
 
@@ -804,6 +814,7 @@ static void render(void) {
     if (!g_px || !g_ligado) return;
     memset(g_px, 0, (size_t)g_ww * g_wh * 4);
     const Pet *p = &g_pet;
+    int topo = g_mt - g_alto; /* a altura da cabeça */
     int t = p->tempo_estado, ox = 0, oy = 0, esp = p->dir < 0, giro = 0;
     int fone = pet_com_fone(p), usar_fone = fone, pose = P_PARADO, qi = 0;
     const Bicho *b = &BICHOS[g_bicho];
@@ -903,7 +914,7 @@ static void render(void) {
         for (int k = 0; k < 2; k++) {
             int fase = (p->ticks + k * 10) % 20;
             int nx = k ? g_ml - NOTA_W * s : g_ml + g_pet.w;
-            desenhar_sprite(SPR_NOTA, NOTA_W, NOTA_H, nx, g_mt + 4 * g_esc - fase * g_esc, s, 0, cor);
+            desenhar_sprite(SPR_NOTA, NOTA_W, NOTA_H, nx, topo + 4 * g_esc - fase * g_esc, s, 0, cor);
         }
     }
 
@@ -913,7 +924,7 @@ static void render(void) {
         for (int k = 0; k < 2; k++) {
             int fase = (g_fase_z + k * 10) % 20;
             int zx = g_ml + g_pet.w * 3 / 4 + fase * s / 2;
-            int zy = g_mt + oy + 2 * g_esc - fase * g_esc * 3 / 4;
+            int zy = (p->cama ? g_mt : topo) + oy + 2 * g_esc - fase * g_esc * 3 / 4;
             desenhar_sprite(SPR_LETRA_Z, Z_T, Z_T, zx, zy, s, 0, cor);
         }
     }
@@ -921,7 +932,7 @@ static void render(void) {
     if (p->est != E_PENSANDO) g_aviso_txt = NULL;
     if (p->est == E_PENSANDO) {
         int s = g_esc;
-        int ex = g_ml + g_pet.w / 2 - EST_T * s / 2, ey = g_mt - EST_T * s - s;
+        int ex = g_ml + g_pet.w / 2 - EST_T * s / 2, ey = topo - EST_T * s - s;
         if (g_bicho == BICHO_JINBE) desenhar_sprite(SPR_BOLHAS[(t / 2) % NQ(SPR_BOLHAS)], EST_T, EST_T, ex, ey, s, 0, cor_pet);
         else desenhar_sprite(SPR_ESTRELA[(t / 2) % NQ(SPR_ESTRELA)], EST_T, EST_T, ex, ey, s, 0, cor);
         desenhar_balao(g_aviso_txt ? g_aviso_txt : b->pensando ? b->pensando : L"Cerebrando\x2026",
@@ -930,7 +941,7 @@ static void render(void) {
 
     /* bordão do raio: do disparo até o fim da pausa, em cima da cabeça */
     int bordao = pet_bordao(p);
-    if (bordao >= 0 && b->nbordoes > 0) desenhar_balao(b->bordoes[bordao % b->nbordoes], 0, g_mt, 1);
+    if (bordao >= 0 && b->nbordoes > 0) desenhar_balao(b->bordoes[bordao % b->nbordoes], 0, topo, 1);
 
     POINT pos = { (LONG)p->x - g_ml, (LONG)p->y - g_mt }, zero = { 0, 0 };
     SIZE tam = { g_ww, g_wh };
@@ -1016,30 +1027,19 @@ static void criar_superficie_plat(void) {
         }
 }
 
-static void criar_superficie(void) {
-    escada_encerrar(&g_pet); /* escala nova: as plataformas teriam outro tamanho */
-    /* destruir a tábua com a captura dispara WM_CAPTURECHANGED no meio do sincronizar */
-    if (g_mouse.ativo && g_mouse.na_uplat >= 0) { g_mouse.ativo = 0; g_mouse.na_uplat = -1; }
-    g_uplat = (PlatUsuario){ 0 };
-    sincronizar_plataformas();
-    UINT dpi = GetDpiForWindow(g_wnd);
-    if (!dpi) dpi = 96;
-    g_esc = MulDiv(g_tamanho, dpi, 96);
-    if (g_esc < 2) g_esc = 2;
+/* a janela do pet; com skin, com lugar pro maior quadro dela, e pro pulo */
+static void criar_superficie_pet(void) {
     g_ml = 32 * g_esc;
     g_mt = 14 * g_esc;
-    int pes = (int)g_pet.y + g_pet.h;
-    g_pet.w = SPR_W * g_esc;
-    g_pet.cabeca_dx = (float)(BICHOS[g_bicho].cabeca * g_esc);
-    g_pet.h = SPR_H * g_esc;
-    g_pet.y = (float)(pes - g_pet.h);
-    soltar_dib_cesta();
-    soltar_dib_raio();
-    soltar_luta();
-    soltar_trovao();
-    soltar_wakanda();
-    soltar_martelo();
-    if (g_pet.est == E_ARREMESSO) pet_soltar(&g_pet, &g_telas, 0, 0); /* cesta, arco, raio, luta, Wakanda e martelo eram da escala antiga */
+    g_alto = 0;
+    if (g_skin) {
+        int lado, cima, alt = skin_alt_px();
+        skin_alcance(skin_info(g_skin), alt, &lado, &cima);
+        if (alt > SKIN_ALT * g_esc) g_alto = alt - SKIN_ALT * g_esc;
+        g_mt += g_alto;
+        if (g_mt < cima + 7 * g_esc - g_pet.h) g_mt = cima + 7 * g_esc - g_pet.h;
+        if (g_ml < lado - g_pet.w / 2) g_ml = lado - g_pet.w / 2;
+    }
     g_ww = g_pet.w + 2 * g_ml;
     g_wh = g_pet.h + g_mt;
 
@@ -1062,7 +1062,31 @@ static void criar_superficie(void) {
         HGDIOBJ antigo = SelectObject(g_memdc, g_dib);
         if (!g_bmp_original) g_bmp_original = antigo;
     }
+}
 
+static void criar_superficie(void) {
+    escada_encerrar(&g_pet); /* escala nova: as plataformas teriam outro tamanho */
+    /* destruir a tábua com a captura dispara WM_CAPTURECHANGED no meio do sincronizar */
+    if (g_mouse.ativo && g_mouse.na_uplat >= 0) { g_mouse.ativo = 0; g_mouse.na_uplat = -1; }
+    g_uplat = (PlatUsuario){ 0 };
+    sincronizar_plataformas();
+    UINT dpi = GetDpiForWindow(g_wnd);
+    if (!dpi) dpi = 96;
+    g_esc = MulDiv(g_tamanho, dpi, 96);
+    if (g_esc < 2) g_esc = 2;
+    int pes = (int)g_pet.y + g_pet.h;
+    g_pet.w = SPR_W * g_esc;
+    g_pet.cabeca_dx = (float)(BICHOS[g_bicho].cabeca * g_esc);
+    g_pet.h = SPR_H * g_esc;
+    g_pet.y = (float)(pes - g_pet.h);
+    soltar_dib_cesta();
+    soltar_dib_raio();
+    soltar_luta();
+    soltar_trovao();
+    soltar_wakanda();
+    soltar_martelo();
+    if (g_pet.est == E_ARREMESSO) pet_soltar(&g_pet, &g_telas, 0, 0); /* cesta, arco, raio, luta, Wakanda e martelo eram da escala antiga */
+    criar_superficie_pet();
     if (g_fonte) DeleteObject(g_fonte);
     g_fonte = CreateFontW(-MulDiv(9, dpi, 72), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                           CLEARTYPE_QUALITY, 0, L"Segoe UI");

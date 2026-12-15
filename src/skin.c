@@ -64,6 +64,11 @@ static int chave_skin(Skin *k, const char *c, const char *v) {
         return 1;
     }
     if (!strcmp(c, "altura_px")) return inteiro(v, 8, HD_PNG_MAX, &k->altura_px);
+    if (!strcmp(c, "grade")) {
+        char *x;
+        long l = strtol(v, &x, 10), a = *x == 'x' ? strtol(x + 1, NULL, 10) : 0;
+        k->grade = l > 0 && a > 0 && a <= 2 * SKIN_ALT_MAX ? (int)a : 0;
+    }
     if (!strcmp(c, "fps")) return inteiro(v, 10, 20, &k->fps) && k->fps % 10 == 0;
     if (!strcmp(c, "ritmo")) { /* "ativo,sentar,escalar": aqui só o primeiro */
         char *fim;
@@ -281,6 +286,22 @@ void skin_fechar(SkinAberta *s) {
     if (!s) return;
     soltar_quadros(s);
     free(s);
+}
+
+int skin_altura(const Skin *k, int esc, int pct) {
+    int alt = MulDiv((k->grade ? k->grade : 2 * SKIN_ALT) * esc, pct, 200), max = SKIN_ALT_MAX * esc;
+    return alt > max ? max : alt < 4 * esc ? 4 * esc : alt;
+}
+
+void skin_alcance(const Skin *k, int alt, int *lado, int *cima) {
+    *lado = *cima = 0;
+    for (int i = 0; i < N_SK; i++) {
+        const SkinPapel *p = &k->p[i];
+        if (!p->tem) continue;
+        int l = MulDiv(p->largura, alt, 2 * k->altura_px) + 1, c = MulDiv(p->chao + 1, alt, k->altura_px) + 1;
+        if (l > *lado) *lado = l;
+        if (c > *cima) *cima = c;
+    }
 }
 
 const Skin *skin_info(const SkinAberta *s) { return &s->k; }

@@ -280,7 +280,7 @@ static void cam_abrir(int k) {
     CamWidgetGeo g0 = cam_widget_geo_cam(k, GetDpiForWindow(g_wnd), cw->larg);
     int x = salva ? _wtoi(vx) : 0, y = salva ? _wtoi(vy) : 0;
     if (!salva || !cam_pos_valida(&g_telas, x, y, g0.w, g0.h)) {
-        Ret corpo = { (int)g_pet.x, (int)g_pet.y, (int)g_pet.x + g_pet.w, (int)g_pet.y + g_pet.h };
+        Ret corpo = { (int)g_pet.x, (int)g_pet.y - g_alto, (int)g_pet.x + g_pet.w, (int)g_pet.y + g_pet.h };
         POINT c = { (corpo.l + corpo.r) / 2, (corpo.t + corpo.b) / 2 };
         Ret b = posicao_balao(corpo, g0.w, g0.h, 2 * g_esc, tela_do_ponto(c));
         x = b.l;

@@ -72,6 +72,8 @@ static int ritmo_do_bicho(void) { return g_skin ? skin_info(g_skin)->ritmo : BIC
 
 static void vestir(int i) {
     g_bicho = i;
+    skin_ler_pct();
+    criar_superficie_pet(); /* cada skin tem a sua altura */
     g_pet.cabeca_dx = (float)(BICHOS[g_bicho].cabeca * g_esc); /* onde a mão e a bola ficam no saque */
     salvar_config();
     pet_set_acao(&g_pet, BICHOS[i].acao); /* no meio da cesta (ou do raio) de outro bicho, recomeça */
@@ -118,6 +120,17 @@ static void trocar_skin(const WCHAR *pasta) {
     g_skin = s;
     lstrcpynW(g_skin_pasta, pasta, NQ(g_skin_pasta));
     vestir(0); /* a skin só muda o desenho; as brincadeiras são as do original */
+}
+
+static void mudar_tamanho_skin(int passo) {
+    WCHAR v[8];
+    int pct = g_skin_pct + passo;
+    if (!g_skin || pct < SKIN_PCT_MIN || pct > SKIN_PCT_MAX) return;
+    g_skin_pct = pct;
+    wsprintfW(v, L"%d", pct);
+    WritePrivateProfileStringW(L"skin_tamanho", g_skin_pasta, v, g_ini);
+    criar_superficie_pet();
+    render();
 }
 
 static void skins_pasta(void) {
@@ -566,6 +579,8 @@ static void executar_comando(int id, POINT pt) {
     case IDM_AG_PERGUNTAR: agente_abrir(); break;
     case IDM_AG_LIGAR: agente_alternar(); break;
     case IDM_AG_EMAIL: agente_alternar_email(); break;
+    case IDM_SKIN_MENOS: mudar_tamanho_skin(-10); break;
+    case IDM_SKIN_MAIS: mudar_tamanho_skin(10); break;
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
     default:
         if (id >= IDM_SKIN0 && id < IDM_SKIN0 + MAX_SKINS) trocar_skin(g_skins[id - IDM_SKIN0]);

@@ -224,7 +224,8 @@ Esc ou clicar fora fecha:
 - **Escalar:** vai até a borda mais perto e sobe, mesmo com a escalada automática desligada
 - **Chamar aqui:** traz o pet pra tela onde está o mouse
 - **Criar plataforma:** uma tábua sua, embaixo do mouse (veja "Sua plataforma" acima)
-- **Tamanho:** mini, pequeno, médio ou grande
+- **Tamanho:** mini, pequeno, médio ou grande. Com uma skin sua, aparecem também o **−** e o **+**, que mudam só o desenho
+  dela, de 10 em 10%, de 50 a 300%; cada skin guarda o seu
 - **Bichinho:** o original ou um dos 9 bichos novos; troca na hora (no meio da cesta, do raio ou
   da luta, ele cai de onde está e recomeça com a ação do bicho novo)
 - **Skins suas, em PNG:** em **Minhas skins...**, cada subpasta com um `skin.ini` vira um bichinho
@@ -247,7 +248,8 @@ Esc ou clicar fora fecha:
   ```
 
   `altura_px=` é a altura do personagem em pé no PNG, `fps=` é 10 ou 20, `ritmo=` (opcional) é quantas de cada 10 decisões
-  são de agir, e `chao=` (opcional) é a linha dos pés, por padrão a última. Só o `parado` é obrigatório.
+  são de agir, `chao=` (opcional) é a linha dos pés, por padrão a última, e
+  `grade=LxA` (opcional) diz a altura na tela: `A` é em meios pixels do pet, e sem ela a skin sai do tamanho do Jinbe (38). Só o `parado` é obrigatório.
   Os outros papéis são `piscar`, `andar`, `correndo`, `sentado`, `espreguicar`, `pensando`, `trabalhando`, `pego`,
   `caindo`, `pouso`, `pulo`, `dormindo`, `cama`, `almoco`, `escalando`, `chutando`, `aceno`, `carta`, `soco`, `ouvindo` e
   `costas`; o que faltar usa outro parecido. `espelha=1` vira com a direção, `inicio=` é o número do primeiro arquivo e

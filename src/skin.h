@@ -25,6 +25,7 @@ typedef struct {
 typedef struct {
     wchar_t nome[48];
     int altura_px; /* altura do personagem em pé no PNG */
+    int grade;     /* o A de grade=LxA: altura que a skin pede, em meios pixels do sprite; 0 = a dos bichos HD */
     int fps;       /* 10 ou 20 */
     int ritmo;     /* de cada 10 decisões, quantas são de agir; 0 = o padrão */
     BalaoEstilo balao;
@@ -42,6 +43,13 @@ SkPapel skin_escolher(const Skin *k, SkPapel p);
 int skin_quadro(const SkinPapel *p, int fps, unsigned long long ms);
 /* "pasta\arquivo" do quadro; 0 = não coube ou não tem */
 int skin_arquivo(const SkinPapel *p, int fone, int quadro, char *out, int max);
+
+#define SKIN_ALT     19 /* altura em pé do Jinbe e do Shih Tzu, em pixels do sprite: a de quem não tem grade */
+#define SKIN_ALT_MAX 96
+/* altura em pé na tela, com esc px por pixel do sprite e pct% de ajuste da pessoa */
+int skin_altura(const Skin *k, int esc, int pct);
+/* quanto o maior quadro passa do meio pro lado e dos pés pra cima, com alt px em pé */
+void skin_alcance(const Skin *k, int alt, int *lado, int *cima);
 
 /* ---------- leitura e desenho ---------- */
 

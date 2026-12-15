@@ -63,7 +63,7 @@ static CtxAviso avisos_contexto(void) {
 /* ---------- o balão ---------- */
 
 static Ret balao_lugar(int *esquerda) {
-    Ret corpo = { (int)g_pet.x, (int)g_pet.y, (int)g_pet.x + g_pet.w, (int)g_pet.y + g_pet.h };
+    Ret corpo = { (int)g_pet.x, (int)g_pet.y - g_alto, (int)g_pet.x + g_pet.w, (int)g_pet.y + g_pet.h };
     POINT c = { (corpo.l + corpo.r) / 2, (corpo.t + corpo.b) / 2 };
     Ret tela = tela_do_ponto(c);
     *esquerda = 0;
@@ -71,7 +71,7 @@ static Ret balao_lugar(int *esquerda) {
     const Skin *k = skin_info(g_skin);
     const SkinPapel *p = &k->p[SK_PARADO];
     if (k->fala[0] >= 0) {
-        int alt = SKIN_ALT * g_esc;
+        int alt = skin_alt_px();
         return balao_na_boca(corpo, MulDiv(2 * k->fala[0] - p->largura, alt, 2 * k->altura_px),
                              MulDiv(k->fala[1] - p->chao - 1, alt, k->altura_px), g_balao.w, g_balao.h, g_esc, tela, esquerda);
     }
