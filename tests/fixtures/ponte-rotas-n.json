@@ -1,0 +1,21 @@
+{
+  "routes": [
+    {
+      "distanceMeters": 4139,
+      "duration": "274s",
+      "staticDuration": "276s",
+      "polyline": {
+        "encodedPolyline": "vwc{Bvz{tFeA}BKSKSUg@MW[o@{@wBcAaCEI]q@Ue@[_@Y[SS]U[WSEOGWGOCUE[ESA_AIWCYCsAK_@C_@EA?c@CkAKMAWCYCEA_@Ci@GeAKYCA?[E{@Gs@G]EOAoAMcBKs@Iu@Go@Gy@Ic@Ek@C}@KoBQe@Ee@Ga@Eq@Io@Ke@Ei@Io@Ic@Ii@Kq@Ie@Ic@Gg@G_AG_@CiAEi@?q@@k@?e@BeAHiANy@Lm@Lo@Ny@TeAXaAVcAX{@Ti@NeAXcAV}@VMDSDs@R[HYF_@Jq@Ps@Tw@N_AVu@ReAZ{@T_ATg@PSHw@Vo@Tk@Vw@`@q@^e@Zs@j@s@n@_A|@c@f@[b@QT]j@U\\]r@Yj@Wh@IROb@Sf@O`@Y|@Y~@Oj@q@rBY`AY`AMb@?@Qj@M`@K\\]lA_@jAABGLGJKPMRINKLGLOVS\\[l@W\\KPEDGFMFg@PSHs@VIBgBl@ODGB"
+      },
+      "travelAdvisory": {
+        "speedReadingIntervals": [
+          {
+            "startPolylinePointIndex": 0,
+            "endPolylinePointIndex": 164,
+            "speed": "NORMAL"
+          }
+        ]
+      }
+    }
+  ]
+}

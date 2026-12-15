@@ -272,6 +272,7 @@ static void desligar(void) {
     }
     mostrar_bola(0);
     cam_fechar_todas();
+    ponte_fechar();
     casa_fim(0);
     rede_desligar(); /* sai da dupla: desligado, os timers da rede e do jogo não rodam */
     g_ligado = 0;
@@ -454,6 +455,7 @@ static void abrir_menu(void) {
             MultiByteToWideChar(CP_UTF8, 0, CAMERAS[k].nome, -1, nome, NQ(nome));
             AppendMenuW(cams, MF_STRING | (g_cams[k].wnd ? MF_CHECKED : 0), IDM_CAM0 + k, nome);
         }
+        AppendMenuW(cams, MF_STRING | (g_ponte.wnd ? MF_CHECKED : 0), IDM_PONTE, L"Terceira Ponte");
         AppendMenuW(cams, MF_SEPARATOR, 0, NULL);
         AppendMenuW(cams, MF_STRING | (casa_pode_manual() ? 0 : MF_GRAYED), IDM_OLHAR_JANELA, L"Olhar a janela");
         AppendMenuW(cams, MF_STRING | (g_usar_janela ? MF_CHECKED : 0), IDM_JANELA, L"Olhar a janela de vez em quando");
@@ -564,6 +566,10 @@ fim:
     case IDM_ESCALAR: g_usar_escalar = !g_usar_escalar; aplicar_acoes(); break;
     case IDM_DANCAR: g_usar_dancar = !g_usar_dancar; aplicar_acoes(); break;
     case IDM_DORMIR_SOZINHO: g_dormir_sozinho = !g_dormir_sozinho; aplicar_acoes(); break;
+    case IDM_PONTE:
+        if (g_ponte.wnd) ponte_fechar();
+        else ponte_abrir();
+        break;
     case IDM_OLHAR_JANELA: casa_manual(); break;
     case IDM_JANELA:
         g_usar_janela = !g_usar_janela;

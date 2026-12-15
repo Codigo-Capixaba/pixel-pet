@@ -8,6 +8,7 @@
 #include <mmdeviceapi.h>
 #include <tlhelp32.h>
 #include <bcrypt.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -23,13 +24,14 @@ _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H &
 #include "atualizar.h"
 #include "camera.h"
 #include "camera_net.h"
+#include "ponte_net.h"
 
 #ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 #define DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ((DPI_AWARENESS_CONTEXT)-4)
 #endif
 
 /* ID_SENSORES: 1x por segundo, música e digitação (era o timer só do áudio) */
-enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7, ID_CASA = 8 };
+enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7, ID_CASA = 8, ID_PONTE = 9 };
 enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE, IDM_MUSICA, IDM_BOLA, IDM_PLAT, IDM_ANDAR, IDM_ESCALAR,
        IDM_DANCAR, IDM_DORMIR_SOZINHO, IDM_CRIAR_PLAT, IDM_JOGO, IDM_SOLO, IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_REDE_SAIR, IDM_ATUALIZAR, IDM_FECHAR,
        IDM_ARREMESSAR, IDM_LIGAR,
@@ -38,11 +40,14 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_MARTELO = 126, /* Cena do martelo: idem */
        IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA,
        IDM_CAM0 = 300, /* + índice em CAMERAS */
+       IDM_PONTE = 320,
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define WM_REDE         (WM_APP + 2)
 #define WM_CAMERA       (WM_APP + 3) /* wParam = ok, lParam = CamFoto * (quem recebe libera) */
+#define WM_PONTE_FOTO   (WM_APP + 4) /* wParam = índice | ok << 8, lParam = CamFoto * */
+#define WM_PONTE_ROTA   (WM_APP + 5) /* lParam = PonteRotas * */
 #define TICK_MS         100
 #define TICK_QUEDA_MS   33
 #define OCIOSO_MS       (5 * 60 * 1000)
@@ -1228,6 +1233,7 @@ static void tick_lento(void) {
 
 #include "camera_tela.c" /* widgets das câmeras */
 #include "casa_tela.c" /* janela de casa */
+#include "ponte_tela.c" /* widget da Terceira Ponte */
 
 #include "menu.c" /* bandeja e menu */
 
@@ -1245,6 +1251,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (w == ID_SOLO) solo_tick();
         else if (w == ID_CAMERA) tick_cameras();
         else if (w == ID_CASA) tick_casa();
+        else if (w == ID_PONTE) ponte_agendar();
         return 0;
     case WM_REDE: {
         RedeEvento ev;
@@ -1253,6 +1260,12 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     case WM_CAMERA:
         cam_chegou((int)w, (CamFoto *)l);
+        return 0;
+    case WM_PONTE_FOTO:
+        ponte_foto_chegou(w, (CamFoto *)l);
+        return 0;
+    case WM_PONTE_ROTA:
+        ponte_rotas_chegou((PonteRotas *)l);
         return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
@@ -1403,6 +1416,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             atualizar_telas();
             casa_fim(0);
             cam_telas_mudaram();
+            ponte_telas_mudaram();
             if (!g_ligado) return 0; /* o Ligar solta ele nas telas de então */
             pet_soltar(&g_pet, &g_telas, 0, 0);
             sincronizar_trovao(); /* a cena acabou com a queda: as janelas dela saem já, não no próximo tick */
@@ -1576,6 +1590,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     g_semente = GetTickCount() | 1;
     montar_caminhos();
     ler_config();
+    ponte_net_config(g_ini);
     atualizar_telas();
 
     WNDCLASSW wc = { 0 };
@@ -1606,6 +1621,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet-camera";
     wc.lpfnWndProc = cam_proc;
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"pixel-pet-ponte";
+    wc.lpfnWndProc = ponte_proc;
     RegisterClassW(&wc);
     wc.lpszClassName = L"pixel-pet";
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,

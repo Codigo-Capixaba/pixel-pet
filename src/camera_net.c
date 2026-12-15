@@ -67,6 +67,7 @@ int cam_http(const char *url8, const CamPedido *p, CamResposta *r) {
     HINTERNET q = c ? WinHttpOpenRequest(c, p->metodo ? p->metodo : L"GET", caminho, NULL, NULL, NULL, WINHTTP_FLAG_SECURE)
                     : NULL;
     DWORD sem_cookie = WINHTTP_DISABLE_COOKIES, ts = sizeof r->status;
+    if (p->cabecalhos) sem_cookie |= WINHTTP_DISABLE_REDIRECTS; /* token e chave não seguem pra outro servidor */
     if (q) WinHttpSetOption(q, WINHTTP_OPTION_DISABLE_FEATURE, &sem_cookie, sizeof sem_cookie);
     int ok = q &&
              WinHttpSendRequest(q, p->cabecalhos ? p->cabecalhos : L"Accept: */*\r\nAccept-Language: pt-BR,pt;q=0.9\r\n",

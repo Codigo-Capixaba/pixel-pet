@@ -224,6 +224,11 @@ esquerdo abre o mesmo menu):
   borda pra redimensionar e feche no ✕; posição e tamanho ficam salvos. Sem internet, fica a última
   foto com "sem conexão"; sem uso do PC por 5 min, não baixa nada. Só o pet principal tem esse menu, e
   **Desligar** fecha os cartões
+  - **Terceira Ponte:** um cartão com as 4 fotos das câmeras da Ceturb (a cada minuto) e o trânsito nos
+    dois sentidos. Um clique alterna entre o completo e o de bolso, com duas linhas. O trânsito vem da
+    Google Routes API e precisa de uma chave sua: ponha ela num arquivo de texto e o caminho dele em
+    `[ponte] chave_arquivo=` no `config.ini`. Sem chave, o trânsito fica "sem dados" e as fotos funcionam
+    igual. O pet para em 150 consultas por dia
   - **Olhar a janela:** aparece uma janela com cortinas no chão do pet, ele anda até ela e fica de costas
     olhando a foto de uma das câmeras por 20 s (ocupado ou no ar, ela espera até 20 s). Um clique ou
     arrastar o pet encerra. Precisa de espaço ao lado dele; sem foto ou sem espaço, nada aparece
@@ -340,7 +345,8 @@ Wakanda e da luta.
 | `src/cenas.c` | Lógica pura das cenas do Dr. Domm: luta com o Tór, raios do céu, Chegada em Wakanda, Cena do martelo e o Lutar agora (fases, caminhos da travessia e da investida, desenho dos raios e do feixe em grades de letras). `src/pet_interno.h` é o que ele divide com o `pet.c` |
 | `src/main.c` | Janela layered, render, timers, mouse, leitura do pico de áudio e da digitação, janelas da cesta e do raio, balões |
 | `src/cenas_tela.c` | Janelas das cenas do Dr. Domm (luta, raios do céu, feixe, atores da Wakanda e do martelo). É incluído pelo `main.c` (usa os `static` dele), não compila sozinho |
-| `src/claude_sinal.c`, `src/rede_tela.c`, `src/menu.c`, `src/camera_tela.c`, `src/casa_tela.c` | Pedaços do `main.c`, incluídos por ele do mesmo jeito: hook e sinal do Claude Code; pets em dupla, vizinhos e bombinha; bandeja e menu; widgets das câmeras |
+| `src/claude_sinal.c`, `src/rede_tela.c`, `src/menu.c`, `src/camera_tela.c`, `src/casa_tela.c`, `src/ponte_tela.c` | Pedaços do `main.c`, incluídos por ele do mesmo jeito: hook e sinal do Claude Code; pets em dupla, vizinhos e bombinha; bandeja e menu; widgets das câmeras |
+| `src/ponte.c`, `src/ponte_net.c` | Terceira Ponte: a lógica pura (resposta do Google, trechos, cota, agenda, geometria) e a rede numa thread; a chave é lida na hora e apagada da memória depois |
 | `src/camera.c`, `src/camera_net.c` | Câmeras: a lógica pura (URL da foto, validade, geometria do widget e da janela de casa, fases e sorteio dela) e o download numa thread (WinHTTP, JPEG pelo WIC) |
 | `src/sprites.h` | Quadros em texto (um caractere por pixel) e paleta |
 | `src/versao.c`, `src/atualizar.c` | Versão gravada no build e atualização automática (WinHTTP, SHA-256, troca do exe) |

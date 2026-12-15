@@ -132,6 +132,11 @@ int      sim_cameras_pedidos(void);
 int      sim_cameras_abertas(void);
 void     sim_camera_foto(int k, int ok, unsigned px);
 unsigned sim_camera_meio(int k);
+int  sim_id_ponte(void);
+int  sim_ponte(void);         /* 0 = fechada; 5 ou 3 = o modo */
+int  sim_ponte_pedidos(void); /* PONTE_J_* pedidos desde a última leitura */
+void sim_ponte_foto(int i, int ok);
+void sim_ponte_rotas(int ok);
 int  sim_id_olhar(void), sim_id_janela(void); /* itens da janela de casa */
 int  sim_casa(void);          /* 1 = a janela de casa está na tela */
 int  sim_casa_abertura(void); /* das cortinas, 0..1000 */

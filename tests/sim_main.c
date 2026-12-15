@@ -310,6 +310,9 @@ static HRESULT WINAPI f_CoCreateInstance(REFCLSID c, LPUNKNOWN o, DWORD x, REFII
 static int g_cam_pedidos;
 int f_cam_net_pedir(HWND h, UINT msg, int camera) { (void)h; (void)msg; (void)camera; g_cam_pedidos++; return 1; }
 #define cam_net_pedir f_cam_net_pedir
+static int g_ponte_pedidos;
+int f_ponte_net_pedir(HWND h, UINT a, UINT b, int t) { (void)h; (void)a; (void)b; g_ponte_pedidos |= t; return 1; }
+#define ponte_net_pedir f_ponte_net_pedir
 
 #define WinMain pixel_pet_WinMain_original
 #include "../src/main.c"
@@ -704,6 +707,9 @@ static void zerar(void) {
     g_cam_pedidos = 0;
     memset(g_fotos, 0, sizeof g_fotos);
     memset(&g_casa, 0, sizeof g_casa);
+    memset(&g_ponte, 0, sizeof g_ponte);
+    memset(&g_pd, 0, sizeof g_pd);
+    g_ponte_pedidos = 0;
     g_wtrovao = NULL; /* as janelas falsas já sumiram: só a DIB, o DC e as grades */
     soltar_trovao();
     g_trovao_falhou = 0;
@@ -1401,3 +1407,27 @@ int sim_casa(void) {
 int sim_casa_abertura(void) { return g_casa.ev.abertura; }
 int sim_casa_camera(void) { return g_casa.cam; }
 void sim_mexeu(void) { S.last_input = (DWORD)S.now; }
+
+int sim_id_ponte(void) { return IDM_PONTE; }
+int sim_ponte(void) { return g_ponte.wnd ? g_ponte.modo : 0; }
+int sim_ponte_pedidos(void) {
+    int p = g_ponte_pedidos;
+    g_ponte_pedidos = 0;
+    return p;
+}
+void sim_ponte_foto(int i, int ok) {
+    CamFoto *f = calloc(1, sizeof *f);
+    f->w = PONTE_FOTO_W;
+    f->h = PONTE_FOTO_H;
+    if (ok) f->px = calloc(PONTE_FOTO_W * PONTE_FOTO_H, 4);
+    wndproc(g_wnd, WM_PONTE_FOTO, (WPARAM)(i | ok << 8), (LPARAM)f);
+}
+void sim_ponte_rotas(int ok) {
+    PonteRotas *r = calloc(1, sizeof *r);
+    r->motivo = ok ? PONTE_R_OK : PONTE_R_FALHOU;
+    for (int s = 0; s < N_SENTIDOS; s++) {
+        r->res[s] = ok ? PONTE_P_OK : -1;
+        r->s[s] = (PonteSentido){ PONTE_LENTO, { PONTE_LIVRE, PONTE_LENTO, PONTE_LIVRE }, 240, 4100 };
+    }
+    wndproc(g_wnd, WM_PONTE_ROTA, 0, (LPARAM)r);
+}

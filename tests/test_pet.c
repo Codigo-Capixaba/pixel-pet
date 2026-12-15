@@ -11,6 +11,7 @@
 #include "../src/hd.h"
 #include "../src/versao.h"
 #include "../src/camera.h"
+#include "../src/ponte.h"
 #include "sim_main.h"
 
 static int falhas, total;
@@ -7241,6 +7242,371 @@ static void test_cam_widget(void) {
     CHECK(x == 1920 && y == -150);
 }
 
+/* ---------- Terceira Ponte ---------- */
+
+static void test_ponte_tabela(void) {
+    /* pelo texto gravado nas fotos: Subida_Vix é a KM 0 S e Subida_VilaVelha a KM 03 N */
+    CHECK(!strcmp(PONTE_CAMS[PONTE_KM0_N].api, "Descida_Vix") && !strcmp(PONTE_CAMS[PONTE_KM0_S].api, "Subida_Vix"));
+    CHECK(!strcmp(PONTE_CAMS[PONTE_KM3_N].api, "Subida_VilaVelha") && !strcmp(PONTE_CAMS[PONTE_KM3_S].api, "Descida_VilaVelha"));
+    /* a borda: KM 0 N = rumo Vitória no fim; KM 0 S = rumo V. Velha no início... */
+    CHECK(PONTE_CAMS[PONTE_KM0_N].sentido == PONTE_N && PONTE_CAMS[PONTE_KM0_N].trecho == 2);
+    CHECK(PONTE_CAMS[PONTE_KM0_S].sentido == PONTE_S && PONTE_CAMS[PONTE_KM0_S].trecho == 0);
+    CHECK(PONTE_CAMS[PONTE_KM3_N].sentido == PONTE_N && PONTE_CAMS[PONTE_KM3_N].trecho == 0);
+    CHECK(PONTE_CAMS[PONTE_KM3_S].sentido == PONTE_S && PONTE_CAMS[PONTE_KM3_S].trecho == 2);
+    CHECK(!strcmp(PONTE_CAMS[0].legenda, "\xe2\x86\x91 olha Vit\xc3\xb3ria"));
+    CHECK(PONTE_COR[PONTE_LIVRE] == 0x3FB950 && PONTE_COR[PONTE_LENTO] == 0xD29922 && PONTE_COR[PONTE_AGARRADO] == 0xF85149);
+    CHECK(PONTE_COR[PONTE_SEM] == 0x8B949E && !strcmp(ponte_nome_classe(PONTE_AGARRADO), "agarrado"));
+    CHECK(!strcmp(ponte_nome_classe(9), "sem dados"));
+    char c[600];
+    int n = ponte_corpo(PONTE_S, c, sizeof c);
+    /* com os acessos e sem heading */
+    CHECK(n == (int)strlen(c) && strstr(c, "{\"location\":{\"latLng\":{\"latitude\":-20.3104417,\"longitude\":-40.2949554}}}"));
+    CHECK(strstr(c, "\"destination\":{\"location\":{\"latLng\":{\"latitude\":-20.3404041,\"longitude\":-40.2886771}}}"));
+    CHECK(!strstr(c, "heading"));
+    CHECK(strstr(c, "\"travelMode\":\"DRIVE\"") && strstr(c, "\"routingPreference\":\"TRAFFIC_AWARE\""));
+    CHECK(strstr(c, "\"polylineQuality\":\"HIGH_QUALITY\"") && strstr(c, "\"extraComputations\":[\"TRAFFIC_ON_POLYLINE\"]"));
+    CHECK(ponte_corpo(PONTE_N, c, sizeof c) > 0 && strstr(c, "\"origin\":{\"location\":{\"latLng\":{\"latitude\":-20.3406166,\"longitude\":-40.2885835}}}"));
+    CHECK(strstr(c, "\"latitude\":-20.3104216,\"longitude\":-40.2948522}}}") && !strstr(c, "heading"));
+    PonteRota r; /* o corpo é JSON que o próprio scanner lê */
+    CHECK(ponte_parse(c, &r) == PONTE_P_SEM_ROTA);
+    CHECK(ponte_corpo(2, c, sizeof c) == 0 && ponte_corpo(PONTE_S, c, 50) == 0);
+}
+
+static void test_ponte_parse(void) {
+    PonteRota r;
+    char *s = ler_fixture("ponte-rotas-s.json"), *n = ler_fixture("ponte-rotas-n.json"), *e = ler_fixture("ponte-rotas-429.json");
+    /* respostas reais da Routes API (14/12/2026, sem a chave; com os acessos, S às 17h45) */
+    CHECK(s && ponte_parse(s, &r) == PONTE_P_OK);
+    CHECK(r.dist_m == 4133 && r.dur_s == 779 && r.static_s == 266 && r.niv == 9);
+    CHECK(r.iv[0].i0 == 0 && r.iv[0].i1 == 2 && r.iv[0].v == PONTE_V_NORMAL);
+    CHECK(r.iv[1].i0 == 2 && r.iv[1].i1 == 30 && r.iv[1].v == PONTE_V_JAM && r.iv[2].v == PONTE_V_SLOW);
+    CHECK(r.iv[8].i0 == 166 && r.iv[8].i1 == 168 && r.iv[8].v == PONTE_V_NORMAL);
+    CHECK(strlen(r.poly) == 460 && strstr(r.poly, "@Ru@L]\\eARi") && !strstr(r.poly, "\\\\")); /* \\ vira \ */
+    CHECK(n && ponte_parse(n, &r) == PONTE_P_OK && r.dist_m == 4139 && r.dur_s == 274 && r.static_s == 276);
+    CHECK(r.niv == 1 && r.iv[0].i0 == 0 && r.iv[0].i1 == 164 && r.iv[0].v == PONTE_V_NORMAL);
+    CHECK(e && ponte_parse(e, &r) == PONTE_P_ERRO && !strcmp(r.status, "RESOURCE_EXHAUSTED") && r.codigo == 429);
+    free(s); free(n); free(e);
+    /* proto3 omite os zeros: start ausente = 0, speed ausente = NORMAL; a segunda rota é ignorada */
+    CHECK(ponte_parse("{\"routes\":[{\"distanceMeters\":3000,\"duration\":\"200.5s\",\"staticDuration\":\"180s\","
+                      "\"polyline\":{\"encodedPolyline\":\"_p~iF~ps|U_ulLnnqC\"},\"travelAdvisory\":{\"speedReadingIntervals\":"
+                      "[{\"endPolylinePointIndex\":1,\"speed\":\"SLOW\"},{\"startPolylinePointIndex\":1,\"endPolylinePointIndex\":2}]}},"
+                      "{\"distanceMeters\":1}]}", &r) == PONTE_P_OK);
+    CHECK(r.dist_m == 3000 && r.dur_s == 200 && r.static_s == 180 && r.niv == 2);
+    CHECK(r.iv[0].i0 == 0 && r.iv[0].i1 == 1 && r.iv[0].v == PONTE_V_SLOW && r.iv[1].i0 == 1 && r.iv[1].v == PONTE_V_NORMAL);
+    /* chaves que não importam (com arrays, null, true, números com expoente) são puladas */
+    CHECK(ponte_parse("{ \"x\" : [1, {\"y\":null}, true, false, -1.5e3, \"a\\\"b\"], \"routes\" : [ { \"polyline\" : "
+                      "{ \"encodedPolyline\" : \"??\" } } ] }", &r) == PONTE_P_OK && !strcmp(r.poly, "??"));
+    CHECK(ponte_parse("{}", &r) == PONTE_P_SEM_ROTA && ponte_parse("{\"routes\":[]}", &r) == PONTE_P_SEM_ROTA);
+    CHECK(ponte_parse("{\"routes\":[{\"distanceMeters\":10}]}", &r) == PONTE_P_SEM_ROTA); /* sem polyline */
+    CHECK(ponte_parse("nada", &r) == PONTE_P_INVALIDO && ponte_parse(NULL, &r) == PONTE_P_INVALIDO);
+    CHECK(ponte_parse("{\"routes\":[{\"distanceMeters\":2949", &r) == PONTE_P_INVALIDO); /* cortada */
+    CHECK(ponte_parse("{\"routes\":[{\"duration\":\"abc\"}]}", &r) == PONTE_P_INVALIDO);
+    CHECK(ponte_parse("{\"routes\":[{\"distanceMeters\":\"1\"}]}", &r) == PONTE_P_INVALIDO);
+    CHECK(ponte_parse("{\"a\":\"\x01\"}", &r) == PONTE_P_INVALIDO); /* controle cru na string */
+    /* desescapa \/ \\ \" e \uXXXX (com par substituto) */
+    CHECK(ponte_parse("{\"error\":{\"status\":\"A\\/B\\u00e7\\\\\\\"\\ud83d\\ude00\"}}", &r) == PONTE_P_ERRO);
+    CHECK(!strcmp(r.status, "A/B\xc3\xa7\\\"\xf0\x9f\x98\x80"));
+    CHECK(ponte_parse("{\"error\":{\"status\":\"\\u00zz\"}}", &r) == PONTE_P_INVALIDO);
+    CHECK(ponte_parse("{\"error\":{\"status\":\"\\u0000\"}}", &r) == PONTE_P_INVALIDO);
+    CHECK(ponte_parse("{\"error\":{\"status\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}", &r) == PONTE_P_ERRO &&
+          r.status[0] == 0); /* não coube: vazio, sem cortar */
+    char fundo[200]; /* aninhado demais: recusa em vez de estourar a pilha */
+    int k = 0;
+    fundo[k++] = '{'; memcpy(fundo + k, "\"x\":", 4); k += 4;
+    for (int i = 0; i < 40; i++) fundo[k++] = '[';
+    for (int i = 0; i < 40; i++) fundo[k++] = ']';
+    fundo[k++] = '}'; fundo[k] = 0;
+    CHECK(ponte_parse(fundo, &r) == PONTE_P_INVALIDO);
+    /* mais de PONTE_IV_MAX intervalos: inválido (não colore pela metade) */
+    char *g = malloc(8000);
+    k = sprintf(g, "{\"routes\":[{\"polyline\":{\"encodedPolyline\":\"??\"},\"travelAdvisory\":{\"speedReadingIntervals\":[");
+    for (int i = 0; i <= PONTE_IV_MAX; i++) k += sprintf(g + k, "%s{\"endPolylinePointIndex\":1}", i ? "," : "");
+    sprintf(g + k, "]}}]}");
+    CHECK(ponte_parse(g, &r) == PONTE_P_INVALIDO);
+    free(g);
+
+    char t[64];
+    CHECK(ponte_json_texto("{\"token\":\"abc.def\"}", "token", t, sizeof t) == 7 && !strcmp(t, "abc.def"));
+    CHECK(ponte_json_texto("{\"a\":{\"token\":\"x\"},\"token\":\"y\\/z\"}", "token", t, sizeof t) == 3 && !strcmp(t, "y/z"));
+    CHECK(ponte_json_texto("{\"tok\":\"x\"}", "token", t, sizeof t) == 0 && t[0] == 0);
+    CHECK(ponte_json_texto("{\"token\":\"abcdef\"}", "token", t, 4) == 0 && t[0] == 0); /* não cabe */
+    CHECK(ponte_json_texto("{\"token\":12}", "token", t, sizeof t) == 0 && ponte_json_texto("[1]", "token", t, sizeof t) == 0);
+    CHECK(ponte_token_ok("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.ab-_cd"));
+    CHECK(!ponte_token_ok("eyJhbGciOiJIUzI1NiJ9.eyJzdWIi\r\nX: 1") && !ponte_token_ok("curto.demais"));
+    CHECK(!ponte_token_ok("eyJhbGciOiJIUzI1NiJ9 eyJzdWIiOiIxIn0") && !ponte_token_ok(""));
+}
+
+/* uma reta de n pontos igualmente espaçados (no meridiano: cada passo tem o mesmo comprimento) */
+static void reta(double *lat, double *lng, int n) {
+    for (int i = 0; i < n; i++) { lat[i] = -20.0 - i * 0.001; lng[i] = -40.3; }
+}
+
+static void test_ponte_trechos(void) {
+    double lat[64], lng[64];
+    /* o exemplo da documentação do Google */
+    CHECK(ponte_polyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@", lat, lng, 64) == 3);
+    CHECK(fabs(lat[0] - 38.5) < 1e-9 && fabs(lng[0] + 120.2) < 1e-9 && fabs(lat[1] - 40.7) < 1e-9);
+    CHECK(fabs(lng[1] + 120.95) < 1e-9 && fabs(lat[2] - 43.252) < 1e-9 && fabs(lng[2] + 126.453) < 1e-9);
+    CHECK(ponte_polyline("", lat, lng, 64) == 0);
+    CHECK(ponte_polyline("_p~iF", lat, lng, 64) == -1);              /* só a latitude */
+    CHECK(ponte_polyline("_p~iF~ps|U ulLnnqC", lat, lng, 64) == -1); /* caractere fora */
+    CHECK(ponte_polyline("_p~iF~ps|U_ulLnnqC", lat, lng, 1) == -1);  /* não cabe */
+    CHECK(ponte_polyline("_p~i", lat, lng, 64) == -1);               /* cortada no meio do número */
+
+    /* 36 passos: 12 por terço; 25% = 3 passos */
+    int t[3];
+    reta(lat, lng, 37);
+    PonteIntervalo a[] = { { 0, 4, PONTE_V_JAM }, { 12, 14, PONTE_V_SLOW }, { 14, 16, PONTE_V_JAM } };
+    CHECK(ponte_trechos(lat, lng, 37, a, 3, t) && t[0] == PONTE_AGARRADO && t[1] == PONTE_LENTO && t[2] == PONTE_LIVRE);
+    PonteIntervalo b[] = { { 10, 14, PONTE_V_JAM } }; /* dividido: 2 passos em cada terço (17%) */
+    CHECK(ponte_trechos(lat, lng, 37, b, 1, t) && t[0] == PONTE_LIVRE && t[1] == PONTE_LIVRE);
+    PonteIntervalo c[] = { { 10, 16, PONTE_V_JAM } }; /* 2 no primeiro, 4 no segundo */
+    CHECK(ponte_trechos(lat, lng, 37, c, 1, t) && t[0] == PONTE_LIVRE && t[1] == PONTE_AGARRADO);
+    PonteIntervalo d[] = { { 30, 999, PONTE_V_SLOW }, { 5, 5, PONTE_V_JAM }, { 9, 2, PONTE_V_JAM } }; /* passa do fim: até o último */
+    CHECK(ponte_trechos(lat, lng, 37, d, 3, t) && t[0] == PONTE_LIVRE && t[2] == PONTE_LENTO);
+    PonteIntervalo e2[] = { { 0, 2, PONTE_V_JAM }, { 2, 4, PONTE_V_SLOW } }; /* JAM 17% + SLOW 17%: lento */
+    CHECK(ponte_trechos(lat, lng, 37, e2, 2, t) && t[0] == PONTE_LENTO);
+    CHECK(ponte_trechos(lat, lng, 37, NULL, 0, t) && t[0] == PONTE_LIVRE && t[1] == PONTE_LIVRE && t[2] == PONTE_LIVRE);
+    CHECK(!ponte_trechos(lat, lng, 1, a, 3, t) && t[0] == PONTE_SEM);
+    double fl[2] = { -20, -20 }, fg[2] = { -40, -40 }; /* comprimento zero */
+    CHECK(!ponte_trechos(fl, fg, 2, a, 1, t));
+
+    int liv[3] = { PONTE_LIVRE, PONTE_LIVRE, PONTE_LIVRE }, ag[3] = { PONTE_LIVRE, PONTE_AGARRADO, PONTE_LIVRE };
+    int sem[3] = { PONTE_SEM, PONTE_SEM, PONTE_SEM };
+    CHECK(ponte_classe_sentido(liv, 139, 100) == PONTE_LIVRE && ponte_classe_sentido(liv, 140, 100) == PONTE_LENTO);
+    CHECK(ponte_classe_sentido(liv, 199, 100) == PONTE_LENTO && ponte_classe_sentido(liv, 200, 100) == PONTE_AGARRADO);
+    CHECK(ponte_classe_sentido(liv, 500, 0) == PONTE_LIVRE && ponte_classe_sentido(ag, 100, 100) == PONTE_AGARRADO);
+    CHECK(ponte_classe_sentido(sem, 0, 0) == PONTE_SEM);
+
+    /* as respostas reais: rumo V. Velha agarrado nos três terços; rumo Vitória livre */
+    PonteSentido s;
+    char st[40];
+    char *fs = ler_fixture("ponte-rotas-s.json"), *fn = ler_fixture("ponte-rotas-n.json"), *fe = ler_fixture("ponte-rotas-429.json");
+    CHECK(fs && ponte_resolver(fs, &s, st, sizeof st) == PONTE_P_OK && s.classe == PONTE_AGARRADO && st[0] == 0);
+    CHECK(s.trecho[0] == PONTE_AGARRADO && s.trecho[1] == PONTE_AGARRADO && s.trecho[2] == PONTE_AGARRADO);
+    CHECK(s.dur_s == 779 && s.dist_m == 4133);
+    CHECK(fn && ponte_resolver(fn, &s, st, sizeof st) == PONTE_P_OK && s.classe == PONTE_LIVRE && s.dur_s == 274);
+    CHECK(s.trecho[0] == PONTE_LIVRE && s.trecho[1] == PONTE_LIVRE && s.trecho[2] == PONTE_LIVRE);
+    CHECK(fe && ponte_resolver(fe, &s, st, sizeof st) == PONTE_P_ERRO && !strcmp(st, "RESOURCE_EXHAUSTED"));
+    CHECK(s.classe == PONTE_SEM && s.trecho[1] == PONTE_SEM);
+    free(fs); free(fn); free(fe);
+    /* outro caminho (fora de 3.500 a 5.000 m; 2.949 era o trajeto antigo, só a ponte): descarta */
+    CHECK(ponte_resolver("{\"routes\":[{\"distanceMeters\":2949,\"duration\":\"100s\",\"staticDuration\":\"100s\","
+                         "\"polyline\":{\"encodedPolyline\":\"_p~iF~ps|U_ulLnnqC\"}}]}", &s, st, sizeof st) == PONTE_P_SEM_ROTA);
+    CHECK(s.classe == PONTE_SEM && !strcmp(st, "distancia 2949"));
+    CHECK(ponte_resolver("{\"routes\":[{\"distanceMeters\":5001,\"duration\":\"100s\",\"staticDuration\":\"100s\","
+                         "\"polyline\":{\"encodedPolyline\":\"_p~iF~ps|U_ulLnnqC\"}}]}", &s, st, sizeof st) == PONTE_P_SEM_ROTA);
+    CHECK(ponte_resolver("{\"routes\":[{\"distanceMeters\":4000,\"polyline\":{\"encodedPolyline\":\"_p~iF\"}}]}", &s, st,
+                         sizeof st) == PONTE_P_INVALIDO && s.classe == PONTE_SEM);
+    CHECK(ponte_resolver("{\"routes\":[{\"distanceMeters\":4000,\"duration\":\"400s\",\"staticDuration\":\"190s\","
+                         "\"polyline\":{\"encodedPolyline\":\"_p~iF~ps|U_ulLnnqC\"}}]}", &s, NULL, 0) == PONTE_P_OK);
+    CHECK(s.classe == PONTE_AGARRADO && s.trecho[0] == PONTE_LIVRE); /* sem intervalos: só a razão */
+}
+
+static void test_ponte_textos(void) {
+    char t[96];
+    CHECK(ponte_cabecalho(PONTE_LIVRE, PONTE_LIVRE, t, sizeof t) == PONTE_LIVRE && !strcmp(t, "Livre nos dois sentidos"));
+    CHECK(ponte_cabecalho(PONTE_LIVRE, PONTE_LENTO, t, sizeof t) == PONTE_LENTO && !strcmp(t, "Lento sentido Vit\xc3\xb3ria"));
+    CHECK(ponte_cabecalho(PONTE_AGARRADO, PONTE_LENTO, t, sizeof t) == PONTE_AGARRADO && !strcmp(t, "Agarrado sentido V. Velha"));
+    CHECK(ponte_cabecalho(PONTE_LENTO, PONTE_LENTO, t, sizeof t) == PONTE_LENTO && !strcmp(t, "Lento nos dois sentidos"));
+    CHECK(ponte_cabecalho(PONTE_AGARRADO, PONTE_AGARRADO, t, sizeof t) == PONTE_AGARRADO &&
+          !strcmp(t, "Agarrado nos dois sentidos"));
+    CHECK(ponte_cabecalho(PONTE_SEM, PONTE_SEM, t, sizeof t) == PONTE_SEM && !strcmp(t, "sem dados"));
+    CHECK(ponte_cabecalho(PONTE_SEM, PONTE_LIVRE, t, sizeof t) == PONTE_LIVRE && !strcmp(t, "Livre sentido Vit\xc3\xb3ria"));
+    CHECK(ponte_cabecalho(7, -1, t, sizeof t) == PONTE_SEM);
+    ponte_tempo(284, t, sizeof t); CHECK(!strcmp(t, "5 min"));
+    ponte_tempo(168, t, sizeof t); CHECK(!strcmp(t, "3 min"));
+    ponte_tempo(89, t, sizeof t); CHECK(!strcmp(t, "1 min"));
+    ponte_tempo(90, t, sizeof t); CHECK(!strcmp(t, "2 min"));
+    ponte_tempo(10, t, sizeof t); CHECK(!strcmp(t, "1 min")); /* nunca 0 */
+    ponte_tempo(0, t, sizeof t); CHECK(!strcmp(t, "--"));
+    /* só o nome, sem livre/agarrado: a foto pega as duas mãos */
+    int k = ponte_legenda(PONTE_KM0_S, 0, t, sizeof t);
+    CHECK(!strcmp(t, "\xe2\x86\x93 rumo V. Velha") && k == (int)strlen("\xe2\x86\x93 rumo V. Velha"));
+    ponte_legenda(PONTE_KM0_N, 1, t, sizeof t);
+    CHECK(!strcmp(t, "\xe2\x86\x91 olha Vit\xc3\xb3ria \xc2\xb7 c\xc3\xa2mera parada"));
+    ponte_legenda(PONTE_KM3_S, 0, t, sizeof t);
+    CHECK(!strcmp(t, "\xe2\x86\x93 olha V. Velha"));
+    CHECK(ponte_legenda(9, 0, t, sizeof t) == 0 && t[0] == 0);
+    /* as que olham pra V. Velha saem espelhadas: esquerda = rumo V. Velha, como no desenho */
+    CHECK(!PONTE_CAMS[0].espelhar && PONTE_CAMS[1].espelhar && !PONTE_CAMS[2].espelhar && PONTE_CAMS[3].espelhar);
+    unsigned e[6] = { 1, 2, 3, 4, 5, 6 };
+    ponte_espelhar(e, 3, 2);
+    CHECK(e[0] == 3 && e[1] == 2 && e[2] == 1 && e[3] == 6 && e[4] == 5 && e[5] == 4);
+    unsigned e2[4] = { 1, 2, 3, 4 };
+    ponte_espelhar(e2, 4, 1);
+    CHECK(e2[0] == 4 && e2[1] == 3 && e2[2] == 2 && e2[3] == 1);
+}
+
+static void test_ponte_cota(void) {
+    PonteCota c = { 0, 0 };
+    CHECK(ponte_cota_pode(&c, 20261214, 2) && !ponte_cota_pode(&c, 20261214, 0));
+    ponte_cota_usar(&c, 20261214, 2);
+    CHECK(c.dia == 20261214 && c.n == 2);
+    for (int i = 0; i < 74; i++) ponte_cota_usar(&c, 20261214, 2);
+    CHECK(c.n == 150 && !ponte_cota_pode(&c, 20261214, 2) && !ponte_cota_pode(&c, 20261214, 1));
+    CHECK(ponte_cota_pode(&c, 20261215, 2)); /* dia novo */
+    ponte_cota_usar(&c, 20261215, 2);
+    CHECK(c.dia == 20261215 && c.n == 2);
+    c = (PonteCota){ 20261215, 149 };
+    CHECK(!ponte_cota_pode(&c, 20261215, 2) && ponte_cota_pode(&c, 20261215, 1));
+    c = (PonteCota){ 20261215, 150 }; /* o relógio voltou um dia: não zera */
+    CHECK(!ponte_cota_pode(&c, 20261214, 2));
+    c = (PonteCota){ 20261215, 10 };
+    ponte_cota_usar(&c, 20261214, 2);
+    CHECK(c.dia == 20261215 && c.n == 12);
+    ponte_cota_esgotar(&c, 20261215); /* 429: até o dia seguinte */
+    CHECK(c.n == PONTE_COTA_MAX && !ponte_cota_pode(&c, 20261215, 2) && ponte_cota_pode(&c, 20261216, 2));
+    c = (PonteCota){ 20261214, 4 };
+    ponte_cota_esgotar(&c, 20261215);
+    CHECK(c.dia == 20261215 && !ponte_cota_pode(&c, 20261215, 2));
+}
+
+static void test_ponte_agenda(void) {
+    CHECK(ponte_espera_ms(60, 0) == 60000 && ponte_espera_ms(60, 1) == 60000 && ponte_espera_ms(60, 2) == 120000);
+    CHECK(ponte_espera_ms(60, 3) == 240000 && ponte_espera_ms(60, 6) == 1920000 && ponte_espera_ms(60, 7) == 3600000);
+    CHECK(ponte_espera_ms(60, 50) == 3600000 && ponte_espera_ms(600, 1) == 600000 && ponte_espera_ms(600, 5) == 960000);
+    unsigned long long T = 10000000;
+    PonteAgenda a = { .modo = 5, .agora = T, .fotos_s = 60, .google_min = 10 };
+    CHECK(ponte_agenda(&a) == (PONTE_J_FOTOS | PONTE_J_ROTAS)); /* nunca pediu: já */
+    a.modo = 3;
+    CHECK(ponte_agenda(&a) == PONTE_J_ROTAS); /* bolso: sem fotos */
+    a.modo = 0;
+    CHECK(ponte_agenda(&a) == 0);
+    a.modo = 5; a.pausa = 1;
+    CHECK(ponte_agenda(&a) == 0);
+    a.pausa = 0; a.fotos_pedindo = 1; a.rotas_pedindo = 1;
+    CHECK(ponte_agenda(&a) == 0);
+    a.fotos_pedindo = a.rotas_pedindo = 0;
+    a.fotos_t = T - 59999; a.rotas_t = T - 599999;
+    CHECK(ponte_agenda(&a) == 0);
+    a.fotos_t = T - 60000;
+    CHECK(ponte_agenda(&a) == PONTE_J_FOTOS);
+    a.rotas_t = T - 600000;
+    CHECK(ponte_agenda(&a) == (PONTE_J_FOTOS | PONTE_J_ROTAS));
+    a.fotos_s = 10; a.fotos_t = T - 29999; a.rotas_t = T - 1000; /* mínimo de 30 s */
+    CHECK(ponte_agenda(&a) == 0);
+    a.fotos_t = T - 30000;
+    CHECK(ponte_agenda(&a) == PONTE_J_FOTOS);
+    a.google_min = 1; a.rotas_t = T - 599999; a.fotos_t = T; /* mínimo de 10 min */
+    CHECK(ponte_agenda(&a) == 0);
+    a.google_min = 15; a.rotas_t = T - 600000;
+    CHECK(ponte_agenda(&a) == 0);
+    a.rotas_t = T - 900000;
+    CHECK(ponte_agenda(&a) == PONTE_J_ROTAS);
+    a.google_min = 10; a.fotos_s = 60; a.fotos_falhas = 3; a.fotos_t = T - 200000; a.rotas_t = T; /* recuo de 4 min */
+    CHECK(ponte_agenda(&a) == 0);
+    a.fotos_t = T - 240000;
+    CHECK(ponte_agenda(&a) == PONTE_J_FOTOS);
+    a.fotos_t = T + 5000; /* relógio no futuro: espera */
+    CHECK(ponte_agenda(&a) == 0);
+}
+
+static void test_ponte_widget(void) {
+    PonteGeo g = ponte_geo(96, 5, PONTE_LARG5, 0);
+    CHECK(g.modo == 5 && g.larg == 430 && g.w == 430 && g.h == 783 && g.borda == 6 && g.raio == 4);
+    CHECK(g.foto[0].r - g.foto[0].l == 294 && g.foto[0].b - g.foto[0].t == 150);
+    CHECK(g.moldura[0].r - g.moldura[0].l == 300 && g.moldura[0].b - g.moldura[0].t == 156);
+    CHECK(g.fonte == 13 && g.fonte_peq == 11 && g.sep_h == 1);
+    for (int i = 0; i < N_PONTE_CAMS; i++) {
+        CHECK(g.legenda[i].t >= g.moldura[i].b && g.legenda[i].b <= g.h);
+        if (i) CHECK(g.moldura[i].t > g.legenda[i - 1].b);
+    }
+    CHECK(g.cab[0].b == g.cab[1].t && g.cab[1].b < g.sep_y && g.sep_y < g.moldura[0].t);
+    CHECK(g.nome_cima.l > g.moldura[0].r && g.nome_cima.r < g.w && g.nome_baixo.b <= g.h - 6);
+    CHECK(g.lado[0].r <= g.mao[PONTE_S].l && g.mao[PONTE_S].r <= g.meio.l && g.meio.r <= g.mao[PONTE_N].l);
+    CHECK(g.mao[PONTE_N].r <= g.lado[1].l && g.mao[PONTE_S].r - g.mao[PONTE_S].l == g.mao[PONTE_N].r - g.mao[PONTE_N].l);
+    CHECK(g.ponto_x >= g.meio.l && g.ponto_x <= g.meio.r && g.ponto_y[0] < g.ponto_y[1]);
+    CHECK(g.ponto_y[0] > g.mao[0].t && g.ponto_y[1] < g.mao[0].b && g.ponto_r == 6);
+    CHECK(g.xis.r == g.w - 4 && g.xis.t == 4 && g.xis.r - g.xis.l == 16);
+    /* rumo V. Velha começa em cima; rumo Vitória começa embaixo; os terços encostam */
+    Ret s0 = ponte_trecho_ret(&g, PONTE_S, 0), s2 = ponte_trecho_ret(&g, PONTE_S, 2), n0 = ponte_trecho_ret(&g, PONTE_N, 0);
+    Ret n2 = ponte_trecho_ret(&g, PONTE_N, 2), s1 = ponte_trecho_ret(&g, PONTE_S, 1);
+    CHECK(s0.t == g.mao[PONTE_S].t && s2.b == g.mao[PONTE_S].b && s0.b == s1.t && s1.b == s2.t);
+    CHECK(n0.b == g.mao[PONTE_N].b && n2.t == g.mao[PONTE_N].t && n0.l == g.mao[PONTE_N].l);
+    /* o layout inteiro escala com a largura e a dpi */
+    PonteGeo d = ponte_geo(144, 5, PONTE_LARG5, 0);
+    CHECK(d.w == 645 && d.h == 1175 && d.fonte == 20 && d.borda == 9);
+    PonteGeo m = ponte_geo(96, 5, 860, 0);
+    CHECK(m.w == 860 && m.h == 1566 && m.foto[0].r - m.foto[0].l == 588 && m.fonte == 26);
+    CHECK(ponte_geo(96, 5, 100, 0).larg == PONTE_LARG5_MIN && ponte_geo(96, 5, 5000, 0).larg == PONTE_LARG5_MAX);
+    CHECK(ponte_geo(0, 5, 430, 0).w == 430 && ponte_geo(96, 7, 430, 0).modo == 5);
+    PonteGeo b = ponte_geo(96, 5, 430, 700); /* não cabe em 700: mais estreito */
+    CHECK(b.h <= 700 && ponte_geo(96, 5, b.larg + 1, 0).h > 700 && b.larg < 430);
+    CHECK(ponte_geo(96, 5, 430, 100).larg == PONTE_LARG5_MIN); /* no mínimo, mesmo sem caber */
+    PonteGeo p = ponte_geo(96, 3, PONTE_LARG3, 0);
+    CHECK(p.modo == 3 && p.w == 330 && p.h == 82 && p.fonte == 12 && p.barra_w == 26 && p.barra_h == 8 && p.barra_gap == 4);
+    CHECK(p.titulo.b <= p.linha[PONTE_S].t && p.linha[PONTE_S].b == p.linha[PONTE_N].t && p.linha[PONTE_N].b < p.h);
+    CHECK(ponte_geo(96, 3, 100, 0).larg == PONTE_LARG3_MIN && ponte_geo(96, 3, 5000, 0).larg == PONTE_LARG3_MAX);
+    CHECK(ponte_geo(96, 3, 330, 50).h == 82); /* o bolso não encolhe pela altura */
+
+    /* o que está no ponto (a mesma regra do widget da câmera) */
+    int cx = (g.xis.l + g.xis.r) / 2, cy = (g.xis.t + g.xis.b) / 2;
+    CHECK(ponte_em(&g, cx, cy, 1) == CAM_W_FECHAR && ponte_em(&g, cx, cy, 0) == CAM_W_CORPO);
+    CHECK(ponte_em(&g, 200, 300, 1) == CAM_W_CORPO && ponte_em(&g, -1, 5, 1) == CAM_W_FORA);
+    CHECK(ponte_em(&g, 0, 300, 0) == (CAM_W_BORDA | CAM_LADO_ESQ));
+    CHECK(ponte_em(&g, g.w - 1, g.h - 1, 0) == (CAM_W_BORDA | CAM_LADO_DIR | CAM_LADO_BAIXO));
+    /* clique x arrasto x borda */
+    CHECK(ponte_soltou(CAM_W_CORPO, 0, 0) && ponte_soltou(CAM_W_CORPO, 4, -4));
+    CHECK(!ponte_soltou(CAM_W_CORPO, 5, 0) && !ponte_soltou(CAM_W_CORPO, 0, -5));
+    CHECK(!ponte_soltou(CAM_W_BORDA | CAM_LADO_ESQ, 0, 0) && !ponte_soltou(CAM_W_FECHAR, 0, 0) && !ponte_soltou(CAM_W_FORA, 0, 0));
+
+    /* redimensionar mantendo a proporção */
+    Ret area = { 0, 0, 1920, 1040 };
+    int nx, ny;
+    CHECK(ponte_redim(96, 5, 430, 100, 50, CAM_LADO_DIR, 86, 999, area, &nx, &ny) == 516 && nx == 100 && ny == 50);
+    CHECK(ponte_redim(96, 5, 430, 100, 50, CAM_LADO_ESQ, -86, 0, area, &nx, &ny) == 516 && nx == 100 - 86 && ny == 50);
+    CHECK(ponte_redim(96, 5, 430, 100, 50, CAM_LADO_BAIXO, 0, 78, area, &nx, &ny) == 473 && nx == 100 && ny == 50);
+    int l = ponte_redim(96, 5, 430, 100, 200, CAM_LADO_CIMA, 0, -78, area, &nx, &ny);
+    CHECK(l == 473 && ny == 200 - (ponte_geo(96, 5, 473, 0).h - 783) && nx == 100);
+    CHECK(ponte_redim(96, 5, 430, 0, 0, CAM_LADO_DIR | CAM_LADO_BAIXO, 10, 200, area, &nx, &ny) > 500); /* canto: a maior */
+    CHECK(ponte_redim(96, 5, 430, 0, 0, CAM_LADO_DIR | CAM_LADO_BAIXO, 100, 10, area, &nx, &ny) == 530);
+    CHECK(ponte_redim(96, 5, 430, 0, 0, CAM_LADO_DIR, -1000, 0, area, &nx, &ny) == PONTE_LARG5_MIN);
+    int la = ponte_redim(96, 5, 430, 0, 0, CAM_LADO_DIR, 5000, 0, area, &nx, &ny); /* a altura da tela limita */
+    CHECK(ponte_geo(96, 5, la, 0).h <= 1040 && ponte_geo(96, 5, la + 1, 0).h > 1040);
+    CHECK(ponte_redim(96, 5, 430, 7, 9, 0, 0, 0, area, &nx, &ny) == 430 && nx == 7 && ny == 9);
+    Ret vazia = { 0, 0, 0, 0 };
+    CHECK(ponte_redim(96, 5, 430, 0, 0, CAM_LADO_DIR, 5000, 0, vazia, &nx, &ny) == PONTE_LARG5_MAX);
+    CHECK(ponte_redim(96, 3, 330, 0, 0, CAM_LADO_DIR, 165, 0, area, &nx, &ny) == 495);
+    CHECK(ponte_redim(144, 3, 330, 0, 0, CAM_LADO_DIR, 165, 0, area, &nx, &ny) == 440); /* 495 px a 144 dpi */
+
+    /* recorte cover: 640x360 em 294x150 corta em cima e embaixo; num quadrado, os lados */
+    Ret r = ponte_recorte(640, 360, 294, 150);
+    CHECK(r.l == 0 && r.r == 640 && r.t == 17 && r.b == 17 + 326);
+    r = ponte_recorte(640, 360, 100, 100);
+    CHECK(r.l == 140 && r.r == 500 && r.t == 0 && r.b == 360);
+    r = ponte_recorte(640, 360, 320, 180);
+    CHECK(r.l == 0 && r.t == 0 && r.r == 640 && r.b == 360);
+    r = ponte_recorte(640, 360, 0, 150);
+    CHECK(r.r == 640 && r.b == 360);
+}
+
+/* no main.c de verdade: abre, pede, recebe, alterna e fecha */
+static void test_ponte_sim(void) {
+    sim_montar(4242, 900, 0, 0);
+    sim_rodar(500);
+    sim_menu(sim_id_ponte());
+    CHECK(sim_ponte() == 5 && sim_ponte_pedidos() == (PONTE_J_FOTOS | PONTE_J_ROTAS));
+    sim_ponte_foto(0, 1);
+    for (int i = 1; i < N_PONTE_CAMS; i++) sim_ponte_foto(i, 0);
+    sim_ponte_rotas(1);
+    sim_rodar(50000);
+    CHECK(sim_ponte_pedidos() == 0); /* ainda não é hora */
+    sim_mexeu();
+    sim_rodar(15000);
+    CHECK(sim_ponte_pedidos() == PONTE_J_FOTOS);
+    sim_menu(sim_id_ponte());
+    CHECK(sim_ponte() == 0);
+    sim_ponte_foto(3, 1); /* chegaram depois de fechar */
+    sim_ponte_rotas(0);
+    sim_menu(sim_id_ponte());
+    CHECK(sim_ponte() == 5);
+    sim_menu(sim_id_ligar());
+    CHECK(sim_ponte() == 0);
+    sim_menu(sim_id_ligar());
+    CHECK(sim_violacoes() == 0);
+}
+
 static void test_pet_janela(void) {
     /* o sorteio dela não gasta rnd: vira pedido e nada mais */
     Pet p = novo(500, 976);
@@ -7749,6 +8115,14 @@ int main(void) {
     test_cam_widget();
     test_cam_manual();
     test_cam_sim();
+    test_ponte_tabela();
+    test_ponte_parse();
+    test_ponte_trechos();
+    test_ponte_textos();
+    test_ponte_cota();
+    test_ponte_agenda();
+    test_ponte_widget();
+    test_ponte_sim();
     test_pet_janela();
     test_pet_janela_trabalhando();
     test_casa_sim();

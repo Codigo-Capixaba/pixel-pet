@@ -34,7 +34,7 @@ typedef struct {
 } CamResposta;
 typedef struct {
     const WCHAR *metodo;     /* NULL = GET */
-    const WCHAR *cabecalhos; /* NULL = Accept e Accept-Language */
+    const WCHAR *cabecalhos; /* NULL = Accept e Accept-Language; com eles, não segue redirecionamento */
     const char *corpo;       /* NULL = sem */
     DWORD ncorpo;
     DWORD max;               /* teto do corpo da resposta (passou = falha) */
