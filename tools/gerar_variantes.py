@@ -161,16 +161,39 @@ def folha_hd(titulo, dir_hd, paleta, estrela, borda):
     """Folha de variantes para bicho com sprites HD (lê tools/hd/<slug>/manifest.json)."""
     man = json.loads((dir_hd / 'manifest.json').read_text(encoding='utf-8'))
     q_by_id = {q['id']: q for q in man['quadros']}
-    imgs_q = {q['id']: Image.open(dir_hd / q['arquivo']).convert('RGBA') for q in man['quadros']}
-    imgs_f = [Image.open(dir_hd / f['arquivo']).convert('RGBA') for f in man['fones']]
+    imgs_q = {}
+    for q in man['quadros']:
+        arq = q['arquivo']
+        if arq not in imgs_q:
+            imgs_q[arq] = Image.open(dir_hd / arq).convert('RGBA')
+    fones_loc = man.get('fones', [])
+    if fones_loc:
+        imgs_f = [Image.open(dir_hd / f['arquivo']).convert('RGBA') for f in fones_loc]
+    elif 'fones' in man:
+        imgs_f = []
+    else:
+        dir_f = dir_hd.parent / '_fones'
+        imgs_f = [Image.open(dir_f / f'fone_{fid}.png').convert('RGBA') for fid in ('frente', 'lado', 'costas')]
 
     def quadro_hd(qid, com_fone):
-        im = imgs_q[qid].copy()
         q = q_by_id[qid]
-        if com_fone and q.get('fone_tipo', 0) > 0:
+        im = imgs_q[q['arquivo']].copy()
+        if com_fone and q.get('fone_tipo', 0) > 0 and imgs_f:
             fx, fy, fw, fh = q['fone_rect']
             fim = imgs_f[q['fone_tipo'] - 1].resize((fw, fh), Image.LANCZOS)
             im.paste(fim, (fx, fy), fim)
+        sx, sy, rot, dy = q.get('sx', 100), q.get('sy', 100), q.get('rot', 0), q.get('dy', 0)
+        if sx != 100 or sy != 100:
+            bb = im.getbbox()
+            if bb:
+                c = im.crop(bb)
+                nw, nh = max(1, int(round(c.width * sx / 100))), max(1, int(round(c.height * sy / 100)))
+                r = c.resize((nw, nh), Image.LANCZOS)
+                t = Image.new('RGBA', im.size, (0, 0, 0, 0))
+                t.paste(r, ((bb[0] + bb[2] - nw) // 2, bb[3] - nh + dy), r)
+                im = t
+        if rot:
+            im = im.rotate(rot, resample=Image.BICUBIC, expand=False, center=(im.width / 2, im.height * 0.72))
         return im
 
     def colar_hd(dst, x, y, im, z=None):

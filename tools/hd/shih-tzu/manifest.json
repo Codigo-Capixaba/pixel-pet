@@ -16,14 +16,16 @@
     },
     {
       "id": "pouso",
-      "arquivo": "pouso.png",
+      "arquivo": "parado.png",
       "fone_tipo": 0,
       "fone_rect": [
         0,
         0,
         0,
         0
-      ]
+      ],
+      "sx": 109,
+      "sy": 85
     },
     {
       "id": "parado_fone",
@@ -38,14 +40,16 @@
     },
     {
       "id": "pouso_fone",
-      "arquivo": "pouso_fone.png",
+      "arquivo": "parado_fone.png",
       "fone_tipo": 0,
       "fone_rect": [
         0,
         0,
         0,
         0
-      ]
+      ],
+      "sx": 109,
+      "sy": 85
     },
     {
       "id": "dormindo_0",
@@ -60,14 +64,16 @@
     },
     {
       "id": "dormindo_1",
-      "arquivo": "dormindo_1.png",
+      "arquivo": "dormindo_0.png",
       "fone_tipo": 0,
       "fone_rect": [
         0,
         0,
         0,
         0
-      ]
+      ],
+      "sx": 102,
+      "sy": 105
     },
     {
       "id": "dormindo_fone_0",
@@ -82,14 +88,16 @@
     },
     {
       "id": "dormindo_fone_1",
-      "arquivo": "dormindo_fone_1.png",
+      "arquivo": "dormindo_fone_0.png",
       "fone_tipo": 0,
       "fone_rect": [
         0,
         0,
         0,
         0
-      ]
+      ],
+      "sx": 102,
+      "sy": 105
     },
     {
       "id": "ouvindo_0",
@@ -104,14 +112,17 @@
     },
     {
       "id": "ouvindo_1",
-      "arquivo": "ouvindo_1.png",
+      "arquivo": "ouvindo_0.png",
       "fone_tipo": 0,
       "fone_rect": [
         0,
         0,
         0,
         0
-      ]
+      ],
+      "sx": 104,
+      "sy": 94,
+      "rot": 4
     },
     {
       "id": "notebook_0",
@@ -126,14 +137,16 @@
     },
     {
       "id": "notebook_1",
-      "arquivo": "notebook_1.png",
+      "arquivo": "notebook_0.png",
       "fone_tipo": 0,
       "fone_rect": [
         0,
         0,
         0,
         0
-      ]
+      ],
+      "sx": 102,
+      "sy": 96
     },
     {
       "id": "notebook_fone_0",
@@ -148,14 +161,16 @@
     },
     {
       "id": "notebook_fone_1",
-      "arquivo": "notebook_fone_1.png",
+      "arquivo": "notebook_fone_0.png",
       "fone_tipo": 0,
       "fone_rect": [
         0,
         0,
         0,
         0
-      ]
+      ],
+      "sx": 102,
+      "sy": 96
     },
     {
       "id": "andar_0",
@@ -236,14 +251,15 @@
     },
     {
       "id": "aceno_1",
-      "arquivo": "aceno_1.png",
+      "arquivo": "aceno_0.png",
       "fone_tipo": 1,
       "fone_rect": [
         40,
         15,
         96,
         68
-      ]
+      ],
+      "rot": -5
     },
     {
       "id": "pego_0",
@@ -379,28 +395,16 @@
     },
     {
       "id": "saque_5",
-      "arquivo": "saque_5.png",
+      "arquivo": "saque_0.png",
       "fone_tipo": 2,
       "fone_rect": [
-        82,
-        51,
         84,
-        56
-      ]
-    }
-  ],
-  "fones": [
-    {
-      "id": "frente",
-      "arquivo": "fone_frente.png"
-    },
-    {
-      "id": "lado",
-      "arquivo": "fone_lado.png"
-    },
-    {
-      "id": "costas",
-      "arquivo": "fone_costas.png"
+        37,
+        84,
+        58
+      ],
+      "sx": 106,
+      "sy": 88
     }
   ],
   "pose": {

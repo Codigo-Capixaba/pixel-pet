@@ -1,12 +1,14 @@
 /* Decodificação e desenho de sprites HD (PNGs embutidos, GDI+ nativo do Windows).
    Carrega gdiplus.dll sob demanda (como main.c faz com uxtheme.dll): zero dependência externa e
-   zero RAM extra enquanto o usuário estiver em um bicho pixel art. */
+   zero RAM extra para bichos que não estão na tela. Quadros derivados (pouso, respiração, balanço)
+   reaproveitam o PNG base aplicando micro-transformação (sx, sy, rot, dy) uma única vez no cache. */
 #define WIN32_LEAN_AND_MEAN
 #define COBJMACROS
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
 #include <objbase.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -32,7 +34,7 @@ typedef struct {
     UINT_PTR Reserved;
 } GpBitmapData;
 
-#define GP_LOCK_READ      1
+#define GP_LOCK_READ       1
 #define GP_FMT_32BPP_PARGB ((INT)0x000E200B)
 
 typedef INT (WINAPI *FnGpStartup)(ULONG_PTR *, const GpStartupInput *, void *);
@@ -121,8 +123,34 @@ unsigned *hd_decodificar(const unsigned char *dados, unsigned len, int *ow, int 
     return px;
 }
 
+static unsigned amostrar_bilinear(const unsigned *src, int w, int h, float sx, float sy) {
+    if (sx < -0.5f || sy < -0.5f || sx > w - 0.5f || sy > h - 0.5f) return 0;
+    int x0 = (int)floorf(sx), y0 = (int)floorf(sy);
+    float fx = sx - x0, fy = sy - y0;
+    unsigned p[4] = { 0, 0, 0, 0 };
+    int xs[2] = { x0, x0 + 1 }, ys[2] = { y0, y0 + 1 };
+    for (int j = 0; j < 2; j++)
+        for (int i = 0; i < 2; i++)
+            if (xs[i] >= 0 && xs[i] < w && ys[j] >= 0 && ys[j] < h)
+                p[j * 2 + i] = src[(size_t)ys[j] * w + xs[i]];
+    float wt[4] = { (1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy };
+    float sa = 0, sr = 0, sg = 0, sb = 0;
+    for (int k = 0; k < 4; k++) {
+        sa += (p[k] >> 24) * wt[k];
+        sr += (p[k] >> 16 & 255) * wt[k];
+        sg += (p[k] >> 8  & 255) * wt[k];
+        sb += (p[k]       & 255) * wt[k];
+    }
+    int a = (int)(sa + 0.5f), r = (int)(sr + 0.5f), g = (int)(sg + 0.5f), b = (int)(sb + 0.5f);
+    if (a > 255) a = 255;
+    if (r > a) r = a;
+    if (g > a) g = a;
+    if (b > a) b = a;
+    return (unsigned)a << 24 | (unsigned)r << 16 | (unsigned)g << 8 | (unsigned)b;
+}
+
 /* Redimensiona BGRA pré-multiplicado: média exata por área ao reduzir (nítido sem serrilhado)
-   e bilinear ao ampliar (telas com DPI muito alto). */
+   e bilinear ao ampliar (telas com DPI muito alto ou skins ampliadas). */
 unsigned *hd_redimensionar(const unsigned *src, int sw, int sh, int dw, int dh) {
     unsigned *dst = (unsigned *)calloc((size_t)dw * dh, 4);
     if (!dst) return NULL;
@@ -174,35 +202,35 @@ unsigned *hd_redimensionar(const unsigned *src, int sw, int sh, int dw, int dh) 
         }
         return dst;
     }
-    /* Bilinear quando amplia */
     for (int dy = 0; dy < dh; dy++) {
         float sy = ((dy + 0.5f) * sh / dh) - 0.5f;
-        int y0 = (int)sy;
-        if (sy < 0) y0 = 0;
-        int y1 = y0 + 1 < sh ? y0 + 1 : sh - 1;
-        float fy = sy - y0;
-        if (fy < 0) fy = 0;
-        if (fy > 1) fy = 1;
         for (int dx = 0; dx < dw; dx++) {
             float sx = ((dx + 0.5f) * sw / dw) - 0.5f;
-            int x0 = (int)sx;
-            if (sx < 0) x0 = 0;
-            int x1 = x0 + 1 < sw ? x0 + 1 : sw - 1;
-            float fx = sx - x0;
-            if (fx < 0) fx = 0;
-            if (fx > 1) fx = 1;
-            unsigned p00 = src[(size_t)y0 * sw + x0], p10 = src[(size_t)y0 * sw + x1];
-            unsigned p01 = src[(size_t)y1 * sw + x0], p11 = src[(size_t)y1 * sw + x1];
-            float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
-            int a = (int)((p00 >> 24) * w00 + (p10 >> 24) * w10 + (p01 >> 24) * w01 + (p11 >> 24) * w11 + 0.5f);
-            int r = (int)((p00 >> 16 & 255) * w00 + (p10 >> 16 & 255) * w10 + (p01 >> 16 & 255) * w01 + (p11 >> 16 & 255) * w11 + 0.5f);
-            int g = (int)((p00 >> 8 & 255) * w00 + (p10 >> 8 & 255) * w10 + (p01 >> 8 & 255) * w01 + (p11 >> 8 & 255) * w11 + 0.5f);
-            int b = (int)((p00 & 255) * w00 + (p10 & 255) * w10 + (p01 & 255) * w01 + (p11 & 255) * w11 + 0.5f);
-            if (a > 255) a = 255;
-            if (r > a) r = a;
-            if (g > a) g = a;
-            if (b > a) b = a;
-            dst[(size_t)dy * dw + dx] = (unsigned)a << 24 | (unsigned)r << 16 | (unsigned)g << 8 | (unsigned)b;
+            dst[(size_t)dy * dw + dx] = amostrar_bilinear(src, sw, sh, sx, sy);
+        }
+    }
+    return dst;
+}
+
+/* Micro-transformação em cache (squash/stretch nos pés, balanço/inclinação e deslocamento vertical) */
+static unsigned *transformar(const unsigned *src, int w, int h, int sx_pct, int sy_pct, int rot_deg, float dy_px) {
+    unsigned *dst = (unsigned *)calloc((size_t)w * h, 4);
+    if (!dst) return NULL;
+    float sx = (sx_pct > 0 ? sx_pct : 100) / 100.0f;
+    float sy = (sy_pct > 0 ? sy_pct : 100) / 100.0f;
+    float rad = rot_deg * 3.14159265f / 180.0f; /* positivo acompanha PIL.rotate (anti-horário) */
+    float cs = cosf(rad), sn = sinf(rad);
+    float px = w * 0.5f;
+    float ry0 = h * 0.72f;
+    float fy0 = (float)(h - 1);
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            float dx = x - px, dy = y - ry0;
+            float rx = dx * cs - dy * sn + px;
+            float ry = dx * sn + dy * cs + ry0;
+            float ux = (rx - px) / sx + px;
+            float uy = ((ry - dy_px) - fy0) / sy + fy0;
+            dst[(size_t)y * w + x] = amostrar_bilinear(src, w, h, ux, uy);
         }
     }
     return dst;
@@ -224,18 +252,20 @@ unsigned hd_misturar(unsigned dst, unsigned src) {
     return a << 24 | r << 16 | g << 8 | b;
 }
 
-/* Dados gerados dos bichos HD */
-typedef struct {
-    const unsigned char *png;
-    unsigned len;
-    unsigned char fone_tipo; /* 0 = sem sobreposição (já tem fone ou dispensa), 1..N = índice em fones[] */
-    short fx, fy, fw, fh;    /* retângulo destino do fone na grade fonte (HD_SRC_W x HD_SRC_H) */
-} HdQuadro;
-
+/* Estruturas dos dados gerados em src/hd/ */
 typedef struct {
     const unsigned char *png;
     unsigned len;
 } HdPng;
+
+typedef struct {
+    unsigned short png_idx;   /* índice em pngs[] */
+    unsigned char fone_tipo;  /* 0 = sem sobreposição (já tem fone ou dispensa), 1..N = índice em fones[] */
+    short fx, fy, fw, fh;     /* retângulo destino do fone na grade fonte (src_w x src_h) */
+    unsigned char sx, sy;     /* escala em % (100 = normal) */
+    signed char rot_deg, dy;  /* inclinação em graus e deslocamento vertical dentro do quadro fonte */
+    signed char dy_base;      /* deslocamento vertical da base (>0 pendura pernas abaixo da beirada) */
+} HdQuadro;
 
 typedef struct {
     const unsigned char *idx;
@@ -244,7 +274,9 @@ typedef struct {
 
 typedef struct {
     const wchar_t *nome;
-    int src_w, src_h;
+    int src_w, src_h, escala_pct;
+    const HdPng *pngs;
+    int npngs;
     const HdQuadro *quadros;
     int nquadros;
     const HdPng *fones;
@@ -252,16 +284,9 @@ typedef struct {
     HdPose pose[HD_N_TODAS], fone[HD_N_TODAS];
 } HdBicho;
 
-#include "shih_tzu_hd.h"
-#include "jinbe_hd.h"
+#include "hd/indice.h"
 
-static const HdBicho HD_BICHOS[] = {
-    HD_BICHO_SHIH_TZU,
-    HD_BICHO_JINBE,
-};
-#define N_HD_BICHOS ((int)(sizeof(HD_BICHOS) / sizeof(HD_BICHOS[0])))
-
-/* Cache dos quadros já redimensionados pra última escala desenhada */
+/* Cache por thread e por bicho na última escala desenhada (múltiplos pets no mesmo processo) */
 typedef struct {
     int esc;
     unsigned **normal;   /* [nquadros] */
@@ -286,32 +311,17 @@ static void cache_limpar(int id) {
     c->esc = 0;
 }
 
-static unsigned *obter_quadro(int id, int qi, int com_fone, int esc) {
-    const HdBicho *b = &HD_BICHOS[id];
-    if (qi < 0 || qi >= b->nquadros) return NULL;
-    HdCache *c = &g_cache[id];
-    if (c->esc != esc) {
-        cache_limpar(id);
-        c->normal = (unsigned **)calloc((size_t)b->nquadros, sizeof(unsigned *));
-        c->com_fone = (unsigned **)calloc((size_t)b->nquadros, sizeof(unsigned *));
-        if (!c->normal || !c->com_fone) { cache_limpar(id); return NULL; }
-        c->esc = esc;
-    }
-    int tw = HD_UW * esc, th = HD_UH * esc;
-    const HdQuadro *q = &b->quadros[qi];
-    if (!c->normal[qi]) {
-        int sw = 0, sh = 0;
-        unsigned *raw = hd_decodificar(q->png, q->len, &sw, &sh);
-        if (!raw) return NULL;
-        c->normal[qi] = hd_redimensionar(raw, sw, sh, tw, th);
-        free(raw);
-        if (!c->normal[qi]) return NULL;
-    }
-    if (!com_fone || q->fone_tipo == 0 || q->fone_tipo > b->nfones) return c->normal[qi];
-    if (!c->com_fone[qi]) {
-        unsigned *copia = (unsigned *)malloc((size_t)tw * th * 4);
-        if (!copia) return c->normal[qi];
-        memcpy(copia, c->normal[qi], (size_t)tw * th * 4);
+static unsigned *montar_quadro(const HdBicho *b, const HdQuadro *q, int com_fone, int tw, int th) {
+    if (q->png_idx >= b->npngs) return NULL;
+    int sw = 0, sh = 0;
+    unsigned *raw = hd_decodificar(b->pngs[q->png_idx].png, b->pngs[q->png_idx].len, &sw, &sh);
+    if (!raw) return NULL;
+    unsigned *base = hd_redimensionar(raw, sw, sh, tw, th);
+    free(raw);
+    if (!base) return NULL;
+
+    /* Compõe o fone ANTES da micro-transformação: assim o fone acompanha inclinação e squash da cabeça */
+    if (com_fone && q->fone_tipo > 0 && q->fone_tipo <= b->nfones) {
         int fw0 = 0, fh0 = 0;
         const HdPng *fp = &b->fones[q->fone_tipo - 1];
         unsigned *fraw = hd_decodificar(fp->png, fp->len, &fw0, &fh0);
@@ -329,7 +339,7 @@ static unsigned *obter_quadro(int id, int qi, int com_fone, int esc) {
                         for (int x = 0; x < dfw; x++) {
                             int dx = dfx + x;
                             if (dx < 0 || dx >= tw) continue;
-                            copia[(size_t)dy * tw + dx] = hd_misturar(copia[(size_t)dy * tw + dx], fesc[(size_t)y * dfw + x]);
+                            base[(size_t)dy * tw + dx] = hd_misturar(base[(size_t)dy * tw + dx], fesc[(size_t)y * dfw + x]);
                         }
                     }
                     free(fesc);
@@ -337,9 +347,36 @@ static unsigned *obter_quadro(int id, int qi, int com_fone, int esc) {
             }
             free(fraw);
         }
-        c->com_fone[qi] = copia;
     }
-    return c->com_fone[qi];
+
+    int tem_tf = (q->sx && q->sx != 100) || (q->sy && q->sy != 100) || q->rot_deg != 0 || q->dy != 0;
+    if (tem_tf) {
+        float dy_px = (float)q->dy * th / (float)b->src_h;
+        unsigned *tf = transformar(base, tw, th, q->sx, q->sy, q->rot_deg, dy_px);
+        free(base);
+        return tf;
+    }
+    return base;
+}
+
+static unsigned *obter_quadro(int id, int qi, int com_fone, int esc) {
+    const HdBicho *b = &HD_BICHOS[id];
+    if (qi < 0 || qi >= b->nquadros) return NULL;
+    HdCache *c = &g_cache[id];
+    if (c->esc != esc) {
+        cache_limpar(id);
+        c->normal = (unsigned **)calloc((size_t)b->nquadros, sizeof(unsigned *));
+        c->com_fone = (unsigned **)calloc((size_t)b->nquadros, sizeof(unsigned *));
+        if (!c->normal || !c->com_fone) { cache_limpar(id); return NULL; }
+        c->esc = esc;
+    }
+    int ep = b->escala_pct > 0 ? b->escala_pct : 100;
+    int tw = (HD_UW * esc * ep + 50) / 100, th = (HD_UH * esc * ep + 50) / 100;
+    const HdQuadro *q = &b->quadros[qi];
+    int precisa_fone = com_fone && q->fone_tipo > 0 && q->fone_tipo <= b->nfones;
+    unsigned **slot = precisa_fone ? &c->com_fone[qi] : &c->normal[qi];
+    if (!*slot) *slot = montar_quadro(b, q, precisa_fone, tw, th);
+    return *slot;
 }
 
 int hd_id_por_nome(const wchar_t *nome) {
@@ -364,12 +401,16 @@ int hd_desenhar(int id, int pose, int idx, int fone, int giro, int espelhar,
     unsigned *src = obter_quadro(id, qi, fone, esc);
     if (!src) return 0;
 
-    int tw = HD_UW * esc, th = HD_UH * esc;
+    const HdBicho *b = &HD_BICHOS[id];
+    const HdQuadro *q = &b->quadros[qi];
+    int ep = b->escala_pct > 0 ? b->escala_pct : 100;
+    int tw = (HD_UW * esc * ep + 50) / 100, th = (HD_UH * esc * ep + 50) / 100;
     int rw = (giro & 1) ? th : tw;
     int rh = (giro & 1) ? tw : th;
-    /* centrado horizontalmente na caixa 20*esc do pet; pés sempre na base y0 + 16*esc */
+    /* centrado horizontalmente na caixa 20*esc do pet; pés na base y0 + 16*esc (+ dy_base na beirada) */
     int ox = x0 + (HD_SPR_W * esc - rw) / 2;
-    int oy = y0 + HD_SPR_H * esc - rh;
+    int oy = y0 + HD_SPR_H * esc - rh
+        + (giro == 0 ? (q->dy_base * th + (q->dy_base >= 0 ? b->src_h / 2 : -b->src_h / 2)) / b->src_h : 0);
 
     for (int y = 0; y < rh; y++) {
         int dy = oy + y;
@@ -402,15 +443,16 @@ int hd_desenhar_icone(int id, unsigned *dst, int s, int ligado) {
     const HdBicho *b = &HD_BICHOS[id];
     if (b->pose[HD_P_PARADO].n <= 0) return 0;
     int qi = b->pose[HD_P_PARADO].idx[0];
+    int pidx = b->quadros[qi].png_idx;
     int sw = 0, sh = 0;
-    unsigned *raw = hd_decodificar(b->quadros[qi].png, b->quadros[qi].len, &sw, &sh);
+    unsigned *raw = hd_decodificar(b->pngs[pidx].png, b->pngs[pidx].len, &sw, &sh);
     int ok = raw && hd_icone(raw, sw, sh, dst, s, ligado);
     free(raw);
     return ok;
 }
 
 int hd_icone(const unsigned *raw, int sw, int sh, unsigned *dst, int s, int ligado) {
-    /* Recorta a caixa útil (não transparente) para o cachorrinho preencher bem o ícone 16x16/32x32 */
+    /* Recorta a caixa útil (não transparente) para o bicho preencher bem o ícone 16x16/32x32 */
     int x0 = sw, y0 = sh, x1 = 0, y1 = 0;
     for (int y = 0; y < sh; y++)
         for (int x = 0; x < sw; x++)
