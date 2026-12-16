@@ -9,7 +9,7 @@
 typedef enum {
     SK_PARADO, SK_PISCAR, SK_ANDAR, SK_SENTADO, SK_ESPREGUICAR, SK_PENSANDO, SK_TRABALHANDO, SK_PEGO, SK_CAINDO,
     SK_POUSO, SK_DORMINDO, SK_CAMA, SK_ALMOCO, SK_PULO, SK_ESCALANDO, SK_CORRENDO, SK_CHUTANDO, SK_ACENO, SK_CARTA,
-    SK_SOCO, SK_OUVINDO, SK_COSTAS, N_SK
+    SK_SOCO, SK_OUVINDO, SK_COSTAS, SK_TERMINANDO, N_SK
 } SkPapel;
 
 #define SKIN_NOME 64
@@ -20,6 +20,7 @@ typedef struct {
     char pasta[SKIN_NOME], arquivo[SKIN_NOME];           /* arquivo com um número: "andar_%03d.png" */
     char fone_pasta[SKIN_NOME], fone_arquivo[SKIN_NOME]; /* a pose com fone; vazio = não tem */
     int quadros, inicio, largura, altura, chao, loop, espelha;
+    int volta; /* no loop, o quadro onde recomeça depois do primeiro giro (0 = do começo); o que vem antes é a abertura */
     int assento; /* sentado na borda: a linha que apoia na superfície, com as pernas abaixo dela; -1 = apoia os pés */
 } SkinPapel;
 

@@ -7030,6 +7030,12 @@ static void test_skin_ler(void) {
     CHECK(skin_escolher(&k, SK_CORRENDO) == SK_ANDAR && skin_escolher(&k, SK_CAMA) == SK_PARADO && skin_escolher(&k, SK_SOCO) == SK_PARADO);
     CHECK(skin_quadro(&k.p[SK_PARADO], 20, 0) == 0 && skin_quadro(&k.p[SK_PARADO], 20, 249) == 0 + 4 % 4);
     CHECK(skin_quadro(&k.p[SK_PARADO], 20, 150) == 3 && skin_quadro(&k.p[SK_ANDAR], 10, 99999) == 2);
+    /* volta=: a abertura toca uma vez e o loop recomeça de lá; volta fora do intervalo cai no loop inteiro */
+    SkinPapel ab = { .quadros = 19, .loop = 1, .volta = 16 };
+    CHECK(skin_quadro(&ab, 10, 0) == 0 && skin_quadro(&ab, 10, 1500) == 15 && skin_quadro(&ab, 10, 1600) == 16);
+    CHECK(skin_quadro(&ab, 10, 1900) == 16 && skin_quadro(&ab, 10, 2000) == 17 && skin_quadro(&ab, 10, 2100) == 18 && skin_quadro(&ab, 10, 2200) == 16);
+    ab.volta = 19;
+    CHECK(skin_quadro(&ab, 10, 1900) == 0);
 
     static const struct { const char *txt; int ok; } skin[] = {
         { SK_BASE SK_PAR, 1 }, { SK_BASE, 0 }, { SK_PAR, 0 }, { "", 0 }, { "[skin", 0 }, { "====\n[[]]\n", 0 },

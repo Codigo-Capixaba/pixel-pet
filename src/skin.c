@@ -10,7 +10,7 @@
 
 static const char *const NOMES[N_SK] = {
     "parado", "piscar", "andar", "sentado", "espreguicar", "pensando", "trabalhando", "pego", "caindo", "pouso", "dormindo",
-    "cama", "almoco", "pulo", "escalando", "correndo", "chutando", "aceno", "carta", "soco", "ouvindo", "costas",
+    "cama", "almoco", "pulo", "escalando", "correndo", "chutando", "aceno", "carta", "soco", "ouvindo", "costas", "terminando",
 };
 
 /* ---------- manifesto ---------- */
@@ -54,6 +54,7 @@ static int chave_papel(SkinPapel *p, const char *c, const char *v) {
     if (!strcmp(c, "chao")) return inteiro(v, 0, HD_PNG_MAX - 1, &p->chao);
     if (!strcmp(c, "assento")) return inteiro(v, 0, HD_PNG_MAX - 1, &p->assento);
     if (!strcmp(c, "loop")) return inteiro(v, 0, 1, &p->loop);
+    if (!strcmp(c, "volta")) return inteiro(v, 0, 998, &p->volta);
     if (!strcmp(c, "espelha")) return inteiro(v, 0, 1, &p->espelha);
     return 1;
 }
@@ -130,7 +131,7 @@ int skin_ler(const char *txt, Skin *k) {
     for (int i = 0; i < N_SK; i++) {
         SkinPapel *p = &k->p[i];
         if (p->chao < 0) p->chao = p->altura - 1;
-        if (ruim[i] || !p->pasta[0] || !p->arquivo[0] || !p->quadros || !p->largura || !p->altura || p->chao >= p->altura || p->assento > p->chao
+        if (ruim[i] || !p->pasta[0] || !p->arquivo[0] || !p->quadros || !p->largura || !p->altura || p->chao >= p->altura || p->volta >= p->quadros || p->assento > p->chao
             || !p->fone_pasta[0] != !p->fone_arquivo[0])
             p->tem = 0;
     }
@@ -144,7 +145,7 @@ SkPapel skin_escolher(const Skin *k, SkPapel p) {
         [SK_POUSO] = SK_PARADO, [SK_DORMINDO] = SK_SENTADO, [SK_CAMA] = SK_DORMINDO, [SK_ALMOCO] = SK_SENTADO,
         [SK_PULO] = SK_PARADO, [SK_ESCALANDO] = SK_ANDAR, [SK_CORRENDO] = SK_ANDAR, [SK_CHUTANDO] = SK_ANDAR,
         [SK_ACENO] = SK_PARADO, [SK_CARTA] = SK_ACENO, [SK_SOCO] = SK_ACENO, [SK_OUVINDO] = SK_PARADO,
-        [SK_COSTAS] = SK_PARADO,
+        [SK_COSTAS] = SK_PARADO, [SK_TERMINANDO] = SK_PARADO,
     };
     while (p != SK_PARADO && !k->p[p].tem) p = RESERVA[p];
     return p;
@@ -152,7 +153,9 @@ SkPapel skin_escolher(const Skin *k, SkPapel p) {
 
 int skin_quadro(const SkinPapel *p, int fps, unsigned long long ms) {
     unsigned long long f = ms * (unsigned)fps / 1000, n = (unsigned)p->quadros;
-    return (int)(p->loop ? f % n : f < n ? f : n - 1);
+    if (!p->loop) return (int)(f < n ? f : n - 1);
+    if (f < n || p->volta <= 0 || p->volta >= (int)n) return (int)(f % n);
+    return (int)(p->volta + (f - p->volta) % (n - (unsigned)p->volta));
 }
 
 int skin_arquivo(const SkinPapel *p, int fone, int quadro, char *out, int max) {
