@@ -6850,6 +6850,7 @@ static int contar_opacos(const unsigned *px, int n) {
 static void test_hd(const wchar_t *nome) {
     CHECK(hd_id_por_nome(L"Original") == -1);
     CHECK(hd_id_por_nome(L"Sapo") == -1);
+    CHECK(hd_id_por_nome(L"Chico") == -1);
     int id = hd_id_por_nome(nome);
     CHECK(id >= 0);
 
@@ -6920,7 +6921,7 @@ static void test_hd_todos(void) {
         n_hd++;
         test_hd(BICHOS[bi].nome);
     }
-    CHECK(n_hd == 11);
+    CHECK(n_hd == 10);
     CHECK(hd_sobra(hd_id_por_nome(L"Bender"), 5) == 26 && !hd_sobra(hd_id_por_nome(L"Gato"), 5) && !hd_sobra(-1, 5));
 }
 
