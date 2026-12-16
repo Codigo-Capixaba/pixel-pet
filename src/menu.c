@@ -569,6 +569,7 @@ static void executar_comando(int id, POINT pt) {
     case IDM_VERSICULOS_EDITAR: versiculos_editar(); break;
     case IDM_CLIMA: clima_alternar_rodape(); break;
     case IDM_OLHAR_JANELA: casa_manual(); break;
+    case IDM_INICIAR: inicio_windows_definir(!inicio_windows_ligado()); break;
     case IDM_JANELA:
         g_usar_janela = !g_usar_janela;
         salvar_config();

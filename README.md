@@ -227,6 +227,8 @@ Esc ou clicar fora fecha:
 - **Escalar:** vai até a borda mais perto e sobe, mesmo com a escalada automática desligada
 - **Chamar aqui:** traz o pet pra tela onde está o mouse
 - **Criar plataforma:** uma tábua sua, embaixo do mouse (veja "Sua plataforma" acima)
+- **Iniciar com o Windows:** em *Ações automáticas*. Liga o pet sozinho quando você entra no Windows (chave `Run` do seu usuário, sem
+  administrador); desligar apaga a chave. Vale pro `.exe` que está rodando: se você mover o arquivo, ligue de novo
 - **Tamanho:** mini, pequeno, médio ou grande. Com uma skin sua, aparecem também o **−** e o **+**, que mudam só o desenho
   dela, de 10 em 10%, de 50 a 300%; cada skin guarda o seu
 - **Bichinho:** o original ou um dos 14 bichos (11 deles em HD); troca na hora (no meio da cesta, do raio,

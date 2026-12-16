@@ -57,6 +57,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345, IDM_VERSICULOS_EDITAR, IDM_VERSICULO_AGORA,
        IDM_SKIN0 = 360, IDM_SKINS_PASTA = IDM_SKIN0 + MAX_SKINS, IDM_AG_PERGUNTAR, IDM_AG_LIGAR, IDM_AG_EMAIL, IDM_SKIN_MENOS, IDM_SKIN_MAIS,
        IDM_AG_MOTOR0 = 390, /* + AgMotor */
+       IDM_INICIAR = 398, /* Iniciar com o Windows */
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_ALVO0 = 500, /* + pet: de quem é a grade de bichinhos da janela */
        IDM_BICHO0 = 200 };
@@ -330,6 +331,28 @@ static void ler_config(void) {
     GetPrivateProfileStringW(L"pet", L"skin", L"", g_skin_pasta, NQ(g_skin_pasta), g_ini);
     g_skin = skin_da_pasta(g_skin_pasta);
     skin_ler_pct();
+}
+
+/* Iniciar com o Windows: a verdade é a chave Run do usuário (sem admin); o config.ini não guarda nada disso */
+#define RUN_CHAVE L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+#define RUN_NOME L"pixel-pet"
+
+static int inicio_windows_ligado(void) {
+    WCHAR v[MAX_PATH + 4];
+    DWORD n = sizeof v;
+    return RegGetValueW(HKEY_CURRENT_USER, RUN_CHAVE, RUN_NOME, RRF_RT_REG_SZ, NULL, v, &n) == ERROR_SUCCESS;
+}
+
+static void inicio_windows_definir(int ligar) {
+    if (!ligar) {
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_CHAVE, RUN_NOME);
+        return;
+    }
+    WCHAR exe[MAX_PATH], v[MAX_PATH + 3];
+    DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
+    if (!n || n >= MAX_PATH) return;
+    wsprintfW(v, L"\"%s\"", exe);
+    RegSetKeyValueW(HKEY_CURRENT_USER, RUN_CHAVE, RUN_NOME, REG_SZ, v, (DWORD)((lstrlenW(v) + 1) * sizeof(WCHAR)));
 }
 
 static void salvar_config(void) {
@@ -777,6 +800,7 @@ static void render(void);
 
 /* o aceno trocado por uma animação que só o bicho HD tem (soco, carta, espreguiçar); 0 = o aceno mesmo */
 DO_PET int g_troca;
+DO_PET unsigned long long g_skin_fim_ate; /* até quando toca o "terminando" da skin; 0 = não toca */
 
 static void trocar_aceno(int pose, int ticks) {
     if (g_pet.est != E_ACENO || !hd_tem(pose)) return;
@@ -799,10 +823,15 @@ static SkPapel papel_da_pose(const Pet *p, int pose) {
 static int desenhar_skin(const Pet *p, int pose, int fone, int esp, int oy) {
     DO_PET int est_ant = -1, t_ant;
     if (!g_skin) return 0;
+    unsigned long long agora = GetTickCount64();
     int novo = p->est != (Estado)est_ant || p->tempo_estado < t_ant;
+    /* parou de trabalhar: toca o "terminando" da skin, se tiver, enquanto ele continua parado */
+    if (est_ant == E_TRABALHANDO && p->est != E_TRABALHANDO && skin_tem(g_skin, SK_TERMINANDO))
+        g_skin_fim_ate = agora + (unsigned long long)skin_info(g_skin)->p[SK_TERMINANDO].quadros * 1000 / (unsigned)skin_info(g_skin)->fps;
     est_ant = p->est;
     t_ant = p->tempo_estado;
-    return skin_desenhar(g_skin, papel_da_pose(p, pose), fone, esp, novo, GetTickCount64(), skin_alt_px(), g_px, g_ww, g_wh,
+    if (p->est != E_PARADO) g_skin_fim_ate = 0;
+    return skin_desenhar(g_skin, g_skin_fim_ate > agora ? SK_TERMINANDO : papel_da_pose(p, pose), fone, esp, novo, agora, skin_alt_px(), g_px, g_ww, g_wh,
                          g_ml + g_pet.w / 2, g_mt + g_pet.h + oy);
 }
 
@@ -1235,7 +1264,7 @@ static int intervalo_desejado(void) {
 }
 
 static int precisa_timer(void) {
-    return pet_precisa_timer(&g_pet) || bola_ativa() || cacos_ativos(&g_cacos) || (g_skin && skin_descendo(g_skin))
+    return pet_precisa_timer(&g_pet) || bola_ativa() || cacos_ativos(&g_cacos) || (g_skin && skin_descendo(g_skin)) || (g_skin && g_skin_fim_ate > GetTickCount64())
         || (!g_skin && (BICHOS[g_bicho].efeitos & EF_FUMACA) && g_ligado && g_pet.est != E_DORMINDO);
 }
 
@@ -1395,6 +1424,7 @@ static void aplicar_sinal_claude(void) {
     pet_set_trabalhando(&g_pet, ativo);
     if (precisa_timer()) ligar_rapido();
     render();
+    if (precisa_timer()) ligar_rapido(); /* o render pode ter armado o "terminando" da skin */
     parar_rapido_se_pode();
 }
 

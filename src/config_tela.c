@@ -46,6 +46,7 @@ static int cfg_ligado(int id) {
     case IDM_DORMIR_SOZINHO: return g_dormir_sozinho;
     case IDM_ROTINA: return g_usar_rotina;
     case IDM_JANELA: return g_usar_janela;
+    case IDM_INICIAR: return inicio_windows_ligado();
     case IDM_PONTE: return g_ponte.wnd != NULL;
     case IDM_CLIMA: return g_cl.rodape;
     case IDM_AG_LIGAR: return g_ag.ligado;
@@ -153,6 +154,7 @@ static void cfg_acoes(void) {
     cfg_item(CF_LIGA, IDM_ROTINA, L"Cama e almo\x00e7" L"o", 0, 2);
     cfg_item(CF_LIGA, IDM_ARREMESSAR, BICHOS[g_bicho].acao == ACAO_RAIO ? L"Raio ao digitar" : BICHOS[g_bicho].acao == ACAO_ARROTO ? L"Arrotar ao digitar" : L"Cesta ao digitar", 0, 2);
     if (!g_extra) cfg_item(CF_LIGA, IDM_JANELA, L"Olhar a janela", 0, 2);
+    if (!g_cfg.alvo) cfg_item(CF_LIGA, IDM_INICIAR, L"Iniciar com o Windows", 0, 2);
 }
 
 static void cfg_cameras(void) {
