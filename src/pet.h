@@ -4,6 +4,7 @@
 #include <stddef.h> /* wchar_t, pro texto dos balões */
 
 typedef struct { int l, t, r, b; } Ret;
+#define MAX_PLAT_USUARIO 4
 
 /* área útil de cada monitor (sem a barra de tarefas), em pixels físicos; dpi de cada um (0 = não sei) */
 #define MAX_TELAS 8
@@ -19,7 +20,8 @@ typedef enum {
     E_SEGURANDO, E_LANCANDO, E_APROXIMANDO, E_SAQUE,
     E_IMPULSO, /* agacha pra saltar: entre a corrida e o E_SAQUE */
     E_JANELA,  /* de costas na janela de casa, olhando a foto; fica até pet_sair_janela ou um clique */
-    E_ALMOCO   /* sentado comendo, até pet_rotina ou um clique */
+    E_ALMOCO,  /* sentado comendo, até pet_rotina ou um clique */
+    E_STANDBY  /* quica pela tela como o logo do DVD, mudando de cor a cada batida, até um clique */
 } Estado;
 
 /* o que cada bicho faz enquanto você digita (Bicho.acao no bichos.h); 0 = cesta, o padrão */
@@ -482,6 +484,9 @@ typedef struct {
     float janela_x;
     int indo_escalar; float escalar_x; /* "Escalar" do menu: andando até escalar_x (o x do corpo na borda) */
     int sentar_fixo;                   /* "Sentar" do menu: fica até o clique, o arrasto ou "Levantar" */
+    float standby_vx, standby_vy;      /* E_STANDBY: px de tela por tick de 30 fps */
+    int standby_matiz;                 /* E_STANDBY: giro de matiz do corpo em graus; qualquer mudar() zera */
+    Ret standby_obst[MAX_PLAT_USUARIO]; int standby_nobst; /* E_STANDBY: plataformas do usuário em que ele bate (pet_ver_tabua) */
     int sono_pendente; /* mandaram dormir lá no alto: dorme ao pousar */
     int cama;          /* E_DORMINDO na cama da rotina; qualquer mudar() zera */
     int na_tabua; Ret tabua; /* em cima de plataforma do usuário: não sai dela andando nem escala */
@@ -519,6 +524,8 @@ typedef struct { int com_som, silencio, ativo; } DetectorMusica;
 #define GRAVIDADE   4.0f
 #define VY_MAX      60.0f
 #define VEL_ANDAR   2.0f
+#define STANDBY_VEL 2         /* pixels do sprite por tick, em cada eixo */
+#define STANDBY_MATIZ_PASSO 60 /* graus de matiz a cada batida na borda */
 #define VEL_CACA    3.0f /* quem caça é mais rápido que quem foge */
 #define VEL_FUGA    2.2f
 #define QUIQUE      0.6f  /* fração do vx que sobra ao bater na borda */
@@ -565,7 +572,6 @@ int  escada_vivas(const Escada *e, Ret *out); /* copia as visíveis, em ordem; d
 void pet_saltar_para(Pet *p, const Ret *alvo);
 
 /* plataformas que o usuário cria pelo menu; slots fixos pra janela de cada uma não trocar de índice */
-#define MAX_PLAT_USUARIO 4
 typedef struct {
     Ret r[MAX_PLAT_USUARIO];
     int viva[MAX_PLAT_USUARIO], idade[MAX_PLAT_USUARIO], relogio;
@@ -617,6 +623,8 @@ void pet_parar(Pet *p); /* andando ou atrás da bola: para onde está */
 /* "Escalar" do menu: anda até a borda mais perto da tela em que está e sobe; 0 = no ar, ocupado ou numa tábua */
 int  pet_ir_escalar(Pet *p, const Telas *t);
 void pet_sentar(Pet *p, int ativo); /* "Sentar" / "Levantar" do menu */
+void pet_standby(Pet *p, int ativo, const Telas *t, unsigned (*rnd)(void)); /* "Standby (DVD)" do menu */
+int  pet_em_standby(const Pet *p);
 int  pet_avisar(Pet *p, int pulo); /* aceno (ou pulo) de um aviso; 0 = ocupado, só o balão */
 int  pet_pensar(Pet *p, int ticks); /* pensa à toa por ticks; 0 se está ocupado (não interrompe) */
 void pet_soltar(Pet *p, const Telas *t, float vx, float vy); /* velocidade do arremesso, px/tick */

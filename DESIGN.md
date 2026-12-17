@@ -70,6 +70,10 @@ leve possível em RAM e CPU**.
   todos os bichos, inclusive o original. Quem tem andar de lado desenhado à mão saca de lado (o corpo da
   corrida inclinado por cisalhamento, com braço); os outros de frente, inclinando o corpo. O
   `Bicho.cabeca` diz onde fica a cabeça (de lado, na ponta), e é ali que a bola e a mão ficam no saque.
+- **Standby (DVD):** `E_STANDBY`, do menu: quica a 45° nas bordas da área útil do monitor (2 pixels do sprite por tick de 30 fps),
+  na pose de parado, e a cada batida o corpo gira 60° de matiz (`girar_matiz` no quadro pronto do `main.c`; cinza não muda).
+  Clique, arrasto, Dormir e Claude trabalhando encerram; não persiste no `config.ini`. Spec:
+  [docs/superpowers/specs/2026-12-17-standby-dvd-design.md](docs/superpowers/specs/2026-12-17-standby-dvd-design.md).
 - **Clique:** sorteia uma animação — "pensando" (estrelinha `· ✢ ✳ ✶ ✻ ✽` girando sobre a cabeça,
   balão "Cerebrando…"), pulinho com piscada, aceno.
 - **Arrastar:** animação "pego" balançando com o mouse; ao soltar, cai com gravidade a partir do

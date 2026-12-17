@@ -490,6 +490,12 @@ static void executar_comando(int id, POINT pt) {
         render();
         if (precisa_timer()) ligar_rapido();
         break;
+    case IDM_STANDBY:
+        g_dormiu_manual = 0;
+        pet_standby(&g_pet, !pet_em_standby(&g_pet), &g_telas, rnd);
+        render();
+        ligar_rapido(); /* saindo no ar, o timer rápido faz ele cair; ele se desliga sozinho */
+        break;
     case IDM_ESCALAR_AGORA:
         if (!pet_ir_escalar(&g_pet, &g_telas)) break;
         g_dormiu_manual = 0;

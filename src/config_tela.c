@@ -241,9 +241,10 @@ static void cfg_montar(void) {
         cfg_item(CF_BOTAO, IDM_FECHAR, L"Fechar o pet", 0, 2);
         cfg_cenas(2);
     } else {
-        int cols = duas ? 5 : 3;
+        int cols = 3;
         cfg_item(CF_BOTAO, IDM_DORMIR, g_pet.est == E_DORMINDO ? L"Acordar" : L"Dormir", 0, cols);
         cfg_item(CF_BOTAO, IDM_SENTAR, g_pet.sentar_fixo ? L"Levantar" : L"Sentar", 0, cols);
+        cfg_item(CF_BOTAO, IDM_STANDBY, pet_em_standby(&g_pet) ? L"Sair do standby" : L"Standby (DVD)", 0, cols);
         cfg_item(CF_BOTAO, IDM_ESCALAR_AGORA, L"Escalar", 0, cols);
         cfg_item(CF_BOTAO, IDM_CHAMAR, L"Chamar aqui", 0, cols);
         cfg_item(CF_BOTAO, IDM_CRIAR_PLAT, L"Criar plataforma", 0, cols);

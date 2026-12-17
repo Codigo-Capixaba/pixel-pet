@@ -224,6 +224,7 @@ Esc ou clicar fora fecha:
   dormindo acorda, sem espaço solta um raio; cinza desligado ou com o raio ou outra cena em cena.
 - **Dormir / Acordar**
 - **Sentar / Levantar:** fica sentado até você clicar nele, arrastar ou mandar levantar
+- **Standby (DVD) / Sair do standby:** quica pela tela como o logo do DVD antigo, na pose de parado, e o corpo muda de cor a cada batida na borda; um clique, o arrasto, Dormir ou o Claude trabalhando encerram
 - **Escalar:** vai até a borda mais perto e sobe, mesmo com a escalada automática desligada
 - **Chamar aqui:** traz o pet pra tela onde está o mouse
 - **Criar plataforma:** uma tábua sua, embaixo do mouse (veja "Sua plataforma" acima)
