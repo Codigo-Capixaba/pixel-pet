@@ -13,11 +13,11 @@ As folhas saem de `python tools/gerar_variantes.py` (precisa de Pillow), lendo `
 Além do original, dá pra trocar o bicho pelo menu **Bichinho**: **gato**, sapo, **fantasminha**,
 **pinguim**, **Bender** (o antigo robozinho, agora em versão Futurama com charuto aceso e fumaça,
 cerveja, sono binário `0`/`1`, bordões sarcásticos no clique e arroto de fogo enquanto você digita ou
-pelo menu **Arrotar fogo**), **gotinha**, **Chico** (cachorro salsicha), **Gemini** (estrelinha de 4 cores),
+pelo menu **Arrotar fogo**), **gotinha**, o Chico (cachorro salsicha), **Gemini** (estrelinha de 4 cores),
 **gatinho laranja** (malhado), a bola de basquete (de gorro de Natal), **capivara**, **Shih Tzu**,
 **Jinbe** (homem-peixe de quimono, com cama, marmita, carta, soco e espreguiçada só dele) e o
 **Dr. Domm**, um vilão caricato de máscara de metal, capuz e capa verde, que fala de si mesmo na
-terceira pessoa. Os 11 bichos destacados acima (gato, fantasminha, pinguim, Bender, gotinha, Chico,
+terceira pessoa. Os 10 bichos destacados acima (gato, fantasminha, pinguim, Bender, gotinha,
 Gemini, gatinho laranja, capivara, Shih Tzu e Jinbe) usam sprites **HD** em ilustração 2D pintada
 com o Motor HD v2. Todos fazem as mesmas coisas (o Dr. Domm voa parede acima em vez de escalar, voa
 em vez de subir a escada de tábuas, enquanto você digita dispara o Raio Domm no lugar da cesta e,
@@ -231,7 +231,7 @@ Esc ou clicar fora fecha:
   administrador); desligar apaga o atalho. Vale pro `.exe` que está rodando: se você mover o arquivo, ligue de novo
 - **Tamanho:** mini, pequeno, médio ou grande. Com uma skin sua, aparecem também o **−** e o **+**, que mudam só o desenho
   dela, de 10 em 10%, de 50 a 300%; cada skin guarda o seu
-- **Bichinho:** o original ou um dos 14 bichos (11 deles em HD); troca na hora (no meio da cesta, do raio,
+- **Bichinho:** o original ou um dos 14 bichos (10 deles em HD); troca na hora (no meio da cesta, do raio,
   do arroto ou da luta, ele cai de onde está e recomeça com a ação do bicho novo)
 - **Skins suas, em PNG:** em **Minhas skins...**, cada subpasta com um `skin.ini` vira um bichinho
   a mais no menu. A skin muda só o desenho; as brincadeiras são as do original, e quem joga com você vê o original:

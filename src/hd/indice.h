@@ -4,7 +4,6 @@
 
 #include "fones.h"
 #include "capivara.h"
-#include "chico.h"
 #include "fantasminha.h"
 #include "gato.h"
 #include "gato_laranja.h"
@@ -17,7 +16,6 @@
 
 static const HdBicho HD_BICHOS[] = {
     HD_BICHO_CAPIVARA,
-    HD_BICHO_CHICO,
     HD_BICHO_FANTASMINHA,
     HD_BICHO_GATO,
     HD_BICHO_GATO_LARANJA,
