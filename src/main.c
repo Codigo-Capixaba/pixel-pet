@@ -4,6 +4,7 @@
 #define _UNICODE
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <dwmapi.h>
 #include <mmdeviceapi.h>
 #include <tlhelp32.h>
@@ -333,26 +334,45 @@ static void ler_config(void) {
     skin_ler_pct();
 }
 
-/* Iniciar com o Windows: a verdade é a chave Run do usuário (sem admin); o config.ini não guarda nada disso */
-#define RUN_CHAVE L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
-#define RUN_NOME L"pixel-pet"
+/* Iniciar com o Windows: a verdade é um atalho na pasta Inicializar do usuário (sem admin e sem mexer no registro); o config.ini não guarda nada disso */
+static const GUID CLSID_ATALHO = { 0x00021401, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } };
+static const GUID IID_ATALHO = { 0x000214F9, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } };
+static const GUID IID_ARQUIVO = { 0x0000010B, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } };
+
+static int atalho_inicio(WCHAR *lnk) {
+    WCHAR pasta[MAX_PATH];
+    if (FAILED(SHGetFolderPathW(NULL, CSIDL_STARTUP, NULL, SHGFP_TYPE_CURRENT, pasta))) return 0;
+    wsprintfW(lnk, L"%s\\pixel-pet.lnk", pasta);
+    return 1;
+}
 
 static int inicio_windows_ligado(void) {
-    WCHAR v[MAX_PATH + 4];
-    DWORD n = sizeof v;
-    return RegGetValueW(HKEY_CURRENT_USER, RUN_CHAVE, RUN_NOME, RRF_RT_REG_SZ, NULL, v, &n) == ERROR_SUCCESS;
+    WCHAR lnk[MAX_PATH + 16];
+    return atalho_inicio(lnk) && GetFileAttributesW(lnk) != INVALID_FILE_ATTRIBUTES;
 }
 
 static void inicio_windows_definir(int ligar) {
+    WCHAR lnk[MAX_PATH + 16], exe[MAX_PATH], dir[MAX_PATH];
+    if (!atalho_inicio(lnk)) return;
     if (!ligar) {
-        RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_CHAVE, RUN_NOME);
+        DeleteFileW(lnk);
         return;
     }
-    WCHAR exe[MAX_PATH], v[MAX_PATH + 3];
     DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
     if (!n || n >= MAX_PATH) return;
-    wsprintfW(v, L"\"%s\"", exe);
-    RegSetKeyValueW(HKEY_CURRENT_USER, RUN_CHAVE, RUN_NOME, REG_SZ, v, (DWORD)((lstrlenW(v) + 1) * sizeof(WCHAR)));
+    lstrcpyW(dir, exe);
+    WCHAR *barra = wcsrchr(dir, L'\\');
+    if (barra) *barra = 0;
+    IShellLinkW *atalho;
+    if (FAILED(CoCreateInstance(&CLSID_ATALHO, NULL, CLSCTX_INPROC_SERVER, &IID_ATALHO, (void **)&atalho))) return;
+    IShellLinkW_SetPath(atalho, exe);
+    IShellLinkW_SetWorkingDirectory(atalho, dir);
+    IPersistFile *arq;
+    if (SUCCEEDED(IShellLinkW_QueryInterface(atalho, &IID_ARQUIVO, (void **)&arq))) {
+        IPersistFile_Save(arq, lnk, TRUE);
+        IPersistFile_Release(arq);
+    }
+    IShellLinkW_Release(atalho);
 }
 
 static void salvar_config(void) {
