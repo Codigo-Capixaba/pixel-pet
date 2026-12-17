@@ -9479,6 +9479,137 @@ static void test_sentar(void) {
     CHECK(!p.sentar_fixo && p.est != E_SENTADO);
 }
 
+static int dentro_da_tela(const Pet *p, const Telas *t) {
+    const Ret *r = &t->r[0];
+    return p->x >= r->l && p->x + p->w <= r->r && p->y >= r->t && p->y + p->h <= r->b;
+}
+
+static void test_standby_liga_e_quica(void) {
+    Pet p = novo(500, 400);
+    pet_standby(&p, 1, &UMA, rnd_lcg);
+    CHECK(p.est == E_STANDBY && pet_em_standby(&p) && pet_30fps(&p));
+    CHECK(fabsf(p.standby_vx) == fabsf(p.standby_vy) && p.standby_vx != 0);
+    int fora = 0;
+    for (int i = 0; i < 5000; i++) {
+        pet_tick(&p, 1040, &UMA, rnd_lcg);
+        if (!dentro_da_tela(&p, &UMA) || p.est != E_STANDBY) fora++;
+    }
+    CHECK(fora == 0);
+    CHECK(p.standby_matiz != 0);
+}
+
+static void test_standby_matiz_por_batida(void) {
+    Pet p = novo(1920 - 80 - 1, 400);
+    pet_standby(&p, 1, &UMA, rnd_lcg);
+    p.standby_vx = 2; p.standby_vy = 2;
+    p.x = 1920 - 80 - 1;
+    pet_tick(&p, 1040, &UMA, rnd_lcg);
+    CHECK(p.standby_vx < 0 && p.standby_vy > 0 && p.standby_matiz == STANDBY_MATIZ_PASSO);
+    pet_tick(&p, 1040, &UMA, rnd_lcg);
+    CHECK(p.standby_matiz == STANDBY_MATIZ_PASSO);
+}
+
+static void test_standby_borda_dupla(void) {
+    Pet p = novo(1920 - 80 - 1, 1040 - 64 - 1);
+    pet_standby(&p, 1, &UMA, rnd_lcg);
+    p.standby_vx = 2; p.standby_vy = 2;
+    p.x = 1920 - 80 - 1; p.y = 1040 - 64 - 1;
+    pet_tick(&p, 1040, &UMA, rnd_lcg);
+    CHECK(p.standby_vx < 0 && p.standby_vy < 0 && p.standby_matiz == STANDBY_MATIZ_PASSO);
+}
+
+static void test_standby_sai(void) {
+    for (int como = 0; como < 5; como++) {
+        Pet p = novo(500, 400);
+        pet_standby(&p, 1, &UMA, rnd_lcg);
+        CHECK(p.est == E_STANDBY);
+        p.standby_matiz = 120;
+        if (como == 0) pet_clique(&p, rnd_lcg);
+        else if (como == 1) pet_pegar(&p);
+        else if (como == 2) pet_dormir(&p);
+        else if (como == 3) pet_set_trabalhando(&p, 1);
+        else pet_standby(&p, 0, &UMA, rnd_lcg);
+        CHECK(p.est != E_STANDBY && !pet_em_standby(&p) && p.standby_matiz == 0);
+    }
+}
+
+static void test_standby_pet_grande(void) {
+    Pet p;
+    pet_init(&p, 3000, 2000, 10, 10);
+    pet_standby(&p, 1, &UMA, rnd_lcg);
+    for (int i = 0; i < 100; i++) pet_tick(&p, 1040, &UMA, rnd_lcg);
+    CHECK(isfinite(p.x) && isfinite(p.y) && fabsf(p.x) < 5000 && fabsf(p.y) < 5000);
+}
+
+static void test_standby_sai_no_ar_cai(void) {
+    Pet p = novo(500, 400);
+    pet_standby(&p, 1, &UMA, rnd_lcg);
+    pet_standby(&p, 0, &UMA, rnd_lcg);
+    pet_tick(&p, 1040, &UMA, rnd_lcg);
+    CHECK(p.est == E_CAINDO);
+}
+
+static void test_standby_grande_sem_piscar(void) {
+    Pet p;
+    pet_init(&p, 3000, 2000, 0, 0);
+    pet_standby(&p, 1, &UMA, rnd_lcg);
+    for (int i = 0; i < 100; i++) pet_tick(&p, 1040, &UMA, rnd_lcg);
+    CHECK(p.standby_matiz == 0);
+}
+
+static Pet standby_com(float x, float y, float vx, float vy) {
+    Pet p = novo(x, y);
+    pet_standby(&p, 1, &UMA, rnd_lcg);
+    p.x = x; p.y = y; p.standby_vx = vx; p.standby_vy = vy;
+    return p;
+}
+
+static void standby_rodar(Pet *p, const PlatUsuario *u, int n) {
+    for (int i = 0; i < n; i++) { pet_ver_tabua(p, u); pet_tick(p, 1040, &UMA, rnd_lcg); }
+}
+
+static void test_standby_bate_na_plataforma(void) {
+    PlatUsuario u = { .viva = { 1 }, .r = { { 800, 500, 1000, 520 } } };
+    Pet p = standby_com(700, 450, 2, 0);
+    standby_rodar(&p, &u, 100);
+    CHECK(p.standby_vx < 0 && p.x + p.w <= 800 && p.standby_matiz == STANDBY_MATIZ_PASSO && p.est == E_STANDBY);
+    p = standby_com(850, 380, 0, 2);
+    standby_rodar(&p, &u, 100);
+    CHECK(p.standby_vy < 0 && p.y + p.h <= 500 && p.standby_matiz == STANDBY_MATIZ_PASSO);
+    p = standby_com(850, 560, 0, -2);
+    standby_rodar(&p, &u, 100);
+    CHECK(p.standby_vy > 0 && p.y >= 520 && p.standby_matiz == STANDBY_MATIZ_PASSO);
+}
+
+static void test_standby_plataforma_morta_ou_sob_o_pet(void) {
+    PlatUsuario u = { .viva = { 0 }, .r = { { 800, 500, 1000, 520 } } };
+    Pet p = standby_com(700, 450, 2, 0);
+    standby_rodar(&p, &u, 200);
+    CHECK(p.standby_vx > 0 && p.standby_matiz == 0);
+    u.viva[0] = 1; /* tábua largada em cima do pet: ele atravessa em vez de grudar nela */
+    p = standby_com(850, 480, 2, 0);
+    standby_rodar(&p, &u, 40);
+    CHECK(p.standby_vx > 0 && p.standby_matiz == 0);
+}
+
+static void test_standby_nao_liga(void) {
+    Pet p = novo(500, 400);
+    p.desligado = 1;
+    pet_standby(&p, 1, &UMA, rnd_lcg);
+    CHECK(p.est != E_STANDBY);
+    p = novo(500, 100);
+    p.est = E_CAINDO;
+    pet_standby(&p, 1, &UMA, rnd_lcg);
+    CHECK(p.est == E_CAINDO);
+}
+
+static void test_standby_ignora_decisao(void) {
+    Pet p = novo(500, 400);
+    pet_standby(&p, 1, &UMA, rnd_lcg);
+    for (int i = 0; i < 50; i++) pet_decidir(&p, &UMA, rnd_lcg);
+    CHECK(p.est == E_STANDBY);
+}
+
 static int ate_escalar(Pet *p, const Telas *t, int chao) {
     int n = 0;
     while (p->est == E_ANDANDO && n++ < 3000) pet_tick(p, chao, t, rnd_seq);
@@ -9566,6 +9697,19 @@ static void test_tamanho_mini_sim(void) {
     sim_menu(sim_id_escalar());
     for (int i = 0; i < 1000 && sim_estado() != E_ESCALANDO; i++) sim_rodar(200);
     CHECK(sim_estado() == E_ESCALANDO);
+    CHECK(sim_violacoes() == 0);
+}
+
+static void test_standby_menu_sim(void) {
+    sim_montar(4242, 900, 0, 0);
+    sim_rodar(2000);
+    sim_menu(sim_id_standby());
+    for (int i = 0; i < 100 && sim_estado() != E_STANDBY; i++) sim_rodar(100);
+    CHECK(sim_estado() == E_STANDBY);
+    sim_rodar(20000);
+    CHECK(sim_estado() == E_STANDBY);
+    sim_menu(sim_id_standby());
+    CHECK(sim_estado() != E_STANDBY);
     CHECK(sim_violacoes() == 0);
 }
 
@@ -9835,6 +9979,18 @@ int main(void) {
     test_agente_motores();
     test_cli_proc();
     test_sentar();
+    test_standby_liga_e_quica();
+    test_standby_matiz_por_batida();
+    test_standby_borda_dupla();
+    test_standby_sai();
+    test_standby_pet_grande();
+    test_standby_bate_na_plataforma();
+    test_standby_plataforma_morta_ou_sob_o_pet();
+    test_standby_nao_liga();
+    test_standby_sai_no_ar_cai();
+    test_standby_grande_sem_piscar();
+    test_standby_ignora_decisao();
+    test_standby_menu_sim();
     test_pet_escalar_menu();
     test_rotina_horario();
     test_rotina_estados();

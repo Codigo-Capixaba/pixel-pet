@@ -52,7 +52,7 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_LUTAR = 124, /* Lutar agora: também por WM_COMMAND de fora, na janela principal (classe pixel-pet) */
        IDM_WAKANDA = 125, /* Chegada em Wakanda: idem */
        IDM_MARTELO = 126, /* Cena do martelo: idem */
-       IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA, IDM_SENTAR, IDM_ESCALAR_AGORA, IDM_TAM_MINI,
+       IDM_VOLEI, IDM_BUSCAR_ATUALIZACAO, IDM_JANELA, IDM_OLHAR_JANELA, IDM_ROTINA, IDM_SENTAR, IDM_ESCALAR_AGORA, IDM_TAM_MINI, IDM_STANDBY,
        IDM_ARROTO = 140, /* Arrotar fogo agora (Bender) */
        IDM_CAM0 = 300, /* + índice em CAMERAS */
        IDM_PONTE = 320, IDM_CLIMA = 325, IDM_AVISO0 = 330, IDM_LEMBRETES_EDITAR = 345, IDM_VERSICULOS_EDITAR, IDM_VERSICULO_AGORA,
@@ -915,6 +915,27 @@ static int desenhar_original(const Pet *p, int pose, int fone, int esp, int oy) 
     return 1;
 }
 
+/* gira o matiz do quadro pronto; a matriz é linear, então vale direto no pixel premultiplicado, e cinza continua cinza */
+static void girar_matiz(unsigned *px, int n, int graus) {
+    double a = graus * 3.14159265358979 / 180.0, c = cos(a), s = sin(a);
+    float m[3][3] = {
+        { (float)(0.213 + c * 0.787 - s * 0.213), (float)(0.715 - c * 0.715 - s * 0.715), (float)(0.072 - c * 0.072 + s * 0.928) },
+        { (float)(0.213 - c * 0.213 + s * 0.143), (float)(0.715 + c * 0.285 + s * 0.140), (float)(0.072 - c * 0.072 - s * 0.283) },
+        { (float)(0.213 - c * 0.213 - s * 0.787), (float)(0.715 - c * 0.715 + s * 0.715), (float)(0.072 + c * 0.928 + s * 0.072) },
+    };
+    for (int i = 0; i < n; i++) {
+        unsigned v = px[i], al = v >> 24;
+        if (!al) continue;
+        float r = (float)((v >> 16) & 255), g = (float)((v >> 8) & 255), b = (float)(v & 255), o[3];
+        for (int k = 0; k < 3; k++) {
+            o[k] = m[k][0] * r + m[k][1] * g + m[k][2] * b;
+            if (o[k] < 0) o[k] = 0;
+            if (o[k] > (float)al) o[k] = (float)al;
+        }
+        px[i] = al << 24 | (unsigned)(o[0] + 0.5f) << 16 | (unsigned)(o[1] + 0.5f) << 8 | (unsigned)(o[2] + 0.5f);
+    }
+}
+
 static void render(void) {
     casa_passo(); /* a janela de casa acompanha o pet: chegou, saiu */
     sincronizar_plataformas();
@@ -1030,6 +1051,7 @@ static void render(void) {
     }
 
     rotina_na_frente(p);
+    if (p->standby_matiz) girar_matiz(g_px, g_ww * g_wh, p->standby_matiz); /* só o corpo: balão e efeitos vêm depois */
     if (g_skin) topo += skin_desce(g_skin);
 
     if (fone) {

@@ -1420,6 +1420,7 @@ unsigned sim_camera_meio(int k) {
 int sim_id_olhar(void) { return IDM_OLHAR_JANELA; }
 int sim_id_mini(void) { return IDM_TAM_MINI; }
 int sim_id_sentar(void) { return IDM_SENTAR; }
+int sim_id_standby(void) { return IDM_STANDBY; }
 int sim_id_escalar(void) { return IDM_ESCALAR_AGORA; }
 int sim_id_janela(void) { return IDM_JANELA; }
 int sim_casa(void) {
@@ -1487,7 +1488,7 @@ int sim_vizinho_caca(int i) {
 }
 /* 1 = a janela tem tudo que o menu tinha; desligado, só Ligar e Fechar */
 int sim_janela_completa(void) {
-    static const int IDS[] = { IDM_LIGAR, IDM_DORMIR, IDM_SENTAR, IDM_ESCALAR_AGORA, IDM_CHAMAR, IDM_CRIAR_PLAT, IDM_SKINS_PASTA, IDM_SOLO,
+    static const int IDS[] = { IDM_LIGAR, IDM_DORMIR, IDM_SENTAR, IDM_STANDBY, IDM_ESCALAR_AGORA, IDM_CHAMAR, IDM_CRIAR_PLAT, IDM_SKINS_PASTA, IDM_SOLO,
                                IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_CAM0, IDM_CAM0 + N_CAMERAS - 1, IDM_PONTE, IDM_OLHAR_JANELA,
                                IDM_JANELA, IDM_AVISO0 + N_AO - 1, IDM_LEMBRETES_EDITAR, IDM_VERSICULOS_EDITAR, IDM_AG_LIGAR, IDM_AG_EMAIL,
                                IDM_ALVO0 + MAX_EXTRA, IDM_BICHO0 + N_BICHOS - 1, IDM_TAM_G, IDM_BUSCAR_ATUALIZACAO, IDM_FECHAR };

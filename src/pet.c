@@ -72,6 +72,7 @@ void mudar(Pet *p, Estado e, int duracao) {
     p->indo_janela = 0;
     p->indo_escalar = 0;
     p->cama = 0;
+    if (e != E_STANDBY) p->standby_matiz = 0;
 }
 
 /* "arremessar" é a ação de digitação ligada no menu, seja a cesta ou o raio */
@@ -312,6 +313,12 @@ int pet_em_cima(const Pet *p, const Ret *r) {
 
 void pet_ver_tabua(Pet *p, const PlatUsuario *u) {
     p->na_tabua = 0;
+    if (p->est == E_STANDBY) { /* quica nas tábuas em vez de pousar nelas */
+        p->standby_nobst = 0;
+        for (int i = 0; i < MAX_PLAT_USUARIO; i++)
+            if (u->viva[i]) p->standby_obst[p->standby_nobst++] = u->r[i];
+        return;
+    }
     for (int i = 0; i < MAX_PLAT_USUARIO && !p->na_tabua; i++)
         if (u->viva[i] && pet_em_cima(p, &u->r[i])) { p->na_tabua = 1; p->tabua = u->r[i]; }
 }
@@ -690,7 +697,7 @@ static int luta_rapida(const Pet *p) {
 }
 
 int pet_30fps(const Pet *p) {
-    return pet_no_ar(p) || raio_voando(p) || luta_rapida(p);
+    return pet_no_ar(p) || raio_voando(p) || luta_rapida(p) || p->est == E_STANDBY;
 }
 
 int pet_cesta_visivel(const Pet *p) {
@@ -1303,6 +1310,40 @@ void soltar_da_parede(Pet *p) {
     mudar(p, E_CAINDO, 0);
 }
 
+static int standby_cruza(const Pet *p, float x, float y, const Ret *o) {
+    return x < o->r && x + p->w > o->l && y < o->b && y + p->h > o->t;
+}
+
+/* tábua em que o corpo entra neste passo; a que já estava em cima dele (largada por cima) ele atravessa */
+static const Ret *standby_obstaculo(const Pet *p, float nx, float ny, float x0, float y0) {
+    for (int i = 0; i < p->standby_nobst; i++) {
+        const Ret *o = &p->standby_obst[i];
+        if (standby_cruza(p, nx, ny, o) && !standby_cruza(p, x0, y0, o)) return o;
+    }
+    return NULL;
+}
+
+/* rebate nas bordas da tela do pet e nas tábuas do usuário; vários toques no mesmo tick contam uma batida só */
+static void standby_tick(Pet *p, const Telas *t) {
+    const Ret *m = &t->r[tela_mais_proxima(t, (int)p->x + p->w / 2, (int)p->y + p->h / 2)];
+    float xmin = (float)m->l, xmax = (float)(m->r - p->w), ymin = (float)m->t, ymax = (float)(m->b - p->h);
+    /* pet maior que a área: sem folga naquele eixo, fica parado nele em vez de "bater" a cada tick */
+    if (xmax <= xmin) { xmax = xmin; p->standby_vx = 0; }
+    if (ymax <= ymin) { ymax = ymin; p->standby_vy = 0; }
+    float nx = p->x + p->standby_vx, ny = p->y + p->standby_vy;
+    int bateu = 0;
+    const Ret *o = standby_obstaculo(p, nx, p->y, p->x, p->y);
+    if (o) { nx = p->standby_vx > 0 ? (float)(o->l - p->w) : (float)o->r; p->standby_vx = -p->standby_vx; bateu = 1; }
+    o = standby_obstaculo(p, nx, ny, nx, p->y);
+    if (o) { ny = p->standby_vy > 0 ? (float)(o->t - p->h) : (float)o->b; p->standby_vy = -p->standby_vy; bateu = 1; }
+    if (nx < xmin || nx > xmax) { if (p->standby_vx) { p->standby_vx = -p->standby_vx; bateu = 1; } nx = nx < xmin ? xmin : xmax; }
+    if (ny < ymin || ny > ymax) { if (p->standby_vy) { p->standby_vy = -p->standby_vy; bateu = 1; } ny = ny < ymin ? ymin : ymax; }
+    p->x = nx;
+    p->y = ny;
+    if (bateu) p->standby_matiz = (p->standby_matiz + STANDBY_MATIZ_PASSO) % 360;
+    if (p->standby_vx) p->dir = p->standby_vx < 0 ? -1 : 1;
+}
+
 void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
     if (p->desligado) return;
     p->ticks++;
@@ -1317,6 +1358,10 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
     }
     if (p->est == E_VOANDO) {
         voo_tick(p, chao_y, t, rnd);
+        return;
+    }
+    if (p->est == E_STANDBY) {
+        standby_tick(p, t);
         return;
     }
     if (p->est == E_ESCALANDO) {
@@ -1527,7 +1572,7 @@ void pet_clique(Pet *p, unsigned (*rnd)(void)) {
     p->sentar_fixo = 0;
     if (p->est == E_PEGO || pet_no_ar(p) || raio_voando(p) || p->escada.ativa) return;
     if (p->est == E_ESCALANDO) { soltar_da_parede(p); return; }
-    if (p->est == E_JANELA) { voltar_ao_normal(p); return; }
+    if (p->est == E_JANELA || p->est == E_STANDBY) { voltar_ao_normal(p); return; }
     p->raio.manual = 0; /* corta a luta (ou o raio) pedida no menu, como a da digitação */
     p->arroto.manual = 0;
     switch (rnd() % 3) {
@@ -1574,6 +1619,25 @@ void pet_sentar(Pet *p, int ativo) {
     if (ativo && livre_pro_menu(p) && p->est != E_TRABALHANDO && p->est != E_SENTADO) mudar(p, E_SENTADO, 0);
     else if (!ativo && p->est == E_SENTADO) voltar_ao_normal(p);
 }
+
+void pet_standby(Pet *p, int ativo, const Telas *t, unsigned (*rnd)(void)) {
+    if (!ativo) {
+        if (p->est == E_STANDBY) voltar_ao_normal(p);
+        return;
+    }
+    if (!livre_pro_menu(p) || p->est == E_TRABALHANDO) return;
+    float v = (float)(STANDBY_VEL * px_de(p));
+    p->sentar_fixo = 0;
+    p->na_tabua = 0;
+    p->sono_pendente = 0;
+    p->standby_vx = rnd() & 1 ? v : -v;
+    p->standby_vy = rnd() & 1 ? v : -v;
+    encaixar(t, &p->x, &p->y, p->w, p->h);
+    p->dir = p->standby_vx < 0 ? -1 : 1;
+    mudar(p, E_STANDBY, 0);
+}
+
+int pet_em_standby(const Pet *p) { return p->est == E_STANDBY; }
 
 void pet_parar(Pet *p) {
     if (p->est != E_ANDANDO && p->est != E_CORRENDO && p->est != E_CHUTANDO) return;
@@ -1687,7 +1751,7 @@ void pet_set_trabalhando(Pet *p, int ativo) {
     p->trabalhando = ativo != 0;
     if (ativo) {
         escada_encerrar(p);
-        if (ocioso(p) || p->est == E_OUVINDO) mudar(p, E_TRABALHANDO, 0);
+        if (ocioso(p) || p->est == E_OUVINDO || p->est == E_STANDBY) mudar(p, E_TRABALHANDO, 0);
     } else if (p->est == E_TRABALHANDO) {
         voltar_ao_normal(p);
     }
