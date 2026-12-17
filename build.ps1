@@ -24,6 +24,35 @@ if ($Alvo -eq 'test') {
     exit $LASTEXITCODE
 }
 
+# Bloco de versão do exe (nome e versão nas propriedades e no Gerenciador de Tarefas); sai da tag, 'dev' vira 0.0.0.
+if ($Versao -match '^v(\d+)\.(\d+)\.(\d+)$') { $num = "$($Matches[1]),$($Matches[2]),$($Matches[3]),0"; $txt = $Versao.Substring(1) } else { $num = '0,0,0,0'; $txt = 'dev' }
+@"
+1 VERSIONINFO
+FILEVERSION $num
+PRODUCTVERSION $num
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041604B0"
+    BEGIN
+      VALUE "CompanyName", "Codigo Capixaba"
+      VALUE "FileDescription", "Pixel Pet"
+      VALUE "ProductName", "Pixel Pet"
+      VALUE "InternalName", "pixel-pet"
+      VALUE "OriginalFilename", "pixel-pet.exe"
+      VALUE "FileVersion", "$txt"
+      VALUE "ProductVersion", "$txt"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0416, 0x04B0
+  END
+END
+"@ | Set-Content src/versao_exe.rc -Encoding ascii
+
 # Ícone do exe sai do próprio sprite, então nunca fica desatualizado.
 & $zig cc @comum tools/gerar_icone.c -o gerar_icone.exe
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
