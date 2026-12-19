@@ -42,7 +42,7 @@ _Static_assert(HD_N_POSES == N_POSES && HD_SPR_W == SPR_W && HD_SPR_H == SPR_H &
 #endif
 
 /* ID_SENSORES: 1x por segundo, música e digitação (era o timer só do áudio) */
-enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7, ID_CASA = 8, ID_PONTE = 9, ID_ROTINA = 10, ID_AVISOS = 11, ID_CLIMA = 12, ID_BARRA = 13 };
+enum { ID_RAPIDO = 1, ID_LENTO = 2, ID_SENSORES = 3, ID_REDE = 4, ID_JOGO = 5, ID_SOLO = 6, ID_CAMERA = 7, ID_CASA = 8, ID_PONTE = 9, ID_ROTINA = 10, ID_AVISOS = 11, ID_CLIMA = 12, ID_BARRA = 13, ID_CHAO = 14 };
 #define SKIN_PCT_MIN 50
 #define SKIN_PCT_MAX 300
 #define MAX_SKINS 16 /* quantas pastas de skins\ o menu mostra */
@@ -495,6 +495,14 @@ static int chao_bola(void) {
 static int a_30fps(void) { return pet_30fps(&g_pet); } /* no ar (inclui o voo do arremesso) ou com o raio voando */
 /* o chão pode mudar (no voo também: ele desce até o que estiver embaixo) */
 static int caindo(void) { return g_pet.est == E_CAINDO || g_pet.est == E_SALTO || g_pet.est == E_VOANDO || g_pet.est == E_SAQUE; }
+
+/* pés no topo de uma janela da lista: ela pode ser movida ou fechada a qualquer momento */
+static int pet_em_janela(void) {
+    int x = (int)g_pet.x + g_pet.w / 2, pes = (int)g_pet.y + g_pet.h;
+    for (int i = 0; i < g_njanelas; i++)
+        if (g_janelas[i].t == pes && x >= g_janelas[i].l && x < g_janelas[i].r) return 1;
+    return 0;
+}
 
 static int bola_ativa(void) {
     return g_wbola && bola_precisa_timer(&g_bola);
@@ -1298,6 +1306,7 @@ static void agendar_lento(void) {
     if (!g_ligado) return;
     /* dormindo, 5 fps só pros Z subirem; o resto do sono roda 1x por segundo */
     SetTimer(g_wnd, ID_LENTO, g_pet.est == E_DORMINDO || g_pet.est == E_ALMOCO ? 200 : 3000 + rnd() % 5000, NULL);
+    SetTimer(g_wnd, ID_CHAO, TICK_MS, NULL);
 }
 
 /* 30 fps só com o bicho (ou a bola) na mão ou no ar, ou sacando; o resto se vira com 10 fps. */
@@ -1477,7 +1486,7 @@ static void tick_rapido(void) {
     g_quadros++;
     vizinhos_tick();
     g_ultimo_rapido = GetTickCount();
-    if (caindo() || bola_ativa() ? g_quadros % 3 == 0 : g_quadros % 20 == 0) atualizar_janelas();
+    if (caindo() || bola_ativa() ? g_quadros % 3 == 0 : pet_em_janela() || g_quadros % 20 == 0) atualizar_janelas();
     if (g_wbola && g_bola.est != BOLA_PEGA) {
         int parada = g_bola.est == BOLA_PARADA;
         bola_tick(&g_bola, chao_bola(), &g_telas);
@@ -1524,6 +1533,14 @@ static void checar_chao(void) {
     pet_ver_tabua(&g_pet, &g_uplat);
     pet_tick(&g_pet, chao_atual(), &g_telas, rnd);
     if (g_wbola && g_bola.est == BOLA_PARADA) bola_tick(&g_bola, chao_bola(), &g_telas);
+}
+
+/* em cima de uma janela com o timer rápido desligado: reage na hora se ela sumir ou se mexer */
+static void tick_chao(void) {
+    if (g_rapido || !pet_em_janela()) return;
+    checar_chao();
+    if (precisa_timer()) ligar_rapido();
+    render();
 }
 
 /* o novo abre e entra caindo do topo, como em qualquer abertura */
@@ -1638,6 +1655,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (w == ID_AVISOS) tick_avisos();
         else if (w == ID_CLIMA) clima_agendar();
         else if (w == ID_BARRA) perna_na_frente();
+        else if (w == ID_CHAO) tick_chao();
         return 0;
     case WM_REDE: {
         RedeEvento ev;
