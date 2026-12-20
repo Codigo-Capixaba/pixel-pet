@@ -10,9 +10,25 @@ static unsigned apagar(unsigned c) {
     return 0xA0000000u | l << 16 | l << 8 | l;
 }
 
+/* o parado do bicho b num s x s (BGRA, alpha direto): o HD se tem, senão o sprite de 16x16 */
+static void icone_do_bicho(int b, unsigned *px, int s, int ligado) {
+    int hd = hd_id_por_nome(BICHOS[b].nome);
+    if (hd >= 0 && hd_desenhar_icone(hd, px, s, ligado)) return;
+    int k = s / 16 > 0 ? s / 16 : 1, off = (s - 16 * k) / 2, antes = g_bicho_cor;
+    g_bicho_cor = b;
+    /* corpo sem as pontas dos braços: colunas 2..17 = 16x16 */
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) {
+            char c = BICHOS[b].pose[P_PARADO].q[0][y][x + 2];
+            if (c == '.') continue;
+            for (int j = 0; j < k; j++)
+                for (int i = 0; i < k; i++) px[(off + y * k + j) * s + off + x * k + i] = ligado ? cor_pet(c) : apagar(cor_pet(c));
+        }
+    g_bicho_cor = antes;
+}
+
 static HICON criar_icone(void) {
     int s = GetSystemMetrics(SM_CXSMICON);
-    int k = s / 16 > 0 ? s / 16 : 1, off = (s - 16 * k) / 2;
     BITMAPINFO bi = { 0 };
     bi.bmiHeader.biSize = sizeof bi.bmiHeader;
     bi.bmiHeader.biWidth = s;
@@ -22,18 +38,7 @@ static HICON criar_icone(void) {
     unsigned *px;
     HBITMAP cores = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, (void **)&px, NULL, 0);
     memset(px, 0, (size_t)s * s * 4);
-    int hd = hd_id_por_nome(BICHOS[g_bicho].nome);
-    if (g_skin && skin_icone(g_skin, px, s, g_ligado)) ;
-    else if (hd < 0 || !hd_desenhar_icone(hd, px, s, g_ligado)) {
-        /* corpo sem as pontas dos braços: colunas 2..17 = 16x16 */
-        for (int y = 0; y < 16; y++)
-            for (int x = 0; x < 16; x++) {
-                char c = BICHOS[g_bicho].pose[P_PARADO].q[0][y][x + 2];
-                if (c == '.') continue;
-                for (int j = 0; j < k; j++)
-                    for (int i = 0; i < k; i++) px[(off + y * k + j) * s + off + x * k + i] = g_ligado ? cor_pet(c) : apagar(cor_pet(c));
-            }
-    }
+    if (!(g_skin && skin_icone(g_skin, px, s, g_ligado))) icone_do_bicho(g_bicho, px, s, g_ligado);
     HBITMAP mascara = CreateBitmap(s, s, 1, 1, NULL);
     ICONINFO ii = { TRUE, 0, 0, mascara, cores };
     HICON ic = CreateIconIndirect(&ii);
@@ -599,8 +604,24 @@ static void executar_comando(int id, POINT pt) {
     case IDM_SKIN_MENOS: mudar_tamanho_skin(-10); break;
     case IDM_SKIN_MAIS: mudar_tamanho_skin(10); break;
     case IDM_FECHAR: DestroyWindow(g_wnd); break;
+    case IDM_ADD_PET:
+        for (int s = 1; s <= MAX_EXTRA; s++)
+            if (!extra_vivo(s)) { extra_definir(s, 1); break; }
+        break;
+    case IDM_AVISO_TESTE: g_aviso_pend = L"Aviso de teste!"; break;
+    case IDM_LEMBRETE_TESTE: {
+        static WCHAR lembrete[1][64];
+        g_aviso_pend = lembretes_hoje(lembrete, 1) > 0 ? lembrete[0] : L"Nenhum lembrete pra hoje";
+        break;
+    }
     default:
-        if (id >= IDM_SKIN0 && id < IDM_SKIN0 + MAX_SKINS) trocar_skin(g_skins[id - IDM_SKIN0]);
+        if (id >= IDM_FORCAR0 && id < IDM_FORCAR0 + N_FORCAS) {
+            if (g_ligado && pet_forcar(&g_pet, id - IDM_FORCAR0, &g_telas, rnd)) {
+                render();
+                if (precisa_timer()) ligar_rapido();
+            }
+        } else if (id > IDM_REM_PET0 && id <= IDM_REM_PET0 + MAX_EXTRA) extra_definir(id - IDM_REM_PET0, 0);
+        else if (id >= IDM_SKIN0 && id < IDM_SKIN0 + MAX_SKINS) trocar_skin(g_skins[id - IDM_SKIN0]);
         else if (id == IDM_SKINS_PASTA) skins_pasta();
         else if (id >= IDM_BICHO0 && id < IDM_BICHO0 + N_BICHOS) trocar_bicho(id - IDM_BICHO0);
         else if (id >= IDM_CAM0 && id < IDM_CAM0 + N_CAMERAS) {

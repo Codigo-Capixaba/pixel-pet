@@ -61,6 +61,10 @@ enum { IDM_DORMIR = 100, IDM_CHAMAR, IDM_TAM_P, IDM_TAM_M, IDM_TAM_G, IDM_CLAUDE
        IDM_INICIAR = 398, /* Iniciar com o Windows */
        IDM_EXTRA0 = 400, /* 400 + 32 * (extra - 1) + (0 = desligado, 1 + bicho) */
        IDM_ALVO0 = 500, /* + pet: de quem é a grade de bichinhos da janela */
+       IDM_FORCAR0 = 600, /* + FORCA_*: força uma ação do pet, pra teste */
+       IDM_ABA0 = 650,    /* + aba da janela */
+       IDM_ADD_PET = 660, IDM_AVISO_TESTE, IDM_LEMBRETE_TESTE,
+       IDM_REM_PET0 = 670, /* + extra: tira o pet */
        IDM_BICHO0 = 200 };
 #define WM_BANDEJA      (WM_APP + 1)
 #define WM_REDE         (WM_APP + 2)

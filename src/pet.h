@@ -502,6 +502,7 @@ typedef struct {
     Raio raio;
     Arroto arroto;
     Luta luta;
+    struct { int ticks; Ret ceu; Telas telas; unsigned semente; } tempestade; /* raios do céu avulsos (teste do menu) */
     Wakanda wk;
     Martelo mt;
     /* chão embaixo de (x, y_pes) com janelas e tábuas; o main liga. NULL (testes) = chão contínuo */
@@ -627,6 +628,10 @@ void pet_standby(Pet *p, int ativo, const Telas *t, unsigned (*rnd)(void)); /* "
 int  pet_em_standby(const Pet *p);
 int  pet_avisar(Pet *p, int pulo); /* aceno (ou pulo) de um aviso; 0 = ocupado, só o balão */
 int  pet_pensar(Pet *p, int ticks); /* pensa à toa por ticks; 0 se está ocupado (não interrompe) */
+/* o que o menu força à mão, pra teste */
+enum { FORCA_PARADO, FORCA_ANDAR, FORCA_PULAR, FORCA_ACENAR, FORCA_PENSAR, FORCA_OUVIR, FORCA_DANCAR, FORCA_CAIR, FORCA_ESCADA, FORCA_VOO,
+       FORCA_TRABALHAR, FORCA_ALMOCO, FORCA_CAMA, FORCA_BOLA, FORCA_ARREMESSAR, FORCA_CORRER, FORCA_SALTAR, FORCA_RAIO, FORCA_TEMPESTADE, N_FORCAS };
+int  pet_forcar(Pet *p, int qual, const Telas *t, unsigned (*rnd)(void)); /* 0 = ocupado ou não coube */
 void pet_soltar(Pet *p, const Telas *t, float vx, float vy); /* velocidade do arremesso, px/tick */
 /* o usuário soltou o arrasto: quem voa (SUBIDA_VOO) desliza com o impulso, paira 3 a 10 s e desce flutuando
    (encostado no chão, fica); os outros caem, como no pet_soltar */
@@ -665,6 +670,7 @@ Ret  raio_janela(const Pet *p, int *gw);
    sempre atirando pra direita: com lado -1 o main espelha. Letras: Q miolo, E verde, e brilho, q apagando */
 void raio_desenhar(const Pet *p, char g[RAIO_GH][RAIO_GW]);
 
+int  pet_tempestade(Pet *p, const Telas *t, unsigned (*rnd)(void)); /* 3 s de raios do céu sem cena; 0 = sem área */
 int  pet_em_luta(const Pet *p);       /* a luta pedida no menu, do Tór chegando ao fim do triunfo */
 int  pet_luta_visivel(const Pet *p);  /* o Tór está em cena: a janela da luta existe (some no triunfo) */
 int  luta_quadro_domm(const Pet *p);  /* LQ_* */

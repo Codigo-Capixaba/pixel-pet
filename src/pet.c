@@ -1348,6 +1348,7 @@ void pet_tick(Pet *p, int chao_y, const Telas *t, unsigned (*rnd)(void)) {
     if (p->desligado) return;
     p->ticks++;
     p->tempo_estado++;
+    if (p->tempestade.ticks > 0) p->tempestade.ticks--;
 
     if (p->est == E_PEGO) return;
     if (p->est == E_ARREMESSO) {
@@ -1689,6 +1690,66 @@ int pet_avisar(Pet *p, int pulo) {
     return 1;
 }
 
+int pet_forcar(Pet *p, int qual, const Telas *t, unsigned (*rnd)(void)) {
+    if (qual == FORCA_TEMPESTADE) return pet_tempestade(p, t, rnd);
+    if (p->desligado || p->escada.ativa || com_destino(p) || (p->est != E_PARADO && p->est != E_SENTADO && p->est != E_ANDANDO)) return 0;
+    p->sentar_fixo = 0;
+    switch (qual) {
+    case FORCA_PARADO: mudar(p, E_PARADO, 0); return 1;
+    case FORCA_ANDAR:
+        p->dir = (rnd() & 1) ? 1 : -1;
+        mudar(p, E_ANDANDO, 40);
+        return 1;
+    case FORCA_PULAR: return pet_avisar(p, 1);
+    case FORCA_ACENAR: return pet_avisar(p, 0);
+    case FORCA_PENSAR: return pet_pensar(p, 30);
+    case FORCA_OUVIR: mudar(p, E_OUVINDO, DANCA_MIN); return 1;
+    case FORCA_DANCAR: mudar(p, E_OUVINDO, DANCA_MIN + (int)(rnd() % DANCA_VAR)); return 1;
+    case FORCA_CAIR: {
+        const Ret *m = &t->r[tela_mais_proxima(t, (int)p->x + p->w / 2, (int)p->y)];
+        float y = p->y - 6.0f * p->h;
+        p->y = y < (float)m->t ? (float)m->t : y;
+        pet_soltar(p, t, 0, 0);
+        return 1;
+    }
+    case FORCA_ESCADA:
+        if (p->subida != SUBIDA_ESCADA || !escada_gerar(&p->escada, p, t, rnd)) return 0;
+        p->escada.ativa = 1;
+        p->escada.pulou = 0;
+        mudar(p, E_POUSO, 3);
+        return 1;
+    case FORCA_VOO: return p->subida == SUBIDA_VOO && voo_comecar(p, t, rnd);
+    case FORCA_TRABALHAR: mudar(p, E_TRABALHANDO, 50); return 1; /* só alguns segundos: o de verdade vem do sinal do Claude */
+    case FORCA_ALMOCO: return pet_rotina(p, ROT_ALMOCO, ROTINA_OCIOSO_S, 0);
+    case FORCA_CAMA: return pet_rotina(p, ROT_NOITE, ROTINA_OCIOSO_S, 0);
+    case FORCA_BOLA:
+        if (!p->bola) return 0;
+        pet_chamar_pra_bola(p, rnd);
+        return 1;
+    case FORCA_ARREMESSAR:
+    case FORCA_RAIO:
+        if (p->acao != (qual == FORCA_RAIO ? ACAO_RAIO : ACAO_CESTA)) return 0;
+        p->arremessar = 1; /* teste vale mesmo com o arremesso desligado no menu */
+        pet_set_digitando(p, 1);
+        p->digitando = 0; /* um ciclo só: sem o sensor de teclado ligado, ninguém mais desliga */
+        return 1;
+    case FORCA_CORRER:
+        if (!p->bola) return 0;
+        mudar(p, E_CORRENDO, TEMPO_CORRIDA);
+        return 1;
+    case FORCA_SALTAR: {
+        const Ret *m = &t->r[tela_mais_proxima(t, (int)p->x + p->w / 2, (int)p->y + p->h - 1)];
+        int cx = (int)p->x + p->w / 2 + ((rnd() & 1) ? 2 : -2) * p->w;
+        if (cx < m->l + p->w) cx = m->l + p->w;
+        if (cx > m->r - p->w) cx = m->r - p->w;
+        Ret alvo = { cx - p->w / 2, (int)p->y + p->h - 2 * p->h, cx + p->w / 2, (int)p->y + p->h };
+        pet_saltar_para(p, &alvo);
+        return 1;
+    }
+    }
+    return 0;
+}
+
 void pet_pegar(Pet *p) {
     p->sentar_fixo = 0;
     p->sono_pendente = 0;
@@ -1781,7 +1842,7 @@ int detector_musica(DetectorMusica *d, float pico) {
 
 int pet_precisa_timer(const Pet *p) {
     if (p->desligado) return 0;
-    if (p->musica || p->escada.ativa) return 1; /* de fone as notinhas estão sempre subindo */
+    if (p->musica || p->escada.ativa || p->tempestade.ticks > 0) return 1; /* de fone as notinhas estão sempre subindo */
     return !(p->est == E_PARADO || p->est == E_SENTADO || p->est == E_DORMINDO || p->est == E_JANELA || p->est == E_ALMOCO);
 }
 

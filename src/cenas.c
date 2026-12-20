@@ -505,13 +505,26 @@ void luta_desenhar(const Pet *p, char g[LUTA_GH][LUTA_GW]) {
 typedef struct { const Telas *telas; unsigned semente; Ret ceu; int faixa; } CeuCena;
 
 static CeuCena ceu_cena(const Pet *p) {
+    if (p->tempestade.ticks > 0) return (CeuCena){ &p->tempestade.telas, p->tempestade.semente, p->tempestade.ceu, TROVAO_FAIXA };
     if (pet_em_martelo(p)) return (CeuCena){ &p->mt.telas, p->mt.semente, p->mt.ceu, TROVAO_FAIXA };
     if (pet_em_wakanda(p))
         return (CeuCena){ &p->wk.telas, p->wk.semente + (p->wk.fase == WK_ERGUE ? 0x5BD1E995u : 0u), p->wk.ceu, WK_TROVAO_FAIXA };
     return (CeuCena){ &p->luta.telas, p->luta.semente, p->luta.ceu, TROVAO_FAIXA };
 }
 
+int pet_tempestade(Pet *p, const Telas *t, unsigned (*rnd)(void)) {
+    if (p->desligado || t->n < 1) return 0;
+    Ret c = ceu_de(t, t->r, t->n, t->r[0]);
+    if (ret_area(c) <= 0) return 0;
+    p->tempestade.ceu = c;
+    p->tempestade.telas = *t;
+    p->tempestade.semente = rnd();
+    p->tempestade.ticks = 90;
+    return 1;
+}
+
 int pet_trovao_visivel(const Pet *p) {
+    if (p->tempestade.ticks > 0 && !p->desligado) return ret_area(p->tempestade.ceu) > 0;
     if (pet_em_martelo(p)) return p->mt.fase == MT_RAIO && ret_area(p->mt.ceu) > 0;
     if (pet_em_wakanda(p)) return (p->wk.fase == WK_CHEGOU || p->wk.fase == WK_ERGUE) && ret_area(p->wk.ceu) > 0;
     return pet_em_luta(p) && p->luta.fase == LT_INVESTIDA && ret_area(p->luta.ceu) > 0;

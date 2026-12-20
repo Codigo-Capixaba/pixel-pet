@@ -632,6 +632,15 @@ static int janela_item(int id) {
     for (int k = 0; k < g_cfg.n; k++) if (g_cfg.i[k].id == id) return k;
     return -1;
 }
+/* a janela tem abas: o item só existe com a aba dele aberta */
+static void janela_aba(int a) {
+    g_cfg.aba = a;
+    cfg_montar();
+}
+static int janela_item_em(int aba, int id) {
+    janela_aba(aba);
+    return janela_item(id);
+}
 static UINT janela_estado(int id) {
     int k = janela_item(id);
     return k < 0 ? 0xFFFFFFFFu : g_cfg.i[k].off ? MF_GRAYED : 0;
@@ -639,11 +648,13 @@ static UINT janela_estado(int id) {
 /* abre a janela pela bandeja, anota o que ela mostra, clica em id (0 = nada) e fecha */
 static void menu_da_janela(int id) {
     wndproc(g_wnd, WM_BANDEJA, 0, WM_RBUTTONUP);
+    if (g_ligado && !g_extra) janela_aba(ABA_ACOES);
     S.menu_lutar = janela_estado(IDM_LUTAR);
     S.menu_wakanda = janela_estado(IDM_WAKANDA);
     S.menu_martelo = janela_estado(IDM_MARTELO);
-    int r = janela_item(IDM_ARREMESSAR), k = id ? janela_item(id) : -1;
+    int r = janela_item_em(ABA_COMPORTAMENTO, IDM_ARREMESSAR), k = -1;
     lstrcpynW(S.menu_raio, r < 0 ? L"" : g_cfg.i[r].txt, 64);
+    for (int a = 0; id && a < N_ABAS && k < 0; a++) if (janela_item_em(a, id) >= 0) k = janela_item(id);
     if (k >= 0) cfg_clicar(k);
     else if (id) executar_comando(id, S.cursor); /* o fuzz pede até o que a janela não mostra agora */
     if (g_cfg.wnd) DestroyWindow(g_cfg.wnd);
@@ -1486,25 +1497,34 @@ int sim_vizinho_caca(int i) {
     g_vbola = NULL;
     return r;
 }
-/* 1 = a janela tem tudo que o menu tinha; desligado, só Ligar e Fechar */
+/* 1 = a janela tem tudo que o menu tinha, em alguma aba; desligado, só Ligar e Fechar */
 int sim_janela_completa(void) {
     static const int IDS[] = { IDM_LIGAR, IDM_DORMIR, IDM_SENTAR, IDM_STANDBY, IDM_ESCALAR_AGORA, IDM_CHAMAR, IDM_CRIAR_PLAT, IDM_SKINS_PASTA, IDM_SOLO,
                                IDM_REDE_SALA, IDM_REDE_CRIAR, IDM_REDE_ENTRAR, IDM_CAM0, IDM_CAM0 + N_CAMERAS - 1, IDM_PONTE, IDM_OLHAR_JANELA,
                                IDM_JANELA, IDM_AVISO0 + N_AO - 1, IDM_LEMBRETES_EDITAR, IDM_VERSICULOS_EDITAR, IDM_AG_LIGAR, IDM_AG_EMAIL,
-                               IDM_ALVO0 + MAX_EXTRA, IDM_BICHO0 + N_BICHOS - 1, IDM_TAM_G, IDM_BUSCAR_ATUALIZACAO, IDM_FECHAR };
+                               IDM_ALVO0, IDM_BICHO0 + N_BICHOS - 1, IDM_TAM_G, IDM_BUSCAR_ATUALIZACAO, IDM_FECHAR,
+                               IDM_FORCAR0 + FORCA_ANDAR, IDM_FORCAR0 + N_FORCAS - 1, IDM_AVISO_TESTE, IDM_ADD_PET };
     int ok = 1;
     wndproc(g_wnd, WM_RBUTTONUP, 0, 0);
-    for (int i = 0; i < NQ(IDS); i++)
-        if (janela_item(IDS[i]) < 0 && (g_ligado || IDS[i] == IDM_LIGAR || IDS[i] == IDM_FECHAR)) { printf("falta o item %d\n", IDS[i]); ok = 0; }
+    int abas = g_ligado ? N_ABAS : 1;
+    for (int i = 0; i < NQ(IDS); i++) {
+        int achou = 0;
+        for (int a = 0; a < abas && !achou; a++) achou = janela_item_em(a, IDS[i]) >= 0;
+        if (!achou && (g_ligado || IDS[i] == IDM_LIGAR || IDS[i] == IDM_FECHAR)) { printf("falta o item %d\n", IDS[i]); ok = 0; }
+    }
     if (!g_ligado && janela_item(IDM_DORMIR) >= 0) ok = 0;
-    for (int i = 0; i < g_cfg.n; i++) { /* nada fora da janela nem por cima de outro */
-        RECT a = g_cfg.i[i].r, x;
-        if (a.left < 0 || a.top < 0 || a.right > g_cfg.w || a.bottom > g_cfg.h) ok = 0;
-        for (int j = 0; j < i; j++) if (IntersectRect(&x, &a, &g_cfg.i[j].r)) ok = 0;
+    for (int a = 0; a < abas; a++) {
+        janela_aba(a);
+        for (int i = 0; i < g_cfg.n; i++) { /* nada fora da janela nem por cima de outro */
+            RECT r = g_cfg.i[i].r, x;
+            if (r.left < 0 || r.top < 0 || r.right > g_cfg.w || r.bottom > g_cfg.h) { printf("fora da janela: aba %d item %d\n", a, g_cfg.i[i].id); ok = 0; }
+            for (int j = 0; j < i; j++) if (IntersectRect(&x, &r, &g_cfg.i[j].r)) { printf("sobreposto: aba %d itens %d e %d\n", a, g_cfg.i[i].id, g_cfg.i[j].id); ok = 0; }
+        }
     }
     if (g_ligado) {
-        cfg_clicar(janela_item(IDM_ALVO0 + 2)); /* a grade passa a ser do pet 3 */
-        ok &= janela_item(IDM_EXTRA0 + 32 + 1) >= 0 && janela_item(IDM_BICHO0) < 0 && g_cfg.wnd;
+        janela_aba(ABA_PET);
+        cfg_clicar(janela_item(IDM_ABA0 + ABA_COMPORTAMENTO)); /* a aba muda e o resto da janela some */
+        ok &= janela_item(IDM_ANDAR) >= 0 && janela_item(IDM_BICHO0) < 0 && g_cfg.aba == ABA_COMPORTAMENTO && g_cfg.wnd;
     }
     if (g_cfg.wnd) DestroyWindow(g_cfg.wnd);
     return ok && !g_cfg.i;
